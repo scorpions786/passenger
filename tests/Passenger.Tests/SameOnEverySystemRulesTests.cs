@@ -94,6 +94,7 @@ public sealed partial class SameOnEverySystemRulesTests
         ["WpfApp"] = "builds and runs an app", ["MauiApp"] = "builds and runs an app", ["BellApp"] = "builds and runs an app",
         ["TestGodotEditors"] = "runs Godot", ["StandInHttp"] = "serves HTTP on the system's sockets",
         ["StandInFeed"] = "serves HTTP on the system's sockets", ["StandInRegistry"] = "serves HTTP on the system's sockets",
+        ["StandInTfvc"] = "serves HTTP on the system's sockets",
         ["StandInGitRemote"] = "runs Git", ["SilentPort"] = "listens on the system's sockets",
         ["StopRefusingPort"] = "listens on the system's sockets", ["DevCerts"] = "reads the system's certificates",
         ["TestVolumes"] = "makes the system's volumes", ["MacBridge"] = "speaks to a screen reader",

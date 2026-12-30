@@ -1,0 +1,2881 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+What Microsoft's TFVC client, Team Explorer Everywhere, sends and is answered: made by tools/tfvc-exchanges.py, which
+runs its source against the tests' stand-in server, and never written by hand. A line break between two tags is not in
+the exchange; a form's line breaks are CR LF there. MicrosoftExchanges.cs says what stands for what.
+-->
+<exchanges>
+  <exchange server="company" service="Registration v1.0" operation="GetRegistrationEntries" call="connects: finds the services and who is signed in" by="TFSTeamProjectCollection.getVersionControlClient">
+    <request method="POST" path="/tfs/DefaultCollection/Services/v1.0/Registration.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/Services/Registration/03">
+<GetRegistrationEntries>
+<toolId>
+</toolId>
+</GetRegistrationEntries>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope">
+<soap:Body>
+<GetRegistrationEntriesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/Services/Registration/03">
+<GetRegistrationEntriesResult>
+<RegistrationEntry>
+<Type>Framework</Type>
+<ServiceInterfaces>
+<ServiceInterface>
+<Name>LocationService</Name>
+<Url>/Services/v3.0/LocationService.asmx</Url>
+</ServiceInterface>
+</ServiceInterfaces>
+</RegistrationEntry>
+</GetRegistrationEntriesResult>
+</GetRegistrationEntriesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Location v3.0" operation="Connect" call="connects: finds the services and who is signed in" by="TFSTeamProjectCollection.getVersionControlClient">
+    <request method="POST" path="/tfs/DefaultCollection/Services/v3.0/LocationService.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://microsoft.com/webservices/">
+<Connect>
+<connectOptions>1</connectOptions>
+<lastChangeId>-1</lastChangeId>
+<features>1</features>
+</Connect>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<ConnectResponse xmlns="http://microsoft.com/webservices/">
+<ConnectResult InstanceId="7a3e6c52-1d0b-4c0e-9f43-5f2d6f0b8e11" CatalogResourceId="2b0c5e9e-6d53-4a3e-8b2a-0f2f1f3a9d10" WebApplicationRelativeDirectory="/tfs" ServerCapabilities="0">
+<AuthenticatedUser DisplayName="Anna Lind" IsContainer="false" IsActive="true" TeamFoundationId="3f1e0c5a-6f4b-4f8e-8d0b-2b9a7c1d5e60" UniqueName="CORP\anna" UniqueUserId="0">
+<Descriptor identityType="System.Security.Principal.WindowsIdentity" identifier="S-1-5-21-1004336348-1177238915-682003330-512" />
+<Attributes />
+</AuthenticatedUser>
+<AuthorizedUser DisplayName="Anna Lind" IsContainer="false" IsActive="true" TeamFoundationId="3f1e0c5a-6f4b-4f8e-8d0b-2b9a7c1d5e60" UniqueName="CORP\anna" UniqueUserId="0">
+<Descriptor identityType="System.Security.Principal.WindowsIdentity" identifier="S-1-5-21-1004336348-1177238915-682003330-512" />
+<Attributes />
+</AuthorizedUser>
+<LocationServiceData DefaultAccessMappingMoniker="PublicAccessMapping" LastChangeId="4711" ClientCacheFresh="false" AccessPointsDoNotIncludeWebAppRelativeDirectory="true">
+<ServiceDefinitions>
+<ServiceDefinition serviceType="LocationService" identifier="bf9cf1d0-24ac-4d35-aeca-6cd18c69c1fe" displayName="LocationService" relativeToSetting="0" relativePath="/DefaultCollection/Services/v3.0/LocationService.asmx" toolId="Framework">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="LocationService" identifier="8d299418-9467-402b-a171-9165e2f703e2" displayName="LocationService" relativeToSetting="0" relativePath="/TeamFoundation/Administration/v3.0/LocationService.asmx" toolId="Framework">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider" identifier="b2b178f5-bef9-460d-a5cf-35bcc0281cc4" displayName="ISCCProvider" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v1.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider3" identifier="ec9b0153-ee54-450e-b6e0-664ecb033c99" displayName="ISCCProvider3" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v3.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4" identifier="fa9fcc37-f9bd-496f-a1b8-ce351f6bfe8a" displayName="ISCCProvider4" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v4.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.1" identifier="c8926592-e3d0-4f4f-bbe5-9f52edf5103e" displayName="ISCCProvider4.1" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v4.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.2" identifier="ceee60a4-39fd-4013-8b33-5dc5ba4a6bd9" displayName="ISCCProvider4.2" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v4.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.3" identifier="71900729-7be6-45ca-923d-3b00aa97dae8" displayName="ISCCProvider4.3" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v4.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5" identifier="a25d0656-da63-4f51-9da9-800fff229d1a" displayName="ISCCProvider5" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v5.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5.1" identifier="54eb89eb-36d1-46ad-85c1-84eb5e8c7de7" displayName="ISCCProvider5.1" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v5.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5.2" identifier="96793c43-c34d-4aad-8b2f-218ef3b46b8a" displayName="ISCCProvider5.2" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v5.0/Repository.asmx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="Download" identifier="29b91065-1314-41d5-ab70-0bfa9896a51d" displayName="Download" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v1.0/item.ashx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="Upload" identifier="1c04c122-7ad1-4f02-87ba-979b9d278bee" displayName="Upload" relativeToSetting="0" relativePath="/DefaultCollection/VersionControl/v1.0/upload.ashx" toolId="VersionControl">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService" identifier="179b6a0b-a5be-43fc-879f-cfa2a43cd3d8" displayName="WorkitemService" relativeToSetting="0" relativePath="/DefaultCollection/WorkItemTracking/v1.0/ClientService.asmx" toolId="WorkItemTracking">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService3" identifier="ca87fa49-58c9-4089-8535-1299fa60eebc" displayName="WorkitemService3" relativeToSetting="0" relativePath="/DefaultCollection/WorkItemTracking/v3.0/ClientService.asmx" toolId="WorkItemTracking">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService5" identifier="4c5eb288-4c0a-4888-bb1b-742a4b5b706e" displayName="WorkitemService5" relativeToSetting="0" relativePath="/DefaultCollection/WorkItemTracking/v5.0/ClientService.asmx" toolId="WorkItemTracking">
+<LocationMappings />
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService8" identifier="1cc519db-7813-49eb-8db5-04003dd776e8" displayName="WorkitemService8" relativeToSetting="0" relativePath="/DefaultCollection/WorkItemTracking/v8.0/ClientService.asmx" toolId="WorkItemTracking">
+<LocationMappings />
+</ServiceDefinition>
+</ServiceDefinitions>
+<AccessMappings>
+<AccessMapping DisplayName="Public Access Mapping" Moniker="PublicAccessMapping" AccessPoint="http://stand-in/" />
+</AccessMappings>
+</LocationServiceData>
+</ConnectResult>
+</ConnectResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Location v3.0" operation="QueryServices" call="asks for a service it wasn't told of" by="LocationService.locationForCurrentConnection">
+    <request method="POST" path="/tfs/DefaultCollection/Services/v3.0/LocationService.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://microsoft.com/webservices/">
+<QueryServices>
+<serviceTypeFilters>
+<ServiceTypeFilter ServiceType="*" Identifier="567713db-d56d-4bb0-8f35-604e0e116174">
+</ServiceTypeFilter>
+</serviceTypeFilters>
+<lastChangeId>4711</lastChangeId>
+</QueryServices>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryServicesResponse xmlns="http://microsoft.com/webservices/">
+<QueryServicesResult DefaultAccessMappingMoniker="PublicAccessMapping" LastChangeId="4711" ClientCacheFresh="true" AccessPointsDoNotIncludeWebAppRelativeDirectory="true">
+<AccessMappings>
+<AccessMapping DisplayName="Public Access Mapping" Moniker="PublicAccessMapping" AccessPoint="http://stand-in/" />
+</AccessMappings>
+</QueryServicesResult>
+</QueryServicesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="GetServerSettings" call="asks for the server's settings" by="VersionControlClient.getServerSettingsWithFallback">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetServerSettings>
+</GetServerSettings>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<GetServerSettingsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetServerSettingsResult>
+<DefaultWorkspaceLocation>0</DefaultWorkspaceLocation>
+<DefaultLocalItemExclusionSet>
+<Exclusions />
+<Watermark>00000000-0000-0000-0000-000000000000</Watermark>
+</DefaultLocalItemExclusionSet>
+<AllowAsynchronousCheckoutInServerWorkspaces>false</AllowAsynchronousCheckoutInServerWorkspaces>
+<MaxAllowedServerPathLength>399</MaxAllowedServerPathLength>
+<StableHashString>e8d9f6a1</StableHashString>
+</GetServerSettingsResult>
+</GetServerSettingsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="GetRepositoryProperties" call="asks for the newest changeset's number" by="VersionControlClient.getLatestChangesetID">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetRepositoryProperties>
+</GetRepositoryProperties>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<GetRepositoryPropertiesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetRepositoryPropertiesResult id="9f0b6d0e-3b0c-4b57-8f0e-6a3a1f6f2c11" name="$/" lcset="263" ver="15.0" features="1919" />
+</GetRepositoryPropertiesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryWorkspaces" call="asks for the user's workspaces on this computer" by="VersionControlClient.queryWorkspaces">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspaces>
+<ownerName>.</ownerName>
+<computer>ANNAS-PC</computer>
+<permissionsFilter>0</permissionsFilter>
+</QueryWorkspaces>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryWorkspacesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspacesResult>
+<Workspace computer="ANNAS-PC" islocal="false" name="Laptop" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" permissions="15">
+<Comment>
+</Comment>
+<Folders>
+<WorkingFolder item="$/Passenger" local="U:\work" />
+</Folders>
+<OwnerAliases>
+<string>Anna Lind</string>
+</OwnerAliases>
+<LastAccessDate>2020-01-11T23:00:00Z</LastAccessDate>
+</Workspace>
+</QueryWorkspacesResult>
+</QueryWorkspacesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryWorkspaces" call="asks for them again, for what TEE keeps of them on this computer" by="Workstation.updateWorkspaceInfoCache">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspaces>
+<ownerName>CORP\anna</ownerName>
+<computer>ANNAS-PC</computer>
+<permissionsFilter>3</permissionsFilter>
+</QueryWorkspaces>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryWorkspacesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspacesResult>
+<Workspace computer="ANNAS-PC" islocal="false" name="Laptop" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" permissions="15">
+<Comment>
+</Comment>
+<Folders>
+<WorkingFolder item="$/Passenger" local="U:\work" />
+</Folders>
+<OwnerAliases>
+<string>Anna Lind</string>
+</OwnerAliases>
+<LastAccessDate>2020-01-11T23:00:00Z</LastAccessDate>
+</Workspace>
+</QueryWorkspacesResult>
+</QueryWorkspacesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryWorkspace" call="asks for one workspace by its name" by="VersionControlClient.queryWorkspace">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspace>
+<workspaceName>Laptop</workspaceName>
+<ownerName>.</ownerName>
+</QueryWorkspace>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryWorkspaceResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspaceResult computer="ANNAS-PC" islocal="false" name="Laptop" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" permissions="15">
+<Comment>
+</Comment>
+<Folders>
+<WorkingFolder item="$/Passenger" local="U:\work" />
+</Folders>
+<OwnerAliases>
+<string>Anna Lind</string>
+</OwnerAliases>
+<LastAccessDate>2020-01-11T23:00:00Z</LastAccessDate>
+</QueryWorkspaceResult>
+</QueryWorkspaceResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryItems" call="asks for every item as it is now" by="VersionControlClient.getItems">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItems>
+<items>
+<ItemSpec item="$/Passenger" recurse="Full" did="0">
+</ItemSpec>
+</items>
+<version xsi:type="LatestVersionSpec">
+</version>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<generateDownloadUrls>false</generateDownloadUrls>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsResult>
+<ItemSet>
+<QueryPath>$/Passenger</QueryPath>
+<Items>
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="4" item="$/Passenger" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="7" item="$/Passenger/docs" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="8" item="$/Passenger/docs/empty.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="1252" type="File" itemid="6" item="$/Passenger/docs/Größe &amp; mehr.txt" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" />
+<Item cs="263" date="2020-01-11T23:00:00Z" enc="65001" type="File" itemid="12" item="$/Passenger/log.txt" hash="shXGdNEDYgTgnX3W6Rvhsw==" len="8" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="3" item="$/Passenger/src" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-1" type="File" itemid="5" item="$/Passenger/src/logo.bin" hash="BBbauBmIczOvgx+MdlrCrg==" len="4" />
+<Item cs="3" date="2020-01-01T03:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="EfsGn38pEkyDMCD7QhINZA==" len="5" />
+</Items>
+</ItemSet>
+</QueryItemsResult>
+</QueryItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryItems" call="asks for every item as a changeset left it" by="VersionControlClient.getItems">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItems>
+<items>
+<ItemSpec item="$/Passenger" recurse="Full" did="0">
+</ItemSpec>
+</items>
+<version xsi:type="ChangesetVersionSpec" cs="2">
+</version>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<generateDownloadUrls>false</generateDownloadUrls>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsResult>
+<ItemSet>
+<QueryPath>$/Passenger</QueryPath>
+<Items>
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="4" item="$/Passenger" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="7" item="$/Passenger/docs" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="8" item="$/Passenger/docs/empty.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="1252" type="File" itemid="6" item="$/Passenger/docs/Größe &amp; mehr.txt" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="9" item="$/Passenger/old.txt" hash="FJYD5sA1FjYqjaI/Yk25RQ==" len="3" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-3" type="Folder" itemid="3" item="$/Passenger/src" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="-1" type="File" itemid="5" item="$/Passenger/src/logo.bin" hash="BBbauBmIczOvgx+MdlrCrg==" len="4" />
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="REu7dh5AGaYSMbb1SrgigA==" len="5" />
+</Items>
+</ItemSet>
+</QueryItemsResult>
+</QueryItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryItemsExtended" call="asks what others do to a folder's files" by="Workspace.getExtendedItems">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsExtended>
+<workspaceName>Laptop</workspaceName>
+<workspaceOwner>CORP\anna</workspaceOwner>
+<items>
+<ItemSpec item="$/Passenger/src/*" recurse="None" did="0">
+</ItemSpec>
+</items>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItemsExtended>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsExtendedResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsExtendedResult>
+<ArrayOfExtendedItem>
+<ExtendedItem latest="2" type="File" enc="-1" itemid="5" titem="$/Passenger/src/logo.bin" sitem="$/Passenger/src/logo.bin" ochg="true" lock="Checkin" lowner="CORP\ben" lownerdisp="CORP\ben" date="2020-01-01T02:00:00Z" />
+<ExtendedItem latest="3" type="File" enc="65001" itemid="2" titem="$/Passenger/src/Program.cs" sitem="$/Passenger/src/Program.cs" date="2020-01-01T03:00:00Z" />
+</ArrayOfExtendedItem>
+</QueryItemsExtendedResult>
+</QueryItemsExtendedResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="Get" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<Get>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<requests>
+<GetRequest>
+<VersionSpec xsi:type="ChangesetVersionSpec" cs="2">
+</VersionSpec>
+</GetRequest>
+</requests>
+<maxResults>250000</maxResults>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</Get>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<GetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetResult>
+<ArrayOfGetOperation>
+<GetOperation type="Folder" itemid="4" tlocal="U:\work" titem="$/Passenger" sitem="/" sver="2" nmscnflct="2" enc="-3" vsd="2020-01-01T02:00:00Z" />
+<GetOperation type="Folder" itemid="7" tlocal="U:\work\docs" titem="$/Passenger/docs" sitem="/" sver="2" nmscnflct="2" enc="-3" vsd="2020-01-01T02:00:00Z" />
+<GetOperation type="File" itemid="8" tlocal="U:\work\docs\empty.txt" titem="$/Passenger/docs/empty.txt" sitem="/" sver="2" nmscnflct="2" durl="fid=1027&amp;ts=637134336000000000&amp;s=YthhfpnW2rFUYDT7hcNlFw%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>1B2M2Y8AsgTpgAmY7PhCfg==</HashValue>
+</GetOperation>
+<GetOperation type="File" itemid="6" tlocal="U:\work\docs\Größe &amp; mehr.txt" titem="$/Passenger/docs/Größe &amp; mehr.txt" sitem="/" sver="2" nmscnflct="2" durl="fid=1026&amp;ts=637134336000000000&amp;s=3wVf77JDNDLUo4ySNdNgNA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="1252" vsd="2020-01-01T02:00:00Z">
+<HashValue>5oLl0JdSN2XN5eWd9hOTYw==</HashValue>
+</GetOperation>
+<GetOperation type="File" itemid="9" tlocal="U:\work\old.txt" titem="$/Passenger/old.txt" sitem="/" sver="2" il="false" nmscnflct="2" durl="fid=1028&amp;ts=637134336000000000&amp;s=gsvXWu%2B3rJgj67DGrN3A5A%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>FJYD5sA1FjYqjaI/Yk25RQ==</HashValue>
+</GetOperation>
+<GetOperation type="Folder" itemid="3" tlocal="U:\work\src" titem="$/Passenger/src" sitem="/" sver="2" nmscnflct="2" enc="-3" vsd="2020-01-01T02:00:00Z" />
+<GetOperation type="File" itemid="5" tlocal="U:\work\src\logo.bin" titem="$/Passenger/src/logo.bin" sitem="/" sver="2" nmscnflct="2" durl="fid=1025&amp;ts=637134336000000000&amp;s=YE2Au%2BL2P%2BnCbGb1jEqNbw%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="-1" vsd="2020-01-01T02:00:00Z">
+<HashValue>BBbauBmIczOvgx+MdlrCrg==</HashValue>
+</GetOperation>
+<GetOperation type="File" itemid="2" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="2" il="false" nmscnflct="2" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>REu7dh5AGaYSMbb1SrgigA==</HashValue>
+</GetOperation>
+</ArrayOfGetOperation>
+</GetResult>
+</GetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1027&amp;ts=637134336000000000&amp;s=YthhfpnW2rFUYDT7hcNlFw%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1026&amp;ts=637134336000000000&amp;s=3wVf77JDNDLUo4ySNdNgNA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body encoding="base64">R3L232U=</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1028&amp;ts=637134336000000000&amp;s=gsvXWu%2B3rJgj67DGrN3A5A%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>old</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1025&amp;ts=637134336000000000&amp;s=YE2Au%2BL2P%2BnCbGb1jEqNbw%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body encoding="base64">AAEC/w==</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>one&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="gets every file as a changeset left it, each downloaded, then says what it has" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work" lver="2" sitem="$/Passenger" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\docs" lver="2" sitem="$/Passenger/docs" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\docs\empty.txt" lver="2" sitem="$/Passenger/docs/empty.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\docs\Größe &amp; mehr.txt" lver="2" sitem="$/Passenger/docs/Größe &amp; mehr.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\src" lver="2" sitem="$/Passenger/src" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\old.txt" lver="2" sitem="$/Passenger/old.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\src\logo.bin" lver="2" sitem="$/Passenger/src/logo.bin" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\src\Program.cs" lver="2" sitem="$/Passenger/src/Program.cs" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryWorkspaceItems" call="asks what the workspace has" by="Workspace.getItems">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspaceItems>
+<workspaceName>Laptop</workspaceName>
+<workspaceOwner>CORP\anna</workspaceOwner>
+<items>
+<ItemSpec item="$/Passenger/src" recurse="Full" did="0">
+</ItemSpec>
+</items>
+<deletedState>NonDeleted</deletedState>
+<itemType>File</itemType>
+<generateDownloadUrls>true</generateDownloadUrls>
+<options>0</options>
+</QueryWorkspaceItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryWorkspaceItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspaceItemsResult>
+<WorkspaceItemSet>
+<QueryPath>$/Passenger/src</QueryPath>
+<Items>
+<WorkspaceItem cs="2" date="2020-01-01T02:00:00Z" enc="-1" type="File" itemid="5" item="$/Passenger/src/logo.bin" hash="BBbauBmIczOvgx+MdlrCrg==" len="4" durl="fid=1025&amp;ts=637134336000000000&amp;s=YE2Au%2BL2P%2BnCbGb1jEqNbw%3D%3D&amp;cp=/tfs/DefaultCollection/" li="U:\work\src\logo.bin" csi="$/Passenger/src/logo.bin" />
+<WorkspaceItem cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="REu7dh5AGaYSMbb1SrgigA==" len="5" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" li="U:\work\src\Program.cs" csi="$/Passenger/src/Program.cs" />
+</Items>
+</WorkspaceItemSet>
+</QueryWorkspaceItemsResult>
+</QueryWorkspaceItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="checks a file out without a lock" by="Workspace.pendEdit">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Edit" did="0" enc="-2" type="Any" lock="Unchanged" targettype="Any">
+<item item="U:\work\src\Program.cs" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult>
+<GetOperation type="File" itemid="2" slocal="U:\work\src\Program.cs" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="2" lver="2" chgEx="2" chg="Edit" il="false" pcid="102" nmscnflct="2" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>REu7dh5AGaYSMbb1SrgigA==</HashValue>
+</GetOperation>
+</PendChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="Get" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<Get>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<requests>
+<GetRequest>
+<VersionSpec xsi:type="LatestVersionSpec">
+</VersionSpec>
+</GetRequest>
+</requests>
+<maxResults>250000</maxResults>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</Get>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<GetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetResult>
+<ArrayOfGetOperation>
+<GetOperation type="File" itemid="9" slocal="U:\work\old.txt" titem="$/Passenger/old.txt" sitem="/" sver="3" lver="2" did="1" nmscnflct="2" enc="65001" vsd="2020-01-01T03:00:00Z">
+<HashValue>FJYD5sA1FjYqjaI/Yk25RQ==</HashValue>
+</GetOperation>
+<GetOperation type="File" itemid="12" tlocal="U:\work\log.txt" titem="$/Passenger/log.txt" sitem="/" sver="263" nmscnflct="2" durl="fid=1290&amp;ts=637134336000000000&amp;s=im8j9YiN%2F67%2BTNgcvtsBqQ%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-11T23:00:00Z">
+<HashValue>shXGdNEDYgTgnX3W6Rvhsw==</HashValue>
+</GetOperation>
+<GetOperation type="File" itemid="2" slocal="U:\work\src\Program.cs" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="3" lver="2" chgEx="2" chg="Edit" pcid="102" cnflct="true" cnflctchg="Edit" cnflctchgEx="2" cnflctitemid="2" nmscnflct="2" durl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T03:00:00Z">
+<HashValue>EfsGn38pEkyDMCD7QhINZA==</HashValue>
+</GetOperation>
+</ArrayOfGetOperation>
+</GetResult>
+</GetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1290&amp;ts=637134336000000000&amp;s=im8j9YiN%2F67%2BTNgcvtsBqQ%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>line 260</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" lver="3" sitem="$/Passenger/old.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\log.txt" lver="263" sitem="$/Passenger/log.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryConflicts" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflicts>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+</QueryConflicts>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryConflictsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflictsResult>
+<Conflict cid="1" pcid="102" ychg="Edit" ychgEx="2" ysitem="$/Passenger/src/Program.cs" ysitemsrc="$/Passenger/src/Program.cs" yenc="65001" yprop="0" ytype="File" yver="2" yitemid="2" ydid="0" ylchg="Edit" ylchgEx="2" ylmver="0" bsitem="$/Passenger/src/Program.cs" benc="65001" bprop="0" bitemid="2" bver="2" bhash="REu7dh5AGaYSMbb1SrgigA==" bdid="0" btype="File" bchg="Edit" bchgEx="2" titemid="2" tver="3" tsitem="$/Passenger/src/Program.cs" tenc="65001" tprop="0" thash="EfsGn38pEkyDMCD7QhINZA==" tdid="0" ttype="File" tlmver="0" tverf="0" tctyp="2" isc="false" srclitem="U:\work\src\Program.cs" tgtlitem="U:\work\src\Program.cs" ctype="Get" reason="0" isnamecflict="false" isforced="false" isresolved="false" bdurl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" tdurl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+</QueryConflictsResult>
+</QueryConflictsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryFileTypes" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryFileTypes>
+</QueryFileTypes>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryFileTypesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryFileTypesResult />
+</QueryFileTypesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>one&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets the newest of everything, one file of it changed on both sides, which TEE tries to merge" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>two&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryConflicts" call="asks for the conflicts" by="Workspace.queryConflicts">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflicts>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+</QueryConflicts>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryConflictsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflictsResult>
+<Conflict cid="1" pcid="102" ychg="Edit" ychgEx="2" ysitem="$/Passenger/src/Program.cs" ysitemsrc="$/Passenger/src/Program.cs" yenc="65001" yprop="0" ytype="File" yver="2" yitemid="2" ydid="0" ylchg="Edit" ylchgEx="2" ylmver="0" bsitem="$/Passenger/src/Program.cs" benc="65001" bprop="0" bitemid="2" bver="2" bhash="REu7dh5AGaYSMbb1SrgigA==" bdid="0" btype="File" bchg="Edit" bchgEx="2" titemid="2" tver="3" tsitem="$/Passenger/src/Program.cs" tenc="65001" tprop="0" thash="EfsGn38pEkyDMCD7QhINZA==" tdid="0" ttype="File" tlmver="0" tverf="0" tctyp="2" isc="false" srclitem="U:\work\src\Program.cs" tgtlitem="U:\work\src\Program.cs" ctype="Get" reason="0" isnamecflict="false" isforced="false" isresolved="false" bdurl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" tdurl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+</QueryConflictsResult>
+</QueryConflictsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="QueryPendingSets" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSets>
+<queryWorkspaceName>Laptop</queryWorkspaceName>
+<ownerName>CORP\anna</ownerName>
+<itemSpecs>
+<ItemSpec item="$/" recurse="Full" did="0">
+</ItemSpec>
+</itemSpecs>
+<generateDownloadUrls>false</generateDownloadUrls>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</QueryPendingSets>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryPendingSetsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSetsResult>
+<PendingSet computer="ANNAS-PC" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" ownership="1" name="Laptop" type="Workspace">
+<PendingChanges>
+<PendingChange chgEx="2" chg="Edit" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="2" local="U:\work\src\Program.cs" item="$/Passenger/src/Program.cs" ver="2" hash="REu7dh5AGaYSMbb1SrgigA==" len="5" pcid="102" ct="0" />
+</PendingChanges>
+</PendingSet>
+</QueryPendingSetsResult>
+<failures />
+</QueryPendingSetsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/src/Program.cs
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+7
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+8XsuN3iaFNBujmPAoaN8Jw==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=0-6/7
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content>three&#xD;
+</content>
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="CheckIn" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<CheckIn>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<serverItems>
+<string>$/Passenger/src/Program.cs</string>
+</serverItems>
+<info date="0001-01-01T00:00:00.000Z" cset="-1" owner="." ownerdisp="anna">
+<Comment>too early</Comment>
+</info>
+<checkinNotificationInfo>
+<WorkItemInfo>
+</WorkItemInfo>
+</checkinNotificationInfo>
+<checkinOptions>0</checkinOptions>
+<deferCheckIn>false</deferCheckIn>
+<checkInTicket>0</checkInTicket>
+<maxClientPathLength>399</maxClientPathLength>
+</CheckIn>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<CheckInResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<CheckInResult cset="0" state="3" ticket="0">
+<UndoneServerItems />
+<LocalVersionUpdates />
+</CheckInResult>
+<conflicts>
+<Failure code="LocalItemOutOfDateException" item="$/Passenger/src/Program.cs">
+<Message>A newer version was checked in</Message>
+</Failure>
+</conflicts>
+<failures />
+</CheckInResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryConflicts" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflicts>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<items>
+<ItemSpec item="$/Passenger/src/Program.cs" recurse="None" did="0">
+</ItemSpec>
+</items>
+</QueryConflicts>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryConflictsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryConflictsResult>
+<Conflict cid="1" pcid="102" ychg="Edit" ychgEx="2" ysitem="$/Passenger/src/Program.cs" ysitemsrc="$/Passenger/src/Program.cs" yenc="65001" yprop="0" ytype="File" yver="2" yitemid="2" ydid="0" ylchg="Edit" ylchgEx="2" ylmver="0" bsitem="$/Passenger/src/Program.cs" benc="65001" bprop="0" bitemid="2" bver="2" bhash="REu7dh5AGaYSMbb1SrgigA==" bdid="0" btype="File" bchg="Edit" bchgEx="2" titemid="2" tver="3" tsitem="$/Passenger/src/Program.cs" tenc="65001" tprop="0" thash="EfsGn38pEkyDMCD7QhINZA==" tdid="0" ttype="File" tlmver="0" tverf="0" tctyp="2" isc="false" srclitem="U:\work\src\Program.cs" tgtlitem="U:\work\src\Program.cs" ctype="Checkin" reason="0" isnamecflict="false" isforced="false" isresolved="false" bdurl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" tdurl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" ydurl="fid=1291&amp;ts=637134336000000000&amp;s=md7gcmOQK7Rz7sfcmULDGQ%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+</QueryConflictsResult>
+</QueryConflictsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>one&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="checks the conflicting file in, which is refused" by="Workspace.checkIn">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>two&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UndoPendingChanges" call="undoes the change, whose file comes back" by="Workspace.undo">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UndoPendingChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<items>
+<ItemSpec item="$/Passenger/src/Program.cs" recurse="None" did="0">
+</ItemSpec>
+</items>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</UndoPendingChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UndoPendingChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UndoPendingChangesResult>
+<GetOperation type="File" itemid="2" slocal="U:\work\src\Program.cs" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="2" lver="2" chgEx="2" chg="Edit" il="false" pcid="102" nmscnflct="2" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>REu7dh5AGaYSMbb1SrgigA==</HashValue>
+</GetOperation>
+</UndoPendingChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</UndoPendingChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="undoes the change, whose file comes back" by="Workspace.undo">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>one&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="undoes the change, whose file comes back" by="Workspace.undo">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\src\Program.cs" lver="2" sitem="$/Passenger/src/Program.cs" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="Get" call="gets what is newer still" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<Get>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<requests>
+<GetRequest>
+<VersionSpec xsi:type="LatestVersionSpec">
+</VersionSpec>
+</GetRequest>
+</requests>
+<maxResults>250000</maxResults>
+<options>0</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</Get>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<GetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<GetResult>
+<ArrayOfGetOperation>
+<GetOperation type="File" itemid="2" slocal="U:\work\src\Program.cs" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="3" lver="2" nmscnflct="2" durl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T03:00:00Z">
+<HashValue>EfsGn38pEkyDMCD7QhINZA==</HashValue>
+</GetOperation>
+</ArrayOfGetOperation>
+</GetResult>
+</GetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="gets what is newer still" by="Workspace.get">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>two&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="gets what is newer still" by="Workspace.get">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\src\Program.cs" lver="3" sitem="$/Passenger/src/Program.cs" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="checks a file out with a check-out lock" by="Workspace.pendEdit">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Edit" did="0" enc="-2" type="Any" lock="CheckOut" targettype="Any">
+<item item="U:\work\src\Program.cs" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult>
+<GetOperation type="File" itemid="2" slocal="U:\work\src\Program.cs" tlocal="U:\work\src\Program.cs" titem="$/Passenger/src/Program.cs" sitem="/" sver="3" lver="3" chgEx="258" chg="Edit Lock" lock="CheckOut" pcid="103" nmscnflct="2" durl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T03:00:00Z">
+<HashValue>EfsGn38pEkyDMCD7QhINZA==</HashValue>
+</GetOperation>
+</PendChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="adds files, one of them empty and one over 4 MiB" by="Workspace.pendAdd">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Add" did="0" enc="65001" type="File" lock="Unchanged" targettype="Any">
+<item item="U:\work\src\Names.cs" recurse="None" did="0">
+</item>
+</ChangeRequest>
+<ChangeRequest req="Add" did="0" enc="65001" type="File" lock="Unchanged" targettype="Any">
+<item item="U:\work\docs\nothing.txt" recurse="None" did="0">
+</item>
+</ChangeRequest>
+<ChangeRequest req="Add" did="0" enc="-1" type="File" lock="Unchanged" targettype="Any">
+<item item="U:\work\data\large.bin" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult>
+<GetOperation type="File" itemid="13" slocal="U:\work\src\Names.cs" tlocal="U:\work\src\Names.cs" titem="$/Passenger/src/Names.cs" sitem="/" chgEx="7" chg="Add Edit Encoding" pcid="104" nmscnflct="2" enc="65001" />
+<GetOperation type="File" itemid="14" slocal="U:\work\docs\nothing.txt" tlocal="U:\work\docs\nothing.txt" titem="$/Passenger/docs/nothing.txt" sitem="/" chgEx="7" chg="Add Edit Encoding" pcid="105" nmscnflct="2" enc="65001" />
+<GetOperation type="File" itemid="15" slocal="U:\work\data\large.bin" tlocal="U:\work\data\large.bin" titem="$/Passenger/data/large.bin" sitem="/" chgEx="7" chg="Add Edit Encoding" pcid="106" nmscnflct="2" enc="-1" />
+</PendChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="deletes a file" by="Workspace.pendDelete">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Delete" did="0" enc="-2" type="Any" lock="Unchanged" targettype="Any">
+<item item="U:\work\docs\empty.txt" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult>
+<GetOperation type="File" itemid="8" slocal="U:\work\docs\empty.txt" titem="$/Passenger/docs/empty.txt" sitem="/" sver="2" lver="2" chgEx="16" chg="Delete" pcid="107" nmscnflct="2" durl="fid=1027&amp;ts=637134336000000000&amp;s=YthhfpnW2rFUYDT7hcNlFw%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="65001" vsd="2020-01-01T02:00:00Z">
+<HashValue>1B2M2Y8AsgTpgAmY7PhCfg==</HashValue>
+</GetOperation>
+</PendChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="deletes a file" by="Workspace.pendDelete">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" lver="2" sitem="$/Passenger/docs/empty.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="renames a file" by="Workspace.pendRename">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Rename" did="0" enc="-2" type="Any" lock="Unchanged" target="U:\work\docs\Maße.txt" targettype="Any">
+<item item="U:\work\docs\Größe &amp; mehr.txt" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult>
+<GetOperation type="File" itemid="6" slocal="U:\work\docs\Größe &amp; mehr.txt" tlocal="U:\work\docs\Maße.txt" titem="$/Passenger/docs/Maße.txt" sitem="$/Passenger/docs/Größe &amp; mehr.txt" sver="2" lver="2" chgEx="8" chg="Rename" pcid="108" nmscnflct="2" durl="fid=1026&amp;ts=637134336000000000&amp;s=3wVf77JDNDLUo4ySNdNgNA%3D%3D&amp;cp=/tfs/DefaultCollection/" enc="1252" vsd="2020-01-01T02:00:00Z">
+<HashValue>5oLl0JdSN2XN5eWd9hOTYw==</HashValue>
+</GetOperation>
+</PendChangesResult>
+<failures />
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="UpdateLocalVersion" call="renames a file" by="Workspace.pendRename">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<UpdateLocalVersion>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<updates>
+<ServerItemLocalVersionUpdate xsi:type="ServerItemLocalVersionUpdate" tlocal="U:\work\docs\Maße.txt" lver="2" sitem="$/Passenger/docs/Größe &amp; mehr.txt" itemid="0">
+</ServerItemLocalVersionUpdate>
+</updates>
+<maxClientPathLength>399</maxClientPathLength>
+</UpdateLocalVersion>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<UpdateLocalVersionResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03" />
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="QueryPendingSets" call="asks for the workspace's pending changes" by="Workspace.getPendingChanges">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSets>
+<queryWorkspaceName>Laptop</queryWorkspaceName>
+<ownerName>CORP\anna</ownerName>
+<itemSpecs>
+<ItemSpec item="$/" recurse="Full" did="0">
+</ItemSpec>
+</itemSpecs>
+<generateDownloadUrls>false</generateDownloadUrls>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</QueryPendingSets>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryPendingSetsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSetsResult>
+<PendingSet computer="ANNAS-PC" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" ownership="1" name="Laptop" type="Workspace">
+<PendingChanges>
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="-1" itemid="15" local="U:\work\data\large.bin" item="$/Passenger/data/large.bin" pcid="106" ct="0" />
+<PendingChange chgEx="16" chg="Delete" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="8" local="U:\work\docs\empty.txt" item="$/Passenger/docs/empty.txt" ver="2" hash="1B2M2Y8AsgTpgAmY7PhCfg==" len="0" pcid="107" ct="0" />
+<PendingChange chgEx="8" chg="Rename" date="2020-01-11T23:00:00Z" type="File" enc="1252" itemid="6" local="U:\work\docs\Maße.txt" item="$/Passenger/docs/Maße.txt" srcitem="$/Passenger/docs/Größe &amp; mehr.txt" ver="2" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" pcid="108" ct="0" />
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="14" local="U:\work\docs\nothing.txt" item="$/Passenger/docs/nothing.txt" pcid="105" ct="0" />
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="13" local="U:\work\src\Names.cs" item="$/Passenger/src/Names.cs" pcid="104" ct="0" />
+<PendingChange chgEx="258" chg="Edit Lock" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="2" local="U:\work\src\Program.cs" lock="CheckOut" item="$/Passenger/src/Program.cs" ver="3" hash="EfsGn38pEkyDMCD7QhINZA==" len="5" pcid="103" ct="0" />
+</PendingChanges>
+</PendingSet>
+</QueryPendingSetsResult>
+<failures />
+</QueryPendingSetsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="QueryPendingSets" call="asks for everybody's pending changes" by="VersionControlClient.queryPendingSets">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSets>
+<itemSpecs>
+<ItemSpec item="$/Passenger" recurse="Full" did="0">
+</ItemSpec>
+</itemSpecs>
+<generateDownloadUrls>false</generateDownloadUrls>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</QueryPendingSets>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryPendingSetsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryPendingSetsResult>
+<PendingSet computer="ANNAS-PC" owner="CORP\anna" ownerdisp="Anna Lind" owneruniq="CORP\anna" ownership="1" name="Laptop" type="Workspace">
+<PendingChanges>
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="-1" itemid="15" local="U:\work\data\large.bin" item="$/Passenger/data/large.bin" pcid="106" ct="0" />
+<PendingChange chgEx="16" chg="Delete" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="8" local="U:\work\docs\empty.txt" item="$/Passenger/docs/empty.txt" ver="2" hash="1B2M2Y8AsgTpgAmY7PhCfg==" len="0" pcid="107" ct="0" />
+<PendingChange chgEx="8" chg="Rename" date="2020-01-11T23:00:00Z" type="File" enc="1252" itemid="6" local="U:\work\docs\Maße.txt" item="$/Passenger/docs/Maße.txt" srcitem="$/Passenger/docs/Größe &amp; mehr.txt" ver="2" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" pcid="108" ct="0" />
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="14" local="U:\work\docs\nothing.txt" item="$/Passenger/docs/nothing.txt" pcid="105" ct="0" />
+<PendingChange chgEx="7" chg="Add Edit Encoding" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="13" local="U:\work\src\Names.cs" item="$/Passenger/src/Names.cs" pcid="104" ct="0" />
+<PendingChange chgEx="258" chg="Edit Lock" date="2020-01-11T23:00:00Z" type="File" enc="65001" itemid="2" local="U:\work\src\Program.cs" lock="CheckOut" item="$/Passenger/src/Program.cs" ver="3" hash="EfsGn38pEkyDMCD7QhINZA==" len="5" pcid="103" ct="0" />
+</PendingChanges>
+</PendingSet>
+<PendingSet computer="BENS-PC" owner="CORP\ben" ownerdisp="CORP\ben" owneruniq="CORP\ben" ownership="2" name="Office" type="Workspace">
+<PendingChanges>
+<PendingChange chgEx="256" chg="Lock" date="2020-01-11T23:00:00Z" type="File" enc="-1" itemid="5" local="U:\office\src\logo.bin" lock="Checkin" item="$/Passenger/src/logo.bin" ver="2" hash="BBbauBmIczOvgx+MdlrCrg==" len="4" pcid="101" ct="0" />
+</PendingChanges>
+</PendingSet>
+</QueryPendingSetsResult>
+<failures />
+</QueryPendingSetsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/data/large.bin
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+4294304
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+BYvYx0fFKt4d95NK0d/jFw==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=0-4194303/4294304
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content length="4194304" sha256="05945ac978e5eebee6f14ed0f03f15e9451a80ebf4fe1ae4735f7cf1d660fa37" />
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/data/large.bin
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+4294304
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+BYvYx0fFKt4d95NK0d/jFw==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=4194304-4294303/4294304
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content length="100000" sha256="c05ef9cb70b5db9235162c818bf6e7b99a18ac4b0c6a6b35485d384ed5415689" />
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/docs/nothing.txt
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+0
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+1B2M2Y8AsgTpgAmY7PhCfg==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=0--1/0
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content></content>
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/src/Names.cs
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+240
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+3ZO859YA+IhALeq87RIhcg==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=0-{last}/{length}
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/gzip
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content packed="gzip">public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+</content>
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Upload" operation="Upload" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/upload.ashx">
+      <header name="Content-Type">multipart/form-data; boundary=stand-in-boundary</header>
+      <form><![CDATA[--stand-in-boundary
+Content-Disposition: form-data; name="item"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+$/Passenger/src/Program.cs
+--stand-in-boundary
+Content-Disposition: form-data; name="wsname"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+Laptop
+--stand-in-boundary
+Content-Disposition: form-data; name="wsowner"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+CORP\anna
+--stand-in-boundary
+Content-Disposition: form-data; name="filelength"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+7
+--stand-in-boundary
+Content-Disposition: form-data; name="hash"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+8XsuN3iaFNBujmPAoaN8Jw==
+--stand-in-boundary
+Content-Disposition: form-data; name="range"
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+bytes=0-6/7
+
+--stand-in-boundary
+Content-Disposition: form-data; name="content"; filename="item"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+{content}
+--stand-in-boundary--
+]]></form>
+      <content>three&#xD;
+</content>
+    </request>
+    <answer status="200">
+      <body></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="CheckIn" call="checks everything in: each file uploaded, the large one in parts, then the changes" by="Workspace.checkIn">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<CheckIn>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<serverItems>
+<string>$/Passenger/data/large.bin</string>
+<string>$/Passenger/docs/empty.txt</string>
+<string>$/Passenger/docs/Maße.txt</string>
+<string>$/Passenger/docs/nothing.txt</string>
+<string>$/Passenger/src/Names.cs</string>
+<string>$/Passenger/src/Program.cs</string>
+</serverItems>
+<info date="0001-01-01T00:00:00.000Z" cset="-1" owner="." ownerdisp="anna">
+<Comment>Größer &amp; &lt;besser&gt;
+in two lines</Comment>
+<CheckinNote>
+<Values>
+<CheckinNoteFieldValue name="Reviewer" val="Ben &amp; Co">
+</CheckinNoteFieldValue>
+</Values>
+</CheckinNote>
+<PolicyOverride>
+<Comment>late</Comment>
+<PolicyFailures>
+<PolicyFailureInfo>
+<PolicyName>Build</PolicyName>
+<Message>no build ran</Message>
+</PolicyFailureInfo>
+</PolicyFailures>
+</PolicyOverride>
+</info>
+<checkinNotificationInfo>
+<WorkItemInfo>
+</WorkItemInfo>
+</checkinNotificationInfo>
+<checkinOptions>0</checkinOptions>
+<deferCheckIn>false</deferCheckIn>
+<checkInTicket>0</checkInTicket>
+<maxClientPathLength>399</maxClientPathLength>
+</CheckIn>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<CheckInResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<CheckInResult cset="264" date="2020-01-12T00:00:00Z" state="2" ticket="0">
+<UndoneServerItems />
+<LocalVersionUpdates />
+</CheckInResult>
+<conflicts />
+<failures />
+</CheckInResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryChangesetExtended" call="asks for a changeset with its changes" by="VersionControlClient.getChangeset">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesetExtended>
+<changesetId>264</changesetId>
+<includeChanges>true</includeChanges>
+<generateDownloadUrls>false</generateDownloadUrls>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryChangesetExtended>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryChangesetExtendedResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesetExtendedResult cmtr="CORP\anna" cmtrdisp="Anna Lind" date="2020-01-12T00:00:00Z" cset="264" owner="CORP\anna" ownerdisp="Anna Lind">
+<Comment>Größer &amp; &lt;besser&gt;
+in two lines</Comment>
+<CheckinNote>
+<Values>
+<CheckinNoteFieldValue name="Reviewer" val="Ben &amp; Co" />
+</Values>
+</CheckinNote>
+<PolicyOverride>
+<Comment>late</Comment>
+<PolicyFailures>
+<PolicyFailureInfo>
+<PolicyName>Build</PolicyName>
+<Message>no build ran</Message>
+</PolicyFailureInfo>
+</PolicyFailures>
+</PolicyOverride>
+<Changes>
+<Change type="Add Encoding" typeEx="5">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="-3" type="Folder" itemid="16" item="$/Passenger/data" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="-1" type="File" itemid="15" item="$/Passenger/data/large.bin" hash="BYvYx0fFKt4d95NK0d/jFw==" len="4294304" />
+<MergeSources />
+</Change>
+<Change type="Delete" typeEx="16">
+<Item cs="264" date="2020-01-12T00:00:00Z" did="2" enc="65001" type="File" itemid="8" item="$/Passenger/docs/empty.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<MergeSources />
+</Change>
+<Change type="Rename" typeEx="8">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="1252" type="File" itemid="6" item="$/Passenger/docs/Maße.txt" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="14" item="$/Passenger/docs/nothing.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="13" item="$/Passenger/src/Names.cs" hash="3ZO859YA+IhALeq87RIhcg==" len="240" />
+<MergeSources />
+</Change>
+<Change type="Edit" typeEx="2">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="8XsuN3iaFNBujmPAoaN8Jw==" len="7" />
+<MergeSources />
+</Change>
+</Changes>
+</QueryChangesetExtendedResult>
+</QueryChangesetExtendedResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryChangesForChangeset" call="asks for a changeset's changes three at a time" by="VersionControlClient.getChangesForChangeset">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangeset>
+<changesetId>264</changesetId>
+<generateDownloadUrls>false</generateDownloadUrls>
+<pageSize>3</pageSize>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<includeMergeSourceInfo>false</includeMergeSourceInfo>
+</QueryChangesForChangeset>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryChangesForChangesetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangesetResult>
+<Change type="Add Encoding" typeEx="5">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="-3" type="Folder" itemid="16" item="$/Passenger/data" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="-1" type="File" itemid="15" item="$/Passenger/data/large.bin" hash="BYvYx0fFKt4d95NK0d/jFw==" len="4294304" />
+<MergeSources />
+</Change>
+<Change type="Delete" typeEx="16">
+<Item cs="264" date="2020-01-12T00:00:00Z" did="2" enc="65001" type="File" itemid="8" item="$/Passenger/docs/empty.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<MergeSources />
+</Change>
+</QueryChangesForChangesetResult>
+</QueryChangesForChangesetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryChangesForChangeset" call="asks for a changeset's changes three at a time" by="VersionControlClient.getChangesForChangeset">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangeset>
+<changesetId>264</changesetId>
+<generateDownloadUrls>false</generateDownloadUrls>
+<pageSize>3</pageSize>
+<lastItem item="$/Passenger/docs/empty.txt" recurse="None" did="0">
+</lastItem>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<includeMergeSourceInfo>false</includeMergeSourceInfo>
+</QueryChangesForChangeset>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryChangesForChangesetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangesetResult>
+<Change type="Rename" typeEx="8">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="1252" type="File" itemid="6" item="$/Passenger/docs/Maße.txt" hash="5oLl0JdSN2XN5eWd9hOTYw==" len="5" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="14" item="$/Passenger/docs/nothing.txt" hash="1B2M2Y8AsgTpgAmY7PhCfg==" />
+<MergeSources />
+</Change>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="13" item="$/Passenger/src/Names.cs" hash="3ZO859YA+IhALeq87RIhcg==" len="240" />
+<MergeSources />
+</Change>
+</QueryChangesForChangesetResult>
+</QueryChangesForChangesetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryChangesForChangeset" call="asks for a changeset's changes three at a time" by="VersionControlClient.getChangesForChangeset">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangeset>
+<changesetId>264</changesetId>
+<generateDownloadUrls>false</generateDownloadUrls>
+<pageSize>3</pageSize>
+<lastItem item="$/Passenger/src/Names.cs" recurse="None" did="0">
+</lastItem>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<includeMergeSourceInfo>false</includeMergeSourceInfo>
+</QueryChangesForChangeset>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryChangesForChangesetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangesetResult>
+<Change type="Edit" typeEx="2">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="8XsuN3iaFNBujmPAoaN8Jw==" len="7" />
+<MergeSources />
+</Change>
+</QueryChangesForChangesetResult>
+</QueryChangesForChangesetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryChangesForChangeset" call="asks for a changeset's changes three at a time" by="VersionControlClient.getChangesForChangeset">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangeset>
+<changesetId>264</changesetId>
+<generateDownloadUrls>false</generateDownloadUrls>
+<pageSize>3</pageSize>
+<lastItem item="$/Passenger/src/Program.cs" recurse="None" did="0">
+</lastItem>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<includeMergeSourceInfo>false</includeMergeSourceInfo>
+</QueryChangesForChangeset>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryChangesForChangesetResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryChangesForChangesetResult />
+</QueryChangesForChangesetResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryHistory" call="asks for a file's history" by="VersionControlClient.queryHistory">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryHistory>
+<itemSpec item="$/Passenger/src/Program.cs" recurse="None" did="0">
+</itemSpec>
+<versionItem xsi:type="LatestVersionSpec">
+</versionItem>
+<versionFrom xsi:type="ChangesetVersionSpec" cs="1">
+</versionFrom>
+<maxCount>256</maxCount>
+<includeFiles>true</includeFiles>
+<generateDownloadUrls>true</generateDownloadUrls>
+<slotMode>false</slotMode>
+<sortAscending>false</sortAscending>
+</QueryHistory>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryHistoryResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryHistoryResult>
+<Changeset cmtr="CORP\anna" cmtrdisp="Anna Lind" date="2020-01-12T00:00:00Z" cset="264" owner="CORP\anna" ownerdisp="Anna Lind">
+<Comment>Größer &amp; &lt;besser&gt;
+in two lines</Comment>
+<CheckinNote>
+<Values>
+<CheckinNoteFieldValue name="Reviewer" val="Ben &amp; Co" />
+</Values>
+</CheckinNote>
+<PolicyOverride>
+<Comment>late</Comment>
+<PolicyFailures>
+<PolicyFailureInfo>
+<PolicyName>Build</PolicyName>
+<Message>no build ran</Message>
+</PolicyFailureInfo>
+</PolicyFailures>
+</PolicyOverride>
+<Changes>
+<Change type="Edit" typeEx="2">
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="8XsuN3iaFNBujmPAoaN8Jw==" len="7" durl="fid=1295&amp;ts=637134336000000000&amp;s=sdUamePb%2FD%2FD6PbN0qftpw%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T03:00:00Z" cset="3" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>two</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Edit" typeEx="2">
+<Item cs="3" date="2020-01-01T03:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="EfsGn38pEkyDMCD7QhINZA==" len="5" durl="fid=1030&amp;ts=637134336000000000&amp;s=Su4adF%2F2AcZt87iv97UiKA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T02:00:00Z" cset="2" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>one</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Program.cs" hash="REu7dh5AGaYSMbb1SrgigA==" len="5" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+</QueryHistoryResult>
+</QueryHistoryResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryHistory" call="asks for a history longer than a page" by="VersionControlClient.queryHistoryIterator">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryHistory>
+<itemSpec item="$/Passenger/log.txt" recurse="None" did="0">
+</itemSpec>
+<versionItem xsi:type="LatestVersionSpec">
+</versionItem>
+<maxCount>256</maxCount>
+<includeFiles>true</includeFiles>
+<generateDownloadUrls>false</generateDownloadUrls>
+<slotMode>false</slotMode>
+<sortAscending>false</sortAscending>
+</QueryHistory>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body length="121479" sha256="a91d669cfea7d6368ad2e82a35c0828694a6c2d44bf7fc6a4a1c39914b9d7a72" />
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v1.0" operation="QueryHistory" call="asks for a history longer than a page" by="VersionControlClient.queryHistoryIterator">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v1.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryHistory>
+<itemSpec item="$/Passenger/log.txt" recurse="None" did="0">
+</itemSpec>
+<versionItem xsi:type="LatestVersionSpec">
+</versionItem>
+<versionTo xsi:type="ChangesetVersionSpec" cs="7">
+</versionTo>
+<maxCount>256</maxCount>
+<includeFiles>true</includeFiles>
+<generateDownloadUrls>false</generateDownloadUrls>
+<slotMode>false</slotMode>
+<sortAscending>false</sortAscending>
+</QueryHistory>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryHistoryResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryHistoryResult>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T07:00:00Z" cset="7" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>line 4</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Edit" typeEx="2">
+<Item cs="7" date="2020-01-01T07:00:00Z" enc="65001" type="File" itemid="12" item="$/Passenger/log.txt" hash="LQQ7TndMc4k3ffkbvPR69g==" len="8" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T06:00:00Z" cset="6" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>line 3</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Edit" typeEx="2">
+<Item cs="6" date="2020-01-01T06:00:00Z" enc="65001" type="File" itemid="12" item="$/Passenger/log.txt" hash="JY2TzednF7JPZu1KS3o1CQ==" len="8" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T05:00:00Z" cset="5" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>line 2</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Edit" typeEx="2">
+<Item cs="5" date="2020-01-01T05:00:00Z" enc="65001" type="File" itemid="12" item="$/Passenger/log.txt" hash="+9bsdZZcyoi7v6XUUtyvVg==" len="8" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+<Changeset cmtr="CORP\ben" cmtrdisp="CORP\ben" date="2020-01-01T04:00:00Z" cset="4" owner="CORP\ben" ownerdisp="CORP\ben">
+<Comment>line 1</Comment>
+<CheckinNote>
+<Values />
+</CheckinNote>
+<PolicyOverride>
+<PolicyFailures />
+</PolicyOverride>
+<Changes>
+<Change type="Add Edit Encoding" typeEx="7">
+<Item cs="4" date="2020-01-01T04:00:00Z" enc="65001" type="File" itemid="12" item="$/Passenger/log.txt" hash="R2YpfIswPsveNdB/xfvxcw==" len="8" />
+<MergeSources />
+</Change>
+</Changes>
+</Changeset>
+</QueryHistoryResult>
+</QueryHistoryResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryItems" call="asks for one file with its address, and downloads it" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItems>
+<items>
+<ItemSpec item="$/Passenger/src/Names.cs" recurse="None" did="0">
+</ItemSpec>
+</items>
+<version xsi:type="LatestVersionSpec">
+</version>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<generateDownloadUrls>true</generateDownloadUrls>
+<options>1</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsResult>
+<ItemSet>
+<QueryPath>$/Passenger/src/Names.cs</QueryPath>
+<Items>
+<Item cs="264" date="2020-01-12T00:00:00Z" enc="65001" type="File" itemid="13" item="$/Passenger/src/Names.cs" hash="3ZO859YA+IhALeq87RIhcg==" len="240" durl="fid=1294&amp;ts=637134336000000000&amp;s=J5CKotqYSneU%2BAMdhtuz2w%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+</Items>
+</ItemSet>
+</QueryItemsResult>
+</QueryItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="asks for one file with its address, and downloads it" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1294&amp;ts=637134336000000000&amp;s=J5CKotqYSneU%2BAMdhtuz2w%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="200">
+      <header name="Content-Type">application/octet-stream</header>
+      <body>public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+</body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryWorkspace" call="asks for a workspace there isn't, a fault" by="VersionControlClient.queryWorkspace">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryWorkspace>
+<workspaceName>Nowhere</workspaceName>
+<ownerName>.</ownerName>
+</QueryWorkspace>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="500">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<soap:Fault>
+<soap:Code>
+<soap:Value>soap:Receiver</soap:Value>
+<soap:Subcode>
+<soap:Value>WorkspaceNotFoundException</soap:Value>
+</soap:Subcode>
+</soap:Code>
+<soap:Reason>
+<soap:Text xml:lang="en">There is no workspace Nowhere;.</soap:Text>
+</soap:Reason>
+<detail ExceptionMessage="There is no workspace Nowhere;." BaseExceptionName="System.WorkspaceNotFoundException" />
+</soap:Fault>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v5.0" operation="PendChanges" call="checks out a file there isn't, a failure beside no fault" by="Workspace.pendEdit">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v5.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChanges>
+<workspaceName>Laptop</workspaceName>
+<ownerName>CORP\anna</ownerName>
+<changes>
+<ChangeRequest req="Edit" did="0" enc="-2" type="Any" lock="Unchanged" targettype="Any">
+<item item="$/Passenger/none.cs" recurse="None" did="0">
+</item>
+</ChangeRequest>
+</changes>
+<pendChangesOptions>0</pendChangesOptions>
+<supportedFeatures>1919</supportedFeatures>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+<maxClientPathLength>399</maxClientPathLength>
+</PendChanges>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<PendChangesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<PendChangesResult />
+<failures>
+<Failure req="Edit" code="ItemNotFoundException" item="$/Passenger/none.cs">
+<Message>$/Passenger/none.cs isn't in the workspace Laptop</Message>
+</Failure>
+</failures>
+<changePendedFlags>1</changePendedFlags>
+</PendChangesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Repository v4.0" operation="QueryItems" call="downloads a file whose content was destroyed, an error in a header" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="POST" path="/tfs/DefaultCollection/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItems>
+<items>
+<ItemSpec item="$/Shared/gone.txt" recurse="None" did="0">
+</ItemSpec>
+</items>
+<version xsi:type="LatestVersionSpec">
+</version>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<generateDownloadUrls>true</generateDownloadUrls>
+<options>1</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsResult>
+<ItemSet>
+<QueryPath>$/Shared/gone.txt</QueryPath>
+<Items>
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="10" item="$/Shared/gone.txt" hash="UMH1i+f15H4PU9ZMCUeDwg==" len="4" durl="fid=1023&amp;ts=637134336000000000&amp;s=WwLIlo%2Bsqru%2FyrV4h8CXKw%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+</Items>
+</ItemSet>
+</QueryItemsResult>
+</QueryItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="company" service="Download" operation="Download" call="downloads a file whose content was destroyed, an error in a header" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="GET" path="/tfs/DefaultCollection/VersionControl/v1.0/item.ashx?fid=1023&amp;ts=637134336000000000&amp;s=WwLIlo%2Bsqru%2FyrV4h8CXKw%3D%3D&amp;cp=/tfs/DefaultCollection/" />
+    <answer status="500">
+      <header name="Content-Type">text/plain; charset=utf-8</header>
+      <header name="X-VersionControl-Exception">DestroyedContentUnavailableException</header>
+      <body>The content of file 1023 is gone</body>
+    </answer>
+  </exchange>
+  <exchange server="hosted" service="Registration v1.0" operation="GetRegistrationEntries" call="connects to a hosted server, whose answers come packed and in chunks" by="TFSTeamProjectCollection.getVersionControlClient">
+    <request method="POST" path="/fabrikam/Services/v1.0/Registration.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/Services/Registration/03">
+<GetRegistrationEntries>
+<toolId>
+</toolId>
+</GetRegistrationEntries>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope">
+<soap:Body>
+<GetRegistrationEntriesResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/Services/Registration/03">
+<GetRegistrationEntriesResult>
+<RegistrationEntry>
+<Type>Framework</Type>
+<ServiceInterfaces>
+<ServiceInterface>
+<Name>LocationService</Name>
+<Url>/Services/v3.0/LocationService.asmx</Url>
+</ServiceInterface>
+</ServiceInterfaces>
+</RegistrationEntry>
+</GetRegistrationEntriesResult>
+</GetRegistrationEntriesResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="hosted" service="Location v3.0" operation="Connect" call="connects to a hosted server, whose answers come packed and in chunks" by="TFSTeamProjectCollection.getVersionControlClient">
+    <request method="POST" path="/fabrikam/Services/v3.0/LocationService.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://microsoft.com/webservices/">
+<Connect>
+<connectOptions>1</connectOptions>
+<lastChangeId>-1</lastChangeId>
+<features>1</features>
+</Connect>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Encoding">gzip</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body packed="gzip"><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<ConnectResponse xmlns="http://microsoft.com/webservices/">
+<ConnectResult InstanceId="7a3e6c52-1d0b-4c0e-9f43-5f2d6f0b8e11" CatalogResourceId="2b0c5e9e-6d53-4a3e-8b2a-0f2f1f3a9d10" WebApplicationRelativeDirectory="/" ServerCapabilities="1">
+<AuthenticatedUser DisplayName="Anna Lind" IsContainer="false" IsActive="true" TeamFoundationId="3f1e0c5a-6f4b-4f8e-8d0b-2b9a7c1d5e60" UniqueName="CORP\anna" UniqueUserId="0">
+<Descriptor identityType="System.Security.Principal.WindowsIdentity" identifier="S-1-5-21-1004336348-1177238915-682003330-512" />
+<Attributes />
+</AuthenticatedUser>
+<AuthorizedUser DisplayName="Anna Lind" IsContainer="false" IsActive="true" TeamFoundationId="3f1e0c5a-6f4b-4f8e-8d0b-2b9a7c1d5e60" UniqueName="CORP\anna" UniqueUserId="0">
+<Descriptor identityType="System.Security.Principal.WindowsIdentity" identifier="S-1-5-21-1004336348-1177238915-682003330-512" />
+<Attributes />
+</AuthorizedUser>
+<LocationServiceData DefaultAccessMappingMoniker="PublicAccessMapping" LastChangeId="4711" ClientCacheFresh="false" AccessPointsDoNotIncludeWebAppRelativeDirectory="true">
+<ServiceDefinitions>
+<ServiceDefinition serviceType="LocationService" identifier="bf9cf1d0-24ac-4d35-aeca-6cd18c69c1fe" displayName="LocationService" relativeToSetting="3" toolId="Framework">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/Services/v3.0/LocationService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="LocationService" identifier="8d299418-9467-402b-a171-9165e2f703e2" displayName="LocationService" relativeToSetting="3" toolId="Framework">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/TeamFoundation/Administration/v3.0/LocationService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider" identifier="b2b178f5-bef9-460d-a5cf-35bcc0281cc4" displayName="ISCCProvider" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v1.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider3" identifier="ec9b0153-ee54-450e-b6e0-664ecb033c99" displayName="ISCCProvider3" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v3.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4" identifier="fa9fcc37-f9bd-496f-a1b8-ce351f6bfe8a" displayName="ISCCProvider4" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v4.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.1" identifier="c8926592-e3d0-4f4f-bbe5-9f52edf5103e" displayName="ISCCProvider4.1" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v4.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.2" identifier="ceee60a4-39fd-4013-8b33-5dc5ba4a6bd9" displayName="ISCCProvider4.2" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v4.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider4.3" identifier="71900729-7be6-45ca-923d-3b00aa97dae8" displayName="ISCCProvider4.3" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v4.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5" identifier="a25d0656-da63-4f51-9da9-800fff229d1a" displayName="ISCCProvider5" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v5.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5.1" identifier="54eb89eb-36d1-46ad-85c1-84eb5e8c7de7" displayName="ISCCProvider5.1" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v5.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="ISCCProvider5.2" identifier="96793c43-c34d-4aad-8b2f-218ef3b46b8a" displayName="ISCCProvider5.2" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v5.0/Repository.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="Download" identifier="29b91065-1314-41d5-ab70-0bfa9896a51d" displayName="Download" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v1.0/item.ashx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="Upload" identifier="1c04c122-7ad1-4f02-87ba-979b9d278bee" displayName="Upload" relativeToSetting="3" toolId="VersionControl">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/VersionControl/v1.0/upload.ashx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService" identifier="179b6a0b-a5be-43fc-879f-cfa2a43cd3d8" displayName="WorkitemService" relativeToSetting="3" toolId="WorkItemTracking">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/WorkItemTracking/v1.0/ClientService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService3" identifier="ca87fa49-58c9-4089-8535-1299fa60eebc" displayName="WorkitemService3" relativeToSetting="3" toolId="WorkItemTracking">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/WorkItemTracking/v3.0/ClientService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService5" identifier="4c5eb288-4c0a-4888-bb1b-742a4b5b706e" displayName="WorkitemService5" relativeToSetting="3" toolId="WorkItemTracking">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/WorkItemTracking/v5.0/ClientService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+<ServiceDefinition serviceType="WorkitemService8" identifier="1cc519db-7813-49eb-8db5-04003dd776e8" displayName="WorkitemService8" relativeToSetting="3" toolId="WorkItemTracking">
+<LocationMappings>
+<LocationMapping accessMappingMoniker="PublicAccessMapping" location="http://stand-in/fabrikam/WorkItemTracking/v8.0/ClientService.asmx" />
+</LocationMappings>
+</ServiceDefinition>
+</ServiceDefinitions>
+<AccessMappings>
+<AccessMapping DisplayName="Public Access Mapping" Moniker="PublicAccessMapping" AccessPoint="http://stand-in/" />
+</AccessMappings>
+</LocationServiceData>
+</ConnectResult>
+</ConnectResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="hosted" service="Repository v4.0" operation="QueryItems" call="asks for one file with its address, and downloads it, which comes packed" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="POST" path="/fabrikam/VersionControl/v4.0/Repository.asmx">
+      <header name="Accept-Encoding">gzip</header>
+      <header name="Accept-Language">en-US</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body><![CDATA[<?xml version="1.0" ?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItems>
+<items>
+<ItemSpec item="$/Passenger/src/Names.cs" recurse="None" did="0">
+</ItemSpec>
+</items>
+<version xsi:type="LatestVersionSpec">
+</version>
+<deletedState>NonDeleted</deletedState>
+<itemType>Any</itemType>
+<generateDownloadUrls>true</generateDownloadUrls>
+<options>1</options>
+<itemPropertyFilters>
+<string>Microsoft.TeamFoundation.VersionControl.Executable</string>
+<string>Microsoft.TeamFoundation.VersionControl.SymbolicLink</string>
+</itemPropertyFilters>
+</QueryItems>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </request>
+    <answer status="200">
+      <header name="Content-Encoding">gzip</header>
+      <header name="Content-Type">application/soap+xml; charset=utf-8</header>
+      <body packed="gzip"><![CDATA[<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+<soap:Body>
+<QueryItemsResponse xmlns="http://schemas.microsoft.com/TeamFoundation/2005/06/VersionControl/ClientServices/03">
+<QueryItemsResult>
+<ItemSet>
+<QueryPath>$/Passenger/src/Names.cs</QueryPath>
+<Items>
+<Item cs="2" date="2020-01-01T02:00:00Z" enc="65001" type="File" itemid="2" item="$/Passenger/src/Names.cs" hash="3ZO859YA+IhALeq87RIhcg==" len="240" durl="fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/fabrikam/" />
+</Items>
+</ItemSet>
+</QueryItemsResult>
+</QueryItemsResponse>
+</soap:Body>
+</soap:Envelope>]]></body>
+    </answer>
+  </exchange>
+  <exchange server="hosted" service="Download" operation="Download" call="asks for one file with its address, and downloads it, which comes packed" by="VersionControlClient.getItem, downloadFileToStream">
+    <request method="GET" path="/fabrikam/VersionControl/v1.0/item.ashx?fid=1024&amp;ts=637134336000000000&amp;s=ZQpqvVfPnyFsO7VhhupkJA%3D%3D&amp;cp=/fabrikam/" />
+    <answer status="200">
+      <header name="Content-Type">application/gzip</header>
+      <body packed="gzip">public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+public class Name;&#xD;
+</body>
+    </answer>
+  </exchange>
+</exchanges>

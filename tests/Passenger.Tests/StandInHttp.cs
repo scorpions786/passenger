@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -5,16 +6,17 @@ using System.Text;
 namespace Passenger.Tests;
 
 /// <summary>An HTTP/1.1 server on a loopback port of its own, for a test that must reach no real host: each request is read
-/// whole (its head however long, then the body its Content-Length gives) and handed to the test's handler, which answers it.
-/// A connection takes one request and closes, unless the server keeps connections alive, when it takes each one the client
-/// sends until the client closes. Disposed, it stops listening, cancels the answers under way and waits for them: on the
-/// UI thread with the window's loop running, or awaited (<see cref="DisposeAsync"/>).</summary>
+/// whole (its head however long, then the body, by its Content-Length or in chunks) and handed to the test's handler,
+/// which answers it. A connection takes one request and closes, unless the server keeps connections alive, when it takes
+/// each one the client sends until the client closes. Disposed, it stops listening, cancels the answers under way and
+/// waits for them: on the UI thread with the window's loop running, or awaited (<see cref="DisposeAsync"/>).</summary>
 public sealed class StandInHttp : IDisposable, IAsyncDisposable
 {
     /// <summary>The longest its end waits for the answers under way to stop.</summary>
     private static readonly TimeSpan Stopping = TimeSpan.FromSeconds(10);
 
     private static readonly byte[] HeadEnd = "\r\n\r\n"u8.ToArray();
+    private static readonly byte[] LineEnd = "\r\n"u8.ToArray();
 
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource end = new();
@@ -76,11 +78,21 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
         200 => "OK",
         201 => "Created",
         202 => "Accepted",
+        203 => "Non-Authoritative Information",
         302 => "Found",
         307 => "Temporary Redirect",
+        400 => "Bad Request",
         401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
+        407 => "Proxy Authentication Required",
+        413 => "Content Too Large",
+        429 => "Too Many Requests",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
+        503 => "Service Unavailable",
+        504 => "Gateway Timeout",
         _ => "Status",
     };
 
@@ -110,6 +122,8 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
         {
             using (client)
             {
+                // Else a body written after its head waits for the client to have acknowledged that, 40 ms on a kept connection.
+                client.NoDelay = true;
                 NetworkStream stream = client.GetStream();
                 List<byte> read = [];
                 do
@@ -141,12 +155,10 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
         int headEnd;
         while ((headEnd = IndexOf(read, HeadEnd)) < 0)
         {
-            int more = await stream.ReadAsync(buffer, end.Token);
-            if (more == 0)
+            if (!await MoreAsync(stream, read, buffer))
             {
                 return null;
             }
-            read.AddRange(buffer.AsSpan(0, more));
             // A TLS handshake's record (a client trying HTTPS first, as the SDK's registry client does) is closed at once.
             if (read is [0x16, 0x03, ..])
             {
@@ -165,20 +177,78 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
                 headers[line[..colon]] = line[(colon + 1)..].Trim();
             }
         }
-        int length = headers.TryGetValue("Content-Length", out string? given) ? int.Parse(given, System.Globalization.CultureInfo.InvariantCulture) : 0;
-        while (read.Count < length)
+        byte[]? body = headers.TryGetValue("Transfer-Encoding", out string? encoding) && encoding.Equals("chunked", StringComparison.OrdinalIgnoreCase)
+            ? await ChunksAsync(stream, read, buffer)
+            : await TakeAsync(stream, read, buffer, headers.TryGetValue("Content-Length", out string? given) ? int.Parse(given, CultureInfo.InvariantCulture) : 0);
+        if (body is null)
         {
-            int more = await stream.ReadAsync(buffer, end.Token);
-            if (more == 0)
+            return null;
+        }
+        string[] request = lines[0].Split(' ');
+        return new Exchange(connection, request[0], request[1], head, headers, body, stream, keepAlive, end.Token);
+    }
+
+    /// <summary>The body of a request sent in chunks; null once the client closes before its last. Trailers are read past.</summary>
+    private async Task<byte[]?> ChunksAsync(NetworkStream stream, List<byte> read, byte[] buffer)
+    {
+        List<byte> body = [];
+        while (await LineAsync(stream, read, buffer) is { } size)
+        {
+            int length = int.Parse(size.Split(';')[0], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            if (length == 0)
+            {
+                while (await LineAsync(stream, read, buffer) is { } trailer)
+                {
+                    if (trailer.Length == 0)
+                    {
+                        return [.. body];
+                    }
+                }
+                return null;
+            }
+            if (await TakeAsync(stream, read, buffer, length) is not { } chunk || await LineAsync(stream, read, buffer) is null)
             {
                 return null;
             }
-            read.AddRange(buffer.AsSpan(0, more));
+            body.AddRange(chunk);
         }
-        byte[] body = [.. read.Take(length)];
+        return null;
+    }
+
+    /// <summary>The next line, without its end; null once the client closes before it.</summary>
+    private async Task<string?> LineAsync(NetworkStream stream, List<byte> read, byte[] buffer)
+    {
+        int length;
+        while ((length = IndexOf(read, LineEnd)) < 0)
+        {
+            if (!await MoreAsync(stream, read, buffer))
+            {
+                return null;
+            }
+        }
+        return await TakeAsync(stream, read, buffer, length + LineEnd.Length) is { } line ? Encoding.ASCII.GetString(line, 0, length) : null;
+    }
+
+    /// <summary>The next bytes, this many; null once the client closes before them.</summary>
+    private async Task<byte[]?> TakeAsync(NetworkStream stream, List<byte> read, byte[] buffer, int length)
+    {
+        while (read.Count < length)
+        {
+            if (!await MoreAsync(stream, read, buffer))
+            {
+                return null;
+            }
+        }
+        byte[] taken = [.. read.Take(length)];
         read.RemoveRange(0, length);
-        string[] request = lines[0].Split(' ');
-        return new Exchange(connection, request[0], request[1], head, headers, body, stream, keepAlive, end.Token);
+        return taken;
+    }
+
+    private async Task<bool> MoreAsync(NetworkStream stream, List<byte> read, byte[] buffer)
+    {
+        int more = await stream.ReadAsync(buffer, end.Token);
+        read.AddRange(buffer.AsSpan(0, more));
+        return more > 0;
     }
 
     private static int IndexOf(List<byte> read, byte[] wanted)
@@ -254,11 +324,20 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
         public Task ReplyAsync(int status, string? type, string body, string headers = "") => ReplyAsync(status, type, Encoding.UTF8.GetBytes(body), headers);
 
         /// <summary>An answer's head alone, for a body the handler writes itself.</summary>
-        public async Task HeadAsync(int status, string? type, long length, string headers = "")
+        public async Task HeadAsync(int status, string? type, long length, string headers = "") =>
+            await Stream.WriteAsync(HeadOf(status, type, $"Content-Length: {length}\r\n{headers}"), Ending);
+
+        /// <summary>An answer whole, in chunks of a size, for a client that must read one without a Content-Length.</summary>
+        public async Task ReplyInChunksAsync(int status, string? type, byte[] body, int chunk, string headers = "")
         {
-            string head = $"HTTP/1.1 {status} {Reason(status)}\r\n" + (type is null ? string.Empty : $"Content-Type: {type}\r\n")
-                + $"Content-Length: {length}\r\n{headers}" + (keepAlive ? string.Empty : "Connection: close\r\n") + "\r\n";
-            await Stream.WriteAsync(Encoding.ASCII.GetBytes(head), Ending);
+            // The first chunk goes with the head, as a server sends it: a client may look for it without waiting.
+            byte[] head = HeadOf(status, type, $"Transfer-Encoding: chunked\r\n{headers}");
+            foreach (byte[] part in body.Chunk(chunk))
+            {
+                await Stream.WriteAsync((byte[])[.. head, .. Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{part.Length:x}\r\n")), .. part, .. LineEnd], Ending);
+                head = [];
+            }
+            await Stream.WriteAsync((byte[])[.. head, .. "0\r\n\r\n"u8], Ending);
         }
 
         /// <summary>No answer: the request held until the client gives up and closes, or the stand-in goes.</summary>
@@ -269,5 +348,8 @@ public sealed class StandInHttp : IDisposable, IAsyncDisposable
             {
             }
         }
+
+        private byte[] HeadOf(int status, string? type, string headers) => Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {Reason(status)}\r\n"
+            + (type is null ? string.Empty : $"Content-Type: {type}\r\n") + headers + (keepAlive ? string.Empty : "Connection: close\r\n") + "\r\n");
     }
 }

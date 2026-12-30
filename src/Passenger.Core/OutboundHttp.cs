@@ -20,12 +20,13 @@ public static partial class OutboundHttp
     /// for every other host.</summary>
     public static IWebProxy PassingThisMachineBy(IWebProxy proxy) => new ThisMachineDirect(proxy);
 
-    /// <summary>A client kept for the process: its requests give up after <paramref name="timeout"/> (never where the caller
-    /// holds its own) and an answer read whole is <paramref name="most"/> bytes at most; with <paramref name="anyCertificate"/>
-    /// it takes a certificate unchecked; without <paramref name="followsRedirects"/> it hands a redirect to its caller; with
-    /// <paramref name="to"/> it sends each request where that says (a stand-in for a host); with <paramref name="signingIn"/>
-    /// it answers a host asking to sign in with what it holds for that host.</summary>
-    public static HttpClient Client(TimeSpan timeout, long most, bool anyCertificate = false, bool followsRedirects = true, Func<Uri, Uri>? to = null, CredentialCache? signingIn = null)
+    /// <summary>A client kept for the process: requests give up after <paramref name="timeout"/> (<paramref name="connecting"/>
+    /// to be connected), an answer read whole is <paramref name="most"/> bytes at most, a host asked on <paramref name="connections"/>
+    /// at once; <paramref name="anyCertificate"/> takes one unchecked, without <paramref name="followsRedirects"/> a redirect
+    /// is the caller's, <paramref name="to"/> says where each request goes (a stand-in for a host), and
+    /// <paramref name="signingIn"/> answers the hosts it holds a sign-in for.</summary>
+    public static HttpClient Client(TimeSpan timeout, long most, bool anyCertificate = false, bool followsRedirects = true, Func<Uri, Uri>? to = null, CredentialCache? signingIn = null,
+        TimeSpan? connecting = null, int connections = int.MaxValue)
     {
         SocketsHttpHandler handler = new()
         {
@@ -36,6 +37,8 @@ public static partial class OutboundHttp
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
             Proxy = Proxy,
             Credentials = signingIn,
+            ConnectTimeout = connecting ?? Timeout.InfiniteTimeSpan,
+            MaxConnectionsPerServer = connections,
         };
         if (anyCertificate)
         {

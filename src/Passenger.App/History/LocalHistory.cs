@@ -1451,14 +1451,14 @@ public sealed class LocalHistory
     private string BlobPath(string hash) => Path.Combine(blobs, hash[..2], hash[2..]);
 
     /// <summary>The history held against every other Passenger keeping it in the same state (an agent's, over --mcp) while
-    /// this one reads its log or writes it again: its lock file (<see cref="State.StateFile.Hold"/>), waited for on the queue
+    /// this one reads its log or writes it again: its lock file (<see cref="LockFiles.Hold"/>), waited for on the queue
     /// (never the UI thread) up to <see cref="HeldFor"/>; null when not had, a read then going on without it and a prune
     /// waiting for its next turn. A change waits for it however long it is held (<see cref="HoldToChange"/>).</summary>
     private FileStream? Hold()
     {
         try
         {
-            return State.StateFile.Hold(held, HeldFor);
+            return LockFiles.Hold(held, HeldFor);
         }
         catch (IOException refused)
         {
@@ -1477,11 +1477,11 @@ public sealed class LocalHistory
         {
             try
             {
-                FileStream holding = State.StateFile.Hold(held, HeldFor);
+                FileStream holding = LockFiles.Hold(held, HeldFor);
                 heldElsewhere = false;
                 return holding;
             }
-            catch (IOException refused) when (State.StateFile.HeldElsewhere(refused))
+            catch (IOException refused) when (LockFiles.HeldElsewhere(refused))
             {
                 heldElsewhere = true;
                 IdeErrors.Write($"Local History of {Folder}: another Passenger on the same state has held {held}.lock for {Durations.Said(System.Diagnostics.Stopwatch.GetElapsedTime(began))}, and what this one keeps waits for it");

@@ -48,7 +48,8 @@ just xlf status|export|import|check  # a translator's units by area (docs/transl
 just godot-sweep [NAME...] # tools/godot-projects.json's Godot projects swept by a headless Passenger (report.md)
 just comments | vim        # the comment lengths held; the pinned Vim that VimTests follows (tools/vim.sh)
 just icons | file-icons | themes | unicode-widths | unicode-identifiers | unicode-joining | aspire-protocol | app-icon |
-     godot-shader-types | godot-theme   # regenerate: what each makes comes only from its recipe
+     godot-shader-types | godot-theme | tfvc-requests | tfvc-exchanges   # regenerate: what each makes comes only from
+                           # its recipe (the last from a checkout of Microsoft's client's sources)
 ```
 
 **Use Passenger on itself.** `.mcp.json` starts Passenger's MCP server over this repository (`tools/mcp.sh`, a clone of
@@ -186,12 +187,12 @@ holds a rule, its failure names the way through, so the line here says the rule 
   a call left as a statement (IdeErrorsTests reads the built IL).
 - **One threading rule.** Controls, documents, the window's `ProjectSession` and its parts, controllers and views belong
   to the UI thread (`UiThread.Check()` in entry points; an open text refuses a change from another,
-  `TextDocument.HoldToThread`). Text, Vcs, Workspace, Packages, Lsp, Dap, Debugger and Profiler never reference Avalonia
-  and raise events on any thread; Editor, Languages and Terminal on the UI thread. The App crosses from another thread
-  only through `UiThread` (`Post`, `Marshal`, `InvokeAsync`), a load's bookkeeping (evaluations landing, the folder
-  watcher's batches) posted below input, at Background, a batch of evaluations carried by its own projects (`ProjectFact`,
-  `ReachFact`, `PathPlaces`), never a pass over every project per landing, a watcher's batch that may change the
-  folder's read through `ProjectSession.ReadAgainHeard`, never `ReadAgain` on the window's thread.
+  `TextDocument.HoldToThread`). Text, Vcs, Tfvc, Workspace, Packages, Lsp, Dap, Debugger and Profiler never reference
+  Avalonia and raise events on any thread; Editor, Languages and Terminal on the UI thread. The App crosses from another
+  thread only through `UiThread` (`Post`, `Marshal`, `InvokeAsync`), a load's bookkeeping (evaluations landing, the
+  folder watcher's batches) posted below input, at Background, a batch of evaluations carried by its own projects
+  (`ProjectFact`, `ReachFact`, `PathPlaces`), never a pass over every project per landing, a watcher's batch that may
+  change the folder's read through `ProjectSession.ReadAgainHeard`, never `ReadAgain` on the window's thread.
 - **A path read out of a program's or a file's text** (a frame, a compiler's message, a link, a PDB's document) is asked
   of the disk only where `FoundPaths.Askable` lets it (never a share's, a device's or one under an automount root; what
   a project's files name held too, `ProjectInputs`), and opened only through `FoundPaths.FileAsync`, off the window's
@@ -273,7 +274,8 @@ pointer's "never" is a rule.
   .NET the folder's projects target, `Dotnet.Target`; a project host standing for a folder only while it takes the
   installation it was started for, `ProjectHost.StartedFor`), never `Dotnet.Host()`'s folder, `Dotnet.Root(folder)` being where its SDK is, which may hold no
   dotnet, and a PATH's `Dotnet.HostFolder(folder)`; a request of a host `OutboundHttp`
-  (`Streams.Bounded`); anything packed from outside `ZipEntries`, `Streams.Unpacking`, `PortablePdbs`
+  (`Streams.Bounded`); anything packed from outside `ZipEntries`, `Streams.Unpacking` (a file
+  `UnpackingWhole`, as .NET's stream takes one cut short for whole), `PortablePdbs`
   (ArchiveRulesTests); Source Link `SourceLinkMaps`, a PDB's documents `MappedSources`; a Unix socket `SocketFolders`,
   the user's temporary folder `UserTemporary`; a C call `Libc`, a Windows one `Kernel32` (`ExecutableOf`, never
   `Process.MainModule`), `WindowLongs`, never `GetWindowLongPtrW`; `UserEnvironment`, never the registry by hand;
@@ -365,6 +367,11 @@ pointer's "never" is a rule.
   the window, `vcs_commit` and `vcs_status`; a window keeping no state reads the person's unwritten, `ReadFrom`); a merge with
   changes in its way `MainWindow.MergeWithChangesAsync`; a project holding a package of a family
   `ProjectModel.InFamily`.
+- `Passenger.Tfvc` (UI-free; no window yet): TFVC over its SOAP services, written from Microsoft's MIT source alone,
+  never its closed packages (`docs/tfvc-protocol.md`, each thing no real server has confirmed with its test); every
+  request goes through `TfvcConnection`, a refused sign-in kept by `TfvcSignIns` and never sent again, a change whose
+  answer was lost never repeated (`TfvcFailure.MayHaveRun`). Its tests ask `StandInTfvc` alone, never a real server,
+  a new request held to Microsoft's client's (`TfvcRequestsTests`).
 - `Passenger.Dap`, `Passenger.Debugger`, `Passenger.DebugAdapter`: Passenger's own debugger behind its own DAP; a
   runtime's DBI or DAC that won't load said by `DebuggingLibraries`, never unloaded. On a device it runs through
   `Passenger.DebugRelay` (Rust), planned from the interop declarations in `Passenger.Debugger/Relay` (`RelaySession`);

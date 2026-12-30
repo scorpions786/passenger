@@ -16,6 +16,7 @@ public sealed class UnpackingTests
     [Fact]
     public void What_comes_packed_unpacks_only_to_the_most_its_reader_takes() => Cases.All(
         ("A packed stream unpacks to its most and the read past it is refused naming it", A_packed_stream_unpacks_to_its_most_and_the_read_past_it_is_refused_naming_it),
+        ("A gzipped stream read whole tells one cut short from one damaged", A_gzipped_stream_read_whole_tells_one_cut_short_from_one_damaged),
         ("A zips entry saying it unpacks past the most is refused unopened and one within it reads whole", A_zips_entry_saying_it_unpacks_past_the_most_is_refused_unopened_and_one_within_it_reads_whole),
         ("An embedded text saying it inflates past the most or inflating past what it says is read as none", An_embedded_text_saying_it_inflates_past_the_most_or_inflating_past_what_it_says_is_read_as_none),
         ("A modules embedded PDB saying it unpacks past the most is read as none unmade", A_modules_embedded_PDB_saying_it_unpacks_past_the_most_is_read_as_none_unmade),
@@ -41,6 +42,39 @@ public sealed class UnpackingTests
         });
         Assert.Equal("long.gz unpacks to more than the 1 KB Passenger reads", refused.Why.English);
         Assert.True(given <= 1024, $"A stream held to 1,024 bytes gave {given} before it was refused");
+    }
+
+    /// <summary>A file sent packed doesn't say where it ends, so one cut anywhere is known by its packing alone, whatever is
+    /// asked of it at once; two parts one after another are one stream, and what fills the room behind them none of it.</summary>
+    private void A_gzipped_stream_read_whole_tells_one_cut_short_from_one_damaged()
+    {
+        byte[] text = [.. Enumerable.Range(0, 3000).Select(at => (byte)(at * at >> 5))];
+        byte[] whole = Gzipped(text);
+        foreach (int room in (int[])[1, 7, 100_000])
+        {
+            Assert.Equal(text, Read(whole, room));
+            Assert.Equal([.. text, .. text], Read([.. whole, .. whole], room));
+            Assert.Equal(text, Read([.. whole, 0, 0, 0], room));
+            Assert.Empty(Read(Gzipped([]), room));
+            Assert.Empty(Read([], room));
+            foreach (int length in Enumerable.Range(1, 20).Concat(Enumerable.Range(whole.Length - 20, 20)))
+            {
+                Assert.Throws<EndOfStreamException>(() => Read(whole[..length], room));
+                Assert.Throws<EndOfStreamException>(() => Read([.. whole, .. whole[..length]], room));
+            }
+            foreach (int at in (int[])[0, whole.Length - 8, whole.Length - 1])
+            {
+                Assert.Throws<InvalidDataException>(() => Read([.. whole[..at], (byte)(whole[at] ^ 1), .. whole[(at + 1)..]], room));
+            }
+        }
+
+        static byte[] Read(byte[] packed, int room)
+        {
+            using Stream unpacked = Streams.UnpackingWhole(new MemoryStream(packed), 1 << 20, Words.Verbatim("shop.gz"));
+            using MemoryStream read = new();
+            unpacked.CopyTo(read, room);
+            return read.ToArray();
+        }
     }
 
     /// <summary>An entry whose zip says it unpacks to more than the most is refused before a byte of it unpacks; one within
@@ -153,12 +187,14 @@ public sealed class UnpackingTests
     }
 
     /// <summary>A stream of so many bytes of one value, gzipped.</summary>
-    private static byte[] Packed(int length)
+    private static byte[] Packed(int length) => Gzipped(new byte[length]);
+
+    private static byte[] Gzipped(byte[] bytes)
     {
         using MemoryStream packed = new();
         using (GZipStream gzip = new(packed, CompressionLevel.SmallestSize, leaveOpen: true))
         {
-            gzip.Write(new byte[length]);
+            gzip.Write(bytes);
         }
         return packed.ToArray();
     }

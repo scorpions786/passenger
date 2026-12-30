@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Untrusted" xml:space="preserve">
+    <value>The folder is not trusted: {server} is asked nothing until it is</value>
+    <comment>Why a TFVC server was not asked, as a sentence the window, the status bar or a dialog shows; {server} the server's address (dev.azure.com).</comment>
+  </data>
+  <data name="TokenOverHttp" xml:space="preserve">
+    <value>{server} is reached over http, where anyone on the way could read the token: use its https address</value>
+    <comment>Why a TFVC server was not asked; {server} the server's address; a personal access token is never sent over plain http.</comment>
+  </data>
+  <data name="AccountOverHttp" xml:space="preserve">
+    <value>{server} is reached over http: your Windows sign-in goes there only once you allow it</value>
+    <comment>Why a TFVC server was not asked; {server} the server's address; the person may allow a Windows sign-in over plain http for this server.</comment>
+  </data>
+  <data name="TokenRefused" xml:space="preserve">
+    <value>{server} refused the token. It may have expired or give no access to code, the organization may forbid tokens, or IIS may have Basic Authentication on. The token is not sent again until you change it or try again</value>
+    <comment>Why a TFVC server did not do what was asked, and what it may be due to; {server} the server's address; the token is an Azure DevOps personal access token, made with or without a permission to read and write code, which an organization may forbid and which a server of a company's own takes only while Basic Authentication is off in IIS, its web server.</comment>
+  </data>
+  <data name="AccountRefused" xml:space="preserve">
+    <value>{server} refused the user name or password. They are not sent again until you change them or try again, as each refused try counts toward locking the account</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; a Windows account's sign-in, which a domain locks after a few wrong ones.</comment>
+  </data>
+  <data name="RefusedHere" xml:space="preserve">
+    <value>{server} took this account before, but refuses it for {collection}: it may have no access there, or its password may have changed. Your sign-in is not sent there again until you change it or try again</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {collection} the address of one of its collections (https://tfs.example.com/tfs/Shop/); a Windows account's sign-in.</comment>
+  </data>
+  <data name="OwnAccountRefused" xml:space="preserve">
+    <value>{server} refused the account you are signed in to this computer with. It is not sent again until you try again, as each refused try counts toward locking the account</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; the person's own Windows account, sent without asking for a user name, which a domain locks after a few refused tries.</comment>
+  </data>
+  <data name="RefusedElsewhere" xml:space="preserve">
+    <value>{other}, which {server} names as the one to ask for this operation, refused your sign-in</value>
+    <comment>Why a TFVC server did not do what was asked; {other} the address of another host, which the server at {server} names as the one to ask.</comment>
+  </data>
+  <data name="TakesNoAccount" xml:space="preserve">
+    <value>{server} takes no Windows sign-in</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address.</comment>
+  </data>
+  <data name="NoTicket" xml:space="preserve">
+    <value>This computer has no Kerberos ticket for {server}, so you cannot sign in to it with a Windows account</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; Kerberos is a way a Windows account signs in, by a ticket the company's network gives.</comment>
+  </data>
+  <data name="NoNtlm" xml:space="preserve">
+    <value>This computer cannot sign in to {server} by NTLM, the only way it takes a Windows account</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; NTLM is a way a Windows account signs in.</comment>
+  </data>
+  <data name="NeedsNtlm" xml:space="preserve">
+    <value>This computer cannot sign in to {server} with a user name and password: Linux needs the gss-ntlmssp package for that</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; gss-ntlmssp is a package's name.</comment>
+  </data>
+  <data name="OrToken" xml:space="preserve">
+    <value>{why}. A personal access token can be used instead</value>
+    <comment>Why a TFVC server did not do what was asked, and what a person can do about it; {why} the reason as a sentence without its full stop (dev.azure.com takes no Windows sign-in); a personal access token is Azure DevOps'.</comment>
+  </data>
+  <data name="Denied" xml:space="preserve">
+    <value>{server} does not let this account do that</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address.</comment>
+  </data>
+  <data name="DeniedSaying" xml:space="preserve">
+    <value>{server} does not let this account do that: {said}</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {said} the server's own words, in its own language.</comment>
+  </data>
+  <data name="NoTfvc" xml:space="preserve">
+    <value>There is no TFVC at {address}</value>
+    <comment>Why a TFVC server did not do what was asked; {address} the collection's address; TFVC is Team Foundation Version Control.</comment>
+  </data>
+  <data name="TooOld" xml:space="preserve">
+    <value>{server} is too old: Azure DevOps Server 2019 Update 1 or newer is needed</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address.</comment>
+  </data>
+  <data name="NoAddress" xml:space="preserve">
+    <value>{server} does not say where its TFVC services are</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address.</comment>
+  </data>
+  <data name="NamesElsewhere" xml:space="preserve">
+    <value>{server} names {other} as the one to ask for this operation, but your sign-in is not sent there</value>
+    <comment>Why a TFVC server was not asked; {server} the server's address; {other} the address of another it names.</comment>
+  </data>
+  <data name="SendsOn" xml:space="preserve">
+    <value>{server} sends the request on to {other}, where your sign-in is not sent: use that address if it is right</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {other} the address it redirects to (https://dev.azure.com/contoso).</comment>
+  </data>
+  <data name="AnsweredPage" xml:space="preserve">
+    <value>{server} answered with a web page, not as TFVC does: a proxy or the network's own sign-in page may be in the way</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address.</comment>
+  </data>
+  <data name="ProxySignIn" xml:space="preserve">
+    <value>The proxy on the way to {server} asks for a sign-in</value>
+    <comment>Why a TFVC server could not be asked; {server} the server's address.</comment>
+  </data>
+  <data name="Unreached" xml:space="preserve">
+    <value>{server} cannot be reached: {why}</value>
+    <comment>Why a TFVC server could not be asked; {server} the server's address; {why} the system's reason.</comment>
+  </data>
+  <data name="Unconnected" xml:space="preserve">
+    <value>No connection to {server} could be made in {time}</value>
+    <comment>Why a TFVC server could not be asked; {server} the server's address; {time} how long was waited (30 seconds).</comment>
+  </data>
+  <data name="Unavailable" xml:space="preserve">
+    <value>{server} is not available ({status})</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {status} the HTTP status and what it says beside it (503 Service Unavailable).</comment>
+  </data>
+  <data name="RefusedRequest" xml:space="preserve">
+    <value>{server} refused the request ({status})</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {status} the HTTP status and what it says beside it (413 Payload Too Large).</comment>
+  </data>
+  <data name="Lost" xml:space="preserve">
+    <value>The answer from {server} broke off: {why}</value>
+    <comment>Why a TFVC server's answer is not had; {server} the server's address; {why} the system's reason.</comment>
+  </data>
+  <data name="LostBeside" xml:space="preserve">
+    <value>{server} did not answer when another Passenger tried to sign in. It may have refused that sign-in, so yours was not sent</value>
+    <comment>Why a TFVC server was not asked; {server} the server's address; Passenger is this program, of which another window or copy waits its turn to sign in with the same account, as each wrong password counts toward locking the account.</comment>
+  </data>
+  <data name="MayBeDone" xml:space="preserve">
+    <value>It is not known whether this was done. {why}</value>
+    <comment>Why a TFVC server's answer to a request that changes something is not had; {why} the reason as a sentence without its full stop (The answer from dev.azure.com broke off: …).</comment>
+  </data>
+  <data name="Closed" xml:space="preserve">
+    <value>The connection to it was closed on this computer</value>
+    <comment>Why a TFVC server could not be asked, or its answer broke off, after a colon (dev.azure.com cannot be reached: …; The answer from dev.azure.com broke off: …): Passenger itself closed its connection to the server, as the folder closed or its sign-in changed.</comment>
+  </data>
+  <data name="Silent" xml:space="preserve">
+    <value>{server} said nothing for {time}</value>
+    <comment>Why a TFVC server's answer is not had, or not the whole of it; {server} the server's address; {time} how long it was waited for (30 minutes).</comment>
+  </data>
+  <data name="Busy" xml:space="preserve">
+    <value>{server} is limiting requests: it takes no more for {time}</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address; {time} how long it asks to be left alone (6 minutes).</comment>
+  </data>
+  <data name="BusyUntold" xml:space="preserve">
+    <value>{server} is limiting requests: try again later</value>
+    <comment>Why a TFVC server did not do what was asked; {server} the server's address, which does not say how long it asks to be left alone.</comment>
+  </data>
+  <data name="NotUnderstood" xml:space="preserve">
+    <value>The answer from {server} to {operation} cannot be read: {why}</value>
+    <comment>Why a TFVC server's answer is not used; {server} the server's address; {operation} the operation's name in the protocol (PendChanges, Download); {why} what is wrong with it.</comment>
+  </data>
+  <data name="Unwritable" xml:space="preserve">
+    <value>"{text}" holds a character that cannot be sent to a TFVC server ({character})</value>
+    <comment>Why a TFVC server was not asked; {text} what the person or a file's name wrote, cut short where it is long, that character shown as �; {character} its number in Unicode (U+0001), one no TFVC server takes.</comment>
+  </data>
+  <data name="Damaged" xml:space="preserve">
+    <value>A file from {server} came damaged: it is not what was checked in</value>
+    <comment>Why a TFVC server's file is not used; {server} the server's address; the file's checksum differs from the server's, or it does not unpack.</comment>
+  </data>
+  <data name="Destroyed" xml:space="preserve">
+    <value>The content of this version was destroyed on {server}, so it cannot be retrieved</value>
+    <comment>Why a TFVC server's file is not had; {server} the server's address; an administrator can destroy a version's content for good, while its entry in the history stays.</comment>
+  </data>
+  <data name="Unexpected" xml:space="preserve">
+    <value>{name} is "{value}"</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; {name} an attribute, element or HTTP header of the answer (chgEx, Content-Type), {value} what it holds, which Passenger does not know.</comment>
+  </data>
+  <data name="Without" xml:space="preserve">
+    <value>there is no {name}</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; {name} the element it lacks (GetResponse).</comment>
+  </data>
+  <data name="EndsEarly" xml:space="preserve">
+    <value>it ends early</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon (The answer from dev.azure.com to PendChanges cannot be read: …; The answer from dev.azure.com broke off: …).</comment>
+  </data>
+  <data name="NotPacked" xml:space="preserve">
+    <value>it says it is compressed, but does not unpack</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon: it says it is compressed by gzip, and does not unpack.</comment>
+  </data>
+  <data name="TooDeep" xml:space="preserve">
+    <value>its elements are nested too deep</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; the answer is XML, whose elements hold one another.</comment>
+  </data>
+  <data name="TooManyNames" xml:space="preserve">
+    <value>it holds too many different names</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; the answer is XML, and the names those of its elements and attributes.</comment>
+  </data>
+  <data name="TooLarge" xml:space="preserve">
+    <value>it holds more than the {most} Passenger reads</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; {most} the most Passenger reads of it (512 MB).</comment>
+  </data>
+  <data name="ValueTooLarge" xml:space="preserve">
+    <value>one value in it is longer than the {most} Passenger reads</value>
+    <comment>What is wrong with a TFVC server's answer, after a colon; {most} the most Passenger reads of one value (16 MB).</comment>
+  </data>
+  <data name="ChangedWhileSent" xml:space="preserve">
+    <value>{item} became smaller while it was being sent</value>
+    <comment>Why a file did not reach a TFVC server: another program cut it as Passenger read it; {item} the file's path on the server ($/Shop/a.cs).</comment>
+  </data>
+</root>

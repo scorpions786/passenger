@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Team Foundation Version Control with no UI: its servers spoken to over SOAP, each request as Microsoft's own
+       open-source client writes it (docs/tfvc-protocol.md). No Avalonia, so the boundary is the project's own. -->
+  <PropertyGroup>
+    <RootNamespace>Passenger.Tfvc</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Passenger.UnitTests" />
+    <InternalsVisibleTo Include="Passenger.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Passenger.Core/Passenger.Core.csproj" />
+  </ItemGroup>
+</Project>

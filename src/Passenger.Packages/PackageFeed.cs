@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -329,49 +328,14 @@ public sealed class FeedSet(string name, IReadOnlyList<IPackageFeed> feeds, Func
             or IOException or UnauthorizedAccessException or UriFormatException or NotSupportedException;
 }
 
-/// <summary>What feeds made of the credentials and accounts sent them this session, shared by every client of a feed: one a
-/// feed refused is never tried on it again until the person refreshes (<see cref="Forget"/>), as a domain counts each failed
-/// logon toward locking the account out; and a feed's sign-ins go one request at a time (<see cref="TurnAsync"/>), so many
-/// asked at once cost it one failed logon, not one each.</summary>
+/// <summary>What feeds made of the credentials and accounts sent them this session (<see cref="HostSignIns"/>), each feed a
+/// host of its own by its address.</summary>
 public static class FeedSignIns
 {
-    /// <summary>Who the person's own account is among those a feed is sent; no user name holds a NUL.</summary>
-    internal const string OwnAccount = "\0own";
-
-    private static readonly ConcurrentDictionary<string, bool> Refusals = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, bool> Taken = new(StringComparer.Ordinal);
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Turns = new(StringComparer.Ordinal);
+    internal static HostSignIns Held { get; } = new();
 
     /// <summary>Forgets what every feed refused and took, so each tries its credentials again: the person's Refresh.</summary>
-    public static void Forget()
-    {
-        Refusals.Clear();
-        Taken.Clear();
-    }
-
-    /// <summary>Whether the feed refused them this session.</summary>
-    internal static bool Refused(Uri feed, string who) => Refusals.ContainsKey(Key(feed, who));
-
-    internal static void Refuse(Uri feed, string who)
-    {
-        Refusals[Key(feed, who)] = true;
-        Taken.TryRemove(Key(feed, who), out _);
-    }
-
-    /// <summary>Whether the feed took them this session, so they go without waiting a turn.</summary>
-    internal static bool Took(Uri feed, string who) => Taken.ContainsKey(Key(feed, who));
-
-    internal static void Take(Uri feed, string who) => Taken[Key(feed, who)] = true;
-
-    /// <summary>The feed's turn to sign in, once the request before has; the caller releases it.</summary>
-    internal static async Task<SemaphoreSlim> TurnAsync(Uri feed, CancellationToken cancel)
-    {
-        SemaphoreSlim turn = Turns.GetOrAdd(feed.AbsoluteUri, _ => new SemaphoreSlim(1, 1));
-        await turn.WaitAsync(cancel);
-        return turn;
-    }
-
-    private static string Key(Uri feed, string who) => $"{feed.AbsoluteUri}\n{who}";
+    public static void Forget() => Held.Forget();
 }
 
 /// <summary>A feed's HTTP: its requests, made as <see cref="OutboundHttp"/> makes them, with its credentials sent to its
@@ -394,9 +358,6 @@ public sealed class FeedClient
 
     private const string Basic = "Basic";
 
-    /// <summary>The ways an account signs in, in the order they are tried.</summary>
-    private static readonly string[] AccountWays = ["Negotiate", "NTLM"];
-
     private readonly HttpClient http;
     private readonly bool anyCertificate;
     private readonly bool configured;
@@ -406,7 +367,7 @@ public sealed class FeedClient
     /// <summary>A client an account signed in to the feed with: the credentials', or the person's own where none are given.</summary>
     private sealed record SignedIn(HttpClient Client, FeedCredentials? Given)
     {
-        public string Who => Given?.Who ?? FeedSignIns.OwnAccount;
+        public string Who => Given?.Who ?? HostSignIns.OwnAccount;
     }
 
     public FeedClient(string name, Uri index, HttpClient? http = null, FeedCredentials? credentials = null, bool allowInsecure = false, bool skipCertificateCheck = false)
@@ -455,23 +416,23 @@ public sealed class FeedClient
         SemaphoreSlim? turn = null;
         try
         {
-            if (held is not null && !FeedSignIns.Took(Index, held.Who))
+            if (held is not null && FeedSignIns.Held.Took(Index, held.Who) is null)
             {
-                turn = await FeedSignIns.TurnAsync(Index, cancel);
+                turn = await FeedSignIns.Held.TurnAsync(Index, cancel);
                 if (await SignedInAsync(url, cancel) is { } meanwhile)
                 {
                     return meanwhile;
                 }
                 held = Volatile.Read(ref credentials);
             }
-            FeedCredentials? asked = held is not null && !FeedSignIns.Refused(Index, held.Who) ? held : null;
+            FeedCredentials? asked = held is not null && !FeedSignIns.Held.Refused(Index, held.Who) ? held : null;
             HttpResponseMessage response = await SendAsync(http, url, asked, cancel);
             if (response.StatusCode != HttpStatusCode.Unauthorized)
             {
                 Took(asked);
                 return response;
             }
-            string[] ways = Ways(response);
+            string[] ways = AccountSignIn.Ways(response);
             // The address off the feed's host: the one asked for, wherever it sent the request on to, or one the feed sent it on to.
             Uri? elsewhere = !own ? url : response.RequestMessage?.RequestUri is { } sentOn && !OfFeed(sentOn) ? sentOn : null;
             response.Dispose();
@@ -483,7 +444,7 @@ public sealed class FeedClient
             }
             if (turn is null)
             {
-                turn = await FeedSignIns.TurnAsync(Index, cancel);
+                turn = await FeedSignIns.Held.TurnAsync(Index, cancel);
                 if (await SignedInAsync(url, cancel) is { } meanwhile)
                 {
                     return meanwhile;
@@ -503,7 +464,7 @@ public sealed class FeedClient
     private async Task<HttpResponseMessage> SignInTurnAsync(Uri url, FeedCredentials? asked, string[] ways, CancellationToken cancel)
     {
         FeedCredentials? retry = Volatile.Read(ref credentials);
-        if (retry is not null && FeedSignIns.Refused(Index, retry.Who))
+        if (retry is not null && FeedSignIns.Held.Refused(Index, retry.Who))
         {
             // Refused before: nothing more is tried with them, nor a provider asked again, until the person refreshes.
             throw new FeedUnanswered(configured ? NuGetWords.ConfiguredRefused(Words.Verbatim(Name)) : NuGetWords.GivenRefused(Words.Verbatim(Name)), HttpStatusCode.Unauthorized);
@@ -511,7 +472,7 @@ public sealed class FeedClient
         if (retry is null || retry == asked)
         {
             NetworkCredential? account = retry is not null ? retry.Account()
-                : TakesAccount && !FeedSignIns.Refused(Index, FeedSignIns.OwnAccount) ? CredentialCache.DefaultNetworkCredentials : null;
+                : TakesAccount && !FeedSignIns.Held.Refused(Index, HostSignIns.OwnAccount) ? CredentialCache.DefaultNetworkCredentials : null;
             string[] tried = [.. ways.Where(w => retry?.For(w) != false)];
             if (await SignInAsync(url, account, tried, retry, cancel) is { } signing)
             {
@@ -519,7 +480,7 @@ public sealed class FeedClient
             }
             if (retry is not null || account is not null && tried.Length > 0)
             {
-                FeedSignIns.Refuse(Index, retry?.Who ?? FeedSignIns.OwnAccount);
+                FeedSignIns.Held.Refuse(Index, retry?.Who ?? HostSignIns.OwnAccount);
             }
             if (configured)
             {
@@ -529,7 +490,7 @@ public sealed class FeedClient
                 ?? throw new FeedUnanswered(NuGetWords.NeedsCredentials(Words.Verbatim(Name), Withheld ?? (ways.Length == 0 || AccountFor is null ? NuGetWords.NoneInConfig
                     : TakesAccount ? NuGetWords.AccountRefused : NuGetWords.AccountUntrusted)), HttpStatusCode.Unauthorized);
             Volatile.Write(ref credentials, retry);
-            if (FeedSignIns.Refused(Index, retry.Who))
+            if (FeedSignIns.Held.Refused(Index, retry.Who))
             {
                 throw new FeedUnanswered(NuGetWords.GivenRefused(Words.Verbatim(Name)), HttpStatusCode.Unauthorized);
             }
@@ -540,13 +501,13 @@ public sealed class FeedClient
             Took(retry);
             return response;
         }
-        ways = Ways(response);
+        ways = AccountSignIn.Ways(response);
         response.Dispose();
         if (await SignInAsync(url, retry.Account(), [.. ways.Where(retry.For)], retry, cancel) is { } signed)
         {
             return signed;
         }
-        FeedSignIns.Refuse(Index, retry.Who);
+        FeedSignIns.Held.Refuse(Index, retry.Who);
         throw new FeedUnanswered(NuGetWords.GivenRefused(Words.Verbatim(Name)), HttpStatusCode.Unauthorized);
     }
 
@@ -566,7 +527,7 @@ public sealed class FeedClient
         answered.Dispose();
         if (Interlocked.CompareExchange(ref signedIn, null, signed) == signed)
         {
-            FeedSignIns.Refuse(Index, signed.Who);
+            FeedSignIns.Held.Refuse(Index, signed.Who);
         }
         return null;
     }
@@ -576,48 +537,35 @@ public sealed class FeedClient
     {
         if (sent?.For(Basic) == true)
         {
-            FeedSignIns.Take(Index, sent.Who);
+            FeedSignIns.Held.Take(Index, sent.Who);
         }
     }
 
     /// <summary>Whether an address is on the feed's own host.</summary>
     private bool OfFeed(Uri address) => string.Equals(address.GetLeftPart(UriPartial.Authority), Index.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The ways an account may sign in that an answer asks for (its WWW-Authenticate).</summary>
-    private static string[] Ways(HttpResponseMessage response) =>
-        [.. AccountWays.Where(way => response.Headers.WwwAuthenticate.Any(asked => asked.Scheme.Equals(way, StringComparison.OrdinalIgnoreCase)))];
-
-    /// <summary>The feed's answer once an account signed in, kept for what is asked of it next; null where it takes none, or
-    /// not this one. What signs in holds the account for the feed's own address alone, wherever it sends the request on to.
-    /// <paramref name="given"/> is the credentials the account is of, null for the person's own.</summary>
+    /// <summary>The feed's answer once an account signed in (<see cref="AccountSignIn"/>), kept for what is asked of it next;
+    /// null where it takes none, or not this one. <paramref name="given"/> is the credentials the account is of, null for the
+    /// person's own.</summary>
     private async Task<HttpResponseMessage?> SignInAsync(Uri url, NetworkCredential? account, string[] ways, FeedCredentials? given, CancellationToken cancel)
     {
-        if (account is null || ways.Length == 0)
+        if (account is null)
         {
             return null;
         }
-        // Windows' own Negotiate goes on to NTLM; elsewhere each is asked for by itself.
-        foreach (string[] tried in OperatingSystem.IsWindows() ? [ways] : ways.Select(way => new[] { way }))
+        // An account the feed knows and lets read nothing leaves it to the credentials a provider gives.
+        AccountAnswer answered = await AccountSignIn.TryAsync(Index, account, ways,
+            held => OutboundHttp.Client(TimeSpan.FromSeconds(30), most: MostAnswer, anyCertificate: anyCertificate, signingIn: held),
+            client => SendAsync(client, url, null, cancel),
+            answer => answer.StatusCode == HttpStatusCode.Unauthorized || (given is null && answer.StatusCode == HttpStatusCode.Forbidden));
+        if (answered.Client is not { } signed)
         {
-            CredentialCache held = new();
-            foreach (string way in tried)
-            {
-                held.Add(new Uri(Index.GetLeftPart(UriPartial.Authority)), way, account);
-            }
-            HttpClient client = OutboundHttp.Client(TimeSpan.FromSeconds(30), most: MostAnswer, anyCertificate: anyCertificate, signingIn: held);
-            HttpResponseMessage answered = await SendAsync(client, url, null, cancel);
-            // An account the feed knows and lets read nothing leaves it to the credentials a provider gives.
-            if (answered.StatusCode != HttpStatusCode.Unauthorized && !(given is null && answered.StatusCode == HttpStatusCode.Forbidden))
-            {
-                SignedIn made = new(client, given);
-                Volatile.Write(ref signedIn, made);
-                FeedSignIns.Take(Index, made.Who);
-                return answered;
-            }
-            answered.Dispose();
-            client.Dispose();
+            return null;
         }
-        return null;
+        SignedIn made = new(signed, given);
+        Volatile.Write(ref signedIn, made);
+        FeedSignIns.Held.Take(Index, made.Who);
+        return answered.Answer;
     }
 
     /// <summary>A JSON answer, or null where there is none (a package the feed does not have).</summary>

@@ -1052,6 +1052,45 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Team Explorer Everywhere's TFVC protocol
+
+How Passenger speaks to a TFVC server (`src/Passenger.Tfvc`) follows Microsoft's Team Explorer Everywhere in
+https://github.com/microsoft/team-explorer-everywhere at commit 21e0e598f3a7cc7c4b559939fb01960aac92ffce, under the MIT
+License below, its own code written anew in C#: each operation's parameters, their order and the version of the service it
+is asked of, and what its answers hold, as `source/com.microsoft.tfs.core.ws` and
+`source/com.microsoft.tfs.core/src/com/microsoft/tfs/core/clients/versioncontrol` have them; the addresses of the services
+and how one is worked out (`clients/framework/location`); an upload's form and a download's query; the refusal of a sign-in
+by a page or a redirect; and the values of its flags. `tests/Passenger.Tests/Tfvc/TfvcRequests.json` is a table of the
+services' operations, types and enumerations, written by `just tfvc-requests` (`tools/tfvc-requests.py`) from its service
+classes at the same commit, and the tests' stand-in server (`StandInTfvc`) answers as its sources say a server does.
+`tests/Passenger.Tests/Tfvc/MicrosoftExchanges.xml` is what its sources, compiled and run by hand against that server
+(`tools/tfvc-exchanges.py`), sent and were answered. None of its packaged programs is used, and nothing of it is carried.
+
+```
+Team Explorer Everywhere Plug-in for Eclipse
+
+Copyright (c) Microsoft Corporation
+
+All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the ""Software""), to deal in the Software without restriction, including without
+limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
 ## WinUI's XAML diagnostics
 
 The declarations through which Passenger's WinUI inspector calls WinUI's XAML diagnostics in a WinUI app

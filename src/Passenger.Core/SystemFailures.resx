@@ -68,6 +68,10 @@
     <value>The connection was refused: nothing listens there</value>
     <comment>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the host answered that no program listens at the port.</comment>
   </data>
+  <data name="ProxyRefused" xml:space="preserve">
+    <value>The proxy on the way refused the connection</value>
+    <comment>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the proxy this computer reaches the network through let no connection to the host be made.</comment>
+  </data>
   <data name="ConnectionRefusedBy" xml:space="preserve">
     <value>{address} refused the connection: nothing listens there</value>
     <comment>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the host answered that no program listens at the port; {address} the host and port (localhost:5000).</comment>

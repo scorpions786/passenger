@@ -6,13 +6,14 @@ namespace Passenger.Core;
 
 /// <summary>What the failures .NET raises that a person commonly meets say, in Passenger's words with the path or address
 /// they name: a file or folder not found, access denied, a file in use, a folder not empty, a disk full or read-only, a name
-/// taken, a path too long, a connection refused. Their English is .NET's own message, as a log and an agent read it; any
-/// other failure is said as its message is written.</summary>
+/// taken, a path too long, a connection refused. Their English is .NET's own message, as a log and an agent read it, but
+/// for a proxy's refusal, whose message holds the proxy's password; any other failure is said as its message is written.</summary>
 public static partial class SystemFailures
 {
     /// <summary>What a failure says to the person: a worded failure's own words (<see cref="IWordedFailure"/>), a common
     /// failure of .NET's in Passenger's words, else its message as written.</summary>
     public static Words Of(Exception failure) => failure is IWordedFailure worded ? worded.Why
+        : failure is HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } ? ProxyRefused
         : Worded(failure) is { } said ? said.InEnglishAs(failure.Message) : AsWritten(failure);
 
     /// <summary>Why the system did not start a program, with the path it was started by, asked of the disk: the folder it was

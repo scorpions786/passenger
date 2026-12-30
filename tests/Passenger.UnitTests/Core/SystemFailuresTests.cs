@@ -41,6 +41,15 @@ public sealed class SystemFailuresTests
         }
     }
 
+    /// <summary>.NET's message names the proxy by its whole address, a password in it too, which a log and an agent would read.</summary>
+    [Fact]
+    public void A_proxys_refusal_is_said_without_the_proxys_address()
+    {
+        HttpRequestException refused = new(HttpRequestError.ProxyTunnelError, "The proxy tunnel request to proxy 'http://anna:not-a-password@proxy:8080/' failed with status code '407'.");
+
+        Assert.Equal(SystemFailures.ProxyRefused.English, SystemFailures.Of(refused).English);
+    }
+
     /// <summary>What a program's start failed for, by what the disk holds at its path, in Passenger's words in English too:
     /// the link an uninstaller left named with where it led, a file this user may not run never said to be gone.</summary>
     [Fact]
