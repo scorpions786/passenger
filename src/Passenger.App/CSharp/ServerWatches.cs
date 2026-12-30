@@ -579,7 +579,7 @@ public sealed class ServerWatches : IDisposable
 
     /// <summary>The passed-over folders a build writes in a folder the folder's watcher hears, and in each project's folder
     /// it hears under it through no link, however deep: a project's obj, with the sources it generates, its bin, artifacts,
-    /// Godot.NET.Sdk's .godot/mono/temp. Neither version control's and other IDEs' (hidden) nor dependencies'
+    /// Godot.NET.Sdk's .godot/mono/temp. Neither version control's and other IDEs' (hidden, or <see cref="TfvcStore"/>) nor dependencies'
     /// (<see cref="ProjectFolders.Dependencies"/>), which hold no project's files and would take a watch for each of their
     /// many folders on Linux.</summary>
     private static List<string> BuildOutput(string at, Func<string, bool> leaving) =>
@@ -609,7 +609,7 @@ public sealed class ServerWatches : IDisposable
                         found.Add(godot);
                     }
                 }
-                else if (name is not ['.', ..] && !ProjectFolders.Dependencies.Is(sub))
+                else if (name is not ['.', ..] && !ProjectFolders.Dependencies.Is(sub) && !TfvcStore.Is(name))
                 {
                     found.Add(sub);
                 }

@@ -62,7 +62,8 @@ public sealed class ExplorerTree
     /// (<see cref="IgnoredFolders"/>).</summary>
     private const string GitStore = ".git";
 
-    private IReadOnlyDictionary<string, ChangeKind> changes = new Dictionary<string, ChangeKind>();
+    /// <summary>What version control last said of each changed file, asked by each row as it is made.</summary>
+    private readonly ChangeColours changes = new();
 
     public TreeRows<ExplorerNode> Rows { get; } = [];
 
@@ -82,14 +83,22 @@ public sealed class ExplorerTree
         };
     }
 
-    /// <summary>Colours the rows of what version control says changed: a file's, and a project's or the solution's by its
-    /// own file (<see cref="ChangeOf"/>), never by the files it holds.</summary>
-    public void SetChanges(IReadOnlyDictionary<string, ChangeKind> changed)
+    /// <summary>Colours the rows of what version control says changed, each repository's files in turn: a file's, and a
+    /// project's or the solution's by its own file (<see cref="ChangeOf"/>), never by the files it holds. Only the rows of
+    /// files it says something else of than before are marked again.</summary>
+    public void SetChanges(IReadOnlyList<IReadOnlyList<FileChange>> repositories)
     {
-        changes = changed;
+        IReadOnlySet<string> differ = changes.Take(repositories);
+        if (differ.Count == 0)
+        {
+            return;
+        }
         foreach (ExplorerNode row in Rows)
         {
-            Mark(row);
+            if (row.Path is { } path && (differ.Contains(path) || ItemsFileOf(row.Kind, path) is { } items && differ.Contains(items)))
+            {
+                Mark(row);
+            }
         }
     }
 
@@ -102,15 +111,12 @@ public sealed class ExplorerTree
 
     /// <summary>How version control says a row's own file changed: a shared project's row, which stands for its items file
     /// too, as its items file did where its .shproj did not, the Solution view listing neither.</summary>
-    private ChangeKind? ChangeOf(NodeKind kind, string path)
-    {
-        if (changes.TryGetValue(path, out ChangeKind own))
-        {
-            return own;
-        }
-        return kind == NodeKind.Project && SharedProjects.Is(path) && shared.FirstOrDefault(s => PathNames.Same(s.Value, path)).Key is { } items
-            && changes.TryGetValue(items, out ChangeKind held) ? held : null;
-    }
+    private ChangeKind? ChangeOf(NodeKind kind, string path) =>
+        changes.Of(path) ?? (ItemsFileOf(kind, path) is { } items ? changes.Of(items) : null);
+
+    /// <summary>The items file a shared project's row stands for too, or null for any other row.</summary>
+    private string? ItemsFileOf(NodeKind kind, string path) =>
+        kind == NodeKind.Project && SharedProjects.Is(path) ? shared.FirstOrDefault(s => PathNames.Same(s.Value, path)).Key : null;
 
     /// <summary>Whether a path was cut or is inside a folder that was, found by its own folders: every row is marked, and
     /// compared with each of thousands of files cut, each row would cost them all.</summary>

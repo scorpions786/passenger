@@ -285,9 +285,17 @@ public partial class MainWindow
         // Another repository the folder holds hears what changed under its top, its own Git's folder among it.
         foreach (VcsController other in session.Others)
         {
-            if (other.Repository is { } its && (changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.Root))))
+            if (other.Repository is { } its)
             {
-                IdeErrors.Observe(other.FolderChangedAsync(changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.GitDir)), changes.Paths, changes.Lost));
+                if (changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.Root)))
+                {
+                    IdeErrors.Observe(other.FolderChangedAsync(changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.GitDir)), changes.Paths, changes.Lost));
+                }
+            }
+            // Gone from there, it is looked for again once its top, a folder over that or its .git comes.
+            else if (other.OnlyTop is { } top && (changes.Lost || changes.Paths.Any(p => PathNames.Within(top, p) || PathNames.Same(p, Path.Join(top, ".git")))))
+            {
+                IdeErrors.Observe(other.FolderChangedAsync(gitMoved: true));
             }
         }
     }
