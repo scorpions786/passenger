@@ -129,6 +129,18 @@ internal sealed class Signposts
         }
     }
 
+    /// <summary>An open file came to another repository: back in the folder's own, it is kept blamed for its authors again, as
+    /// it was when it opened; gone from it, its authors go.</summary>
+    public void HolderChanged(OpenDocument document)
+    {
+        UiThread.Check();
+        if (kept.TryGetValue(document, out Kept? known))
+        {
+            vcs.WantBlame(document, IsOn && settings.SignpostAuthors);
+            Set(document, known);
+        }
+    }
+
     /// <summary>A XAML or Razor file open was typed in, whose bindings and markup are counted among the usages of the C# they
     /// name: the counts on screen are asked again at the next pause, and those of a file not in sight as it is shown.</summary>
     private void OnMarkupChanged(object? sender, DocumentChangedEventArgs change)

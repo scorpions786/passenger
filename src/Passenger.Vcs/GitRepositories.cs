@@ -3,8 +3,8 @@ using Passenger.Core;
 namespace Passenger.Vcs;
 
 /// <summary>The repositories a folder holds beside the one it is in: each working tree whose top is a folder under it, at
-/// most <see cref="Depth"/> deep (never inside a folder of dependencies or build output, nor one whose name begins with a
-/// dot), less the one it is in and the submodules of any, which their own repository commits.</summary>
+/// most <see cref="Depth"/> deep (never inside a folder of dependencies, build output or TFVC's own store, nor one whose name
+/// begins with a dot), less the one it is in and the submodules of any, which their own repository commits.</summary>
 public static class GitRepositories
 {
     /// <summary>How many folders deep under the open one a repository's top is looked for.</summary>
@@ -33,9 +33,9 @@ public static class GitRepositories
         int Steps(string sub) => (PathNames.Relative(sub, start) ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
     }
 
-    /// <summary>A folder no repository's top is looked for in: a dot folder (git's own, an editor's), dependencies and build
-    /// output.</summary>
-    private static bool Skipped(string name) => name.StartsWith('.') || ProjectFolders.Passed.Names.Contains(name) || name is "packages";
+    /// <summary>A folder no repository's top is looked for in: a dot folder (git's own, an editor's), dependencies, build
+    /// output and TFVC's own store.</summary>
+    private static bool Skipped(string name) => name.StartsWith('.') || ProjectFolders.Passed.Names.Contains(name) || name is "packages" || TfvcStore.Is(name);
 }
 
 public sealed partial class Git

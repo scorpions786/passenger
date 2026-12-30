@@ -1,9 +1,11 @@
+using Passenger.Core;
 using Passenger.Workspace;
 
 namespace Passenger.UnitTests.Workspace;
 
 /// <summary>What git's status lists in a test runner's own output is found by its folders, read where they lie: each
-/// unversioned file of a status is asked, so the question costs no string however deep the file.</summary>
+/// unversioned file of a status is asked, so the question costs no string however deep the file. TFVC's own store is passed
+/// over by its whole name, never what is only named like it.</summary>
 public class IgnoredFoldersTests
 {
     [Fact]
@@ -27,6 +29,22 @@ public class IgnoredFoldersTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.True(any);
         Assert.True(allocated == 0, $"Asking 2,000 times whether a file is the runner's allocated {allocated:N0} bytes, which a status of thousands of files pays each time it is read");
+    }
+
+    /// <summary>A local TFVC workspace keeps a copy of its every file in $tf (.tf off Windows), or in one numbered up to 15
+    /// where that name was taken, which no walk enters on any system; Terraform's files and folders, .tfignore and names
+    /// that only begin alike are the person's.</summary>
+    [Fact]
+    public void TFVCs_store_is_passed_over_by_its_whole_name_and_what_is_named_like_it_is_the_persons()
+    {
+        Assert.All((string[])["$tf", ".tf", "$tf1", ".tf1", "$tf15", ".tf15"], store =>
+        {
+            Assert.True(IgnoredFolders.Is(Path.Join("/work", "shop", store)) && TfvcStore.Is(store), $"A walk enters {store}, which holds a second copy of every file");
+            Assert.True(IgnoredFolders.AnyIn(Path.Join("/work", "shop"), Path.Join(store, "1", "Order.cs")), $"The folder watcher hears of what TFVC writes in {store}");
+        });
+        Assert.All((string[])["tf", ".tfignore", ".terraform", "main.tf", ".tfvars", "$tfs", "$tf0", ".tf16", "$tf01", "$TF"], own =>
+            Assert.False(IgnoredFolders.Is(Path.Join("/work", "shop", own)) || TfvcStore.Is(own), $"The person's {own} is passed over as TFVC's store"));
+        Assert.False(IgnoredFolders.AnyIn(Path.Join("/work", "shop"), Path.Join("infra", "main.tf")), "A Terraform file is passed over as TFVC's store");
     }
 
     /// <summary>A folder at the top of a drive of its own on Linux holds that drive's Trash once something is deleted there,

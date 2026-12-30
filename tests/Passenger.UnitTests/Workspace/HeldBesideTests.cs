@@ -7,7 +7,7 @@ namespace Passenger.UnitTests.Workspace;
 /// <summary>The files projects hold that the open folder's walk passes over, which the Solution view's filter matches and Find
 /// in Files searches beside the folder's own: one linked in from elsewhere or in a folder the walk never enters, each once,
 /// never a folder, a shared project's or the system's own, nor one on a share, which no question of the disk may reach; in
-/// a build's output only the code a build generates, in node_modules nothing.</summary>
+/// a build's output only the code a build generates, in node_modules and TFVC's own store nothing.</summary>
 public sealed class HeldBesideTests
 {
     private static readonly string Root = Path.Join(Path.GetTempPath(), "held-beside", "Shop");
@@ -21,7 +21,19 @@ public sealed class HeldBesideTests
         ("a file in a folder the walk passes over is beside it and a hidden ones only past a projects walk", A_file_in_a_folder_the_walk_passes_over_is_beside_it_and_a_hidden_ones_only_past_a_projects_walk),
         ("a file on a share is never beside it however its project names it", A_file_on_a_share_is_never_beside_it_however_its_project_names_it),
         ("a folder a shared projects file and the systems own are never beside it and a file two projects hold is there once", A_folder_a_shared_projects_file_and_the_systems_own_are_never_beside_it_and_a_file_two_projects_hold_is_there_once),
-        ("of what a project holds in a builds output only the code a build generates is beside it and in node modules nothing", Of_what_a_project_holds_in_a_builds_output_only_the_code_a_build_generates_is_beside_it_and_in_node_modules_nothing));
+        ("of what a project holds in a builds output only the code a build generates is beside it and in node modules nothing", Of_what_a_project_holds_in_a_builds_output_only_the_code_a_build_generates_is_beside_it_and_in_node_modules_nothing),
+        ("a file an SDKs globs take in from TFVCs store is never beside it", A_file_an_SDKs_globs_take_in_from_TFVCs_store_is_never_beside_it));
+
+    /// <summary>An SDK's globs pass over folders beginning with a dot, so Windows' $tf comes into a project whose folder is the
+    /// workspace's top, every file of which a search would then find twice.</summary>
+    private void A_file_an_SDKs_globs_take_in_from_TFVCs_store_is_never_beside_it()
+    {
+        ProjectModel shop = Project(
+            "Shop",
+            new EvaluatedItem(MSBuildNames.Compile, Path.Join(Root, "$tf", "1", "Order.cs")),
+            new EvaluatedItem(MSBuildNames.None, Path.Join(Root, "Shop", "$tf3", "7", "Order.cs")));
+        Assert.Empty(FolderWalk.HeldBeside([shop], Root));
+    }
 
     private void A_file_linked_in_from_outside_the_folder_is_beside_it_and_one_the_walk_lists_is_not()
     {

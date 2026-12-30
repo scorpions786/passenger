@@ -8,6 +8,7 @@ using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
+using Passenger.Vcs;
 
 namespace Passenger.Tests;
 
@@ -108,16 +109,44 @@ public sealed class ShprojTests : IDisposable
         Flow.StepApart<ShprojTests>("a project takes and drops a shared projects import through add reference and its dependencies each undone in one step", t => t.A_project_takes_and_drops_a_shared_projects_import_through_add_reference_and_its_dependencies_each_undone_in_one_step());
     }
 
-    /// <summary>A shared project shows its files and each importer names it, a shared file opens with an importer's
-    /// completion and checks, Add Existing Project adds one, and a test in a shared file is found, as one flow, each
-    /// step in an instance of its own.</summary>
+    /// <summary>A shared project shows its files, its items file's change and each importer naming it, a shared file opens
+    /// with an importer's completion and checks, Add Existing Project adds one, and a test in a shared file is found, as
+    /// one flow, each step in an instance of its own.</summary>
     [AvaloniaFact]
     public void A_shared_project_is_shown_helped_and_tested_as_the_projects_importing_it()
     {
         Flow.StepApart<ShprojTests>("a shared project shows its files in their folders and each project importing it names it under its dependencies", t => t.A_shared_project_shows_its_files_in_their_folders_and_each_project_importing_it_names_it_under_its_dependencies());
+        Flow.StepApart<ShprojTests>("a shared projects row is coloured by its items file as by its own until each is committed", t => t.A_shared_projects_row_is_coloured_by_its_items_file_as_by_its_own_until_each_is_committed());
         Flow.StepApart<ShprojTests>("a shared file opens with the completion and diagnostics of a project importing it", t => t.A_shared_file_opens_with_the_completion_and_diagnostics_of_a_project_importing_it());
         Flow.StepApart<ShprojTests>("Add existing project adds a shared project to the solution shown as one", t => t.Add_existing_project_adds_a_shared_project_to_the_solution_shown_as_one());
         Flow.StepApart<ShprojTests>("a test in a shared file is found from code in the test project importing it and one written there comes too", t => t.A_test_in_a_shared_file_is_found_from_code_in_the_test_project_importing_it_and_one_written_there_comes_too());
+    }
+
+    private void A_shared_projects_row_is_coloured_by_its_items_file_as_by_its_own_until_each_is_committed()
+    {
+        TestGit.Init(folder);
+        MainWindow window = Open();
+        try
+        {
+            foreach (string file in new[] { ItemsFile, Path.Combine(Shared, "Shop.Shared.shproj") })
+            {
+                File.AppendAllText(file, "\n");
+                Coloured(ChangeKind.Modified, $"{Path.GetFileName(file)} was changed");
+                // Made elsewhere: the file stays as it was, so nothing but its colour says the row anew.
+                TestGit.Run(folder, "commit", "-qam", "Changed");
+                Coloured(null, $"{Path.GetFileName(file)} was committed");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        void Coloured(ChangeKind? kind, string once)
+        {
+            Ui.Await(window.Vcs.RefreshAsync(), "the status");
+            Ui.WaitFor(() => Row(window, "Shop.Shared").Change == kind, () => $"Shop.Shared's row to be {kind?.ToString() ?? "unchanged"} once {once}, where it is {Row(window, "Shop.Shared").Change?.ToString() ?? "unchanged"}");
+        }
     }
 
     private void A_shared_project_shows_its_files_in_their_folders_and_each_project_importing_it_names_it_under_its_dependencies()
