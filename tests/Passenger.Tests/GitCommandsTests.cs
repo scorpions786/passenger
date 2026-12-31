@@ -205,6 +205,8 @@ public sealed class GitCommandsTests : IDisposable
             }
             Ui.Await(saving, "an agent's Save All");
             Assert.Null(Ui.Await(renaming, "the rename"));
+            // The hook would have every later write in lib wait too.
+            File.Delete(Path.Combine(Lib, ".git", "hooks", "post-index-change"));
             Assert.Equal("R  Lib.cs -> Book.cs", TestGit.Run(Lib, "status", "--porcelain").Trim());
         });
         Assert.True(writes.Length == 1 && writes[0].StartsWith("lib:", StringComparison.Ordinal), $"A move inside lib wrote the index by git {Said(writes)}, where lib's own is written once");
@@ -318,6 +320,9 @@ public sealed class GitCommandsTests : IDisposable
         File.Move(aside, named);
         Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once the file naming its Git is back");
         Assert.True(window.Session.VcsFor(document) == inner, "Lib.cs, lib's again, follows another repository");
+        File.Delete(named);
+        Directory.Move(elsewhere, named);
+        Ui.WaitFor(() => inner.Repository is { } its && PathNames.Same(its.GitDir, named), () => $"lib's Git found in lib again, where it is at {inner.Repository?.GitDir ?? "no place"}");
     }
 
     private void The_second_repositorys_folder_renamed_and_put_back_has_its_files_bars_again(MainWindow window, VcsController inner)
