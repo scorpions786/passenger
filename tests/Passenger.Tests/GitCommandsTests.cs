@@ -248,7 +248,7 @@ public sealed class GitCommandsTests : IDisposable
         (string outer, string held) before = (Index(folder), Index(Lib));
         string[] writes = Started(null, "update-index", () =>
         {
-            (string hook, string go) = HoldIndexWrites();
+            string go = HoldIndexWrites();
             Task<Words?> renaming = window.RenameAsync(at, "Book.cs");
             PassengerTools agents = new(window);
             Task<string> saving = agents.SaveAll();
@@ -264,7 +264,8 @@ public sealed class GitCommandsTests : IDisposable
             }
             Ui.Await(saving, "an agent's Save All");
             Assert.Null(Ui.Await(renaming, "the rename"));
-            File.Delete(hook);
+            // The hook would have every later write in lib wait too.
+            File.Delete(Path.Combine(Lib, ".git", "hooks", "post-index-change"));
             Assert.Equal("R  Lib.cs -> Book.cs", TestGit.Run(Lib, "status", "--porcelain").Trim());
         });
         Assert.True(writes.Length == 1 && writes[0].StartsWith("lib:", StringComparison.Ordinal), $"A move inside lib wrote the index by git {Said(writes)}, where lib's own is written once");
@@ -665,9 +666,9 @@ public sealed class GitCommandsTests : IDisposable
         Ui.WaitFor(() => File.ReadAllText(path) == Code("Lib"), () => $"Undo to take {what} back in Lib.cs, where the status bar says '{window.Status}'");
     }
 
-    /// <summary>Has lib's git, its index written, wait for a file, a minute at most: the write is surely under way while a
-    /// test acts. The hook that waits is given too, to take away once it has, as every later write would wait.</summary>
-    private (string Hook, string Go) HoldIndexWrites()
+    /// <summary>Has lib's git, its index written, wait for a file, a minute at most, which is given: the write is surely
+    /// under way while a test acts.</summary>
+    private string HoldIndexWrites()
     {
         // Git runs a hook in the working tree's top folder.
         string hook = TestFolders.Write(Lib, ".git/hooks/post-index-change", "#!/bin/sh\ni=0\nwhile [ ! -f .git/go ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n");
@@ -675,7 +676,7 @@ public sealed class GitCommandsTests : IDisposable
         {
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        return (hook, Path.Combine(Lib, ".git", "go"));
+        return Path.Combine(Lib, ".git", "go");
     }
 
     /// <summary>What a repository's index holds.</summary>
