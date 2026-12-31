@@ -31,12 +31,12 @@ the gate until it is rewritten, and a report-lane failure is an issue (`ci-repor
 ## 2026-12-31
 
 - `McpVcsTests`' `An_agent_reads_Gits_changes_diffs_and_history_as_git_names_them_and_hears_each_refusal_in_its_words`,
-  CI 52982226689 of a fork (Linux gate shard 2, Windows gate shard 1, macOS gate shard 2), at 4003b5153: "vcs_status
-  failed: Git refuses this folder's repository". **A fault of the IDE**: vcs_status said whether there is a repository
-  before it read the folder's again, so one git refused stayed refused once the person's configuration let it be read
-  (b6fbbc39a).
-- `GitCommandsTests`' `With_one_repository_no_command_asks_git_which_one_holds_a_file`, the same run (Windows gate shard
-  2): one "rev-parse --show-toplevel" after a commit. **The test itself**: it was the window's own look for its
+  CI 52982226689 of a fork (Linux report shard 6, Windows report shard 4, macOS report shard 5), at 4003b5153:
+  "vcs_status failed: Git refuses this folder's repository". **A fault of the IDE**: vcs_status said whether there is a
+  repository before it read the folder's again, so one git refused stayed refused once the person's configuration let it
+  be read (b6fbbc39a).
+- `GitCommandsTests`' `With_one_repository_no_command_asks_git_which_one_holds_a_file`, the same run (Windows report
+  shard 5): one "rev-parse --show-toplevel" after a commit. **The test itself**: it was the window's own look for its
   repository, as it heard Git move, and a command's, which starts in the file's folder, was not listened for at all
   (b6fbbc39a).
 
