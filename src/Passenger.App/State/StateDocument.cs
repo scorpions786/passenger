@@ -44,7 +44,7 @@ public interface IStateDocument<TSelf> where TSelf : class, IStateDocument<TSelf
 /// off the UI thread, or as Passenger ends where that comes first (<see cref="StateStore.LandWaiting"/>), through a temporary
 /// file flushed to disk and moved over the old one; it is merged over what the file holds then, so a value this build does
 /// not know, or one another Passenger changed, stays. The file is read and written under the lock every Passenger on the
-/// same state honours (<see cref="StateFile.Hold"/>). A write that fails keeps its change waiting and is tried again. A value of a kind its property cannot take is passed over alone; a file
+/// same state honours (<see cref="LockFiles.Hold"/>). A write that fails keeps its change waiting and is tried again. A value of a kind its property cannot take is passed over alone; a file
 /// that does not read is set aside as <c>.bad</c>, never written over; each logged and said in a window keeping its state
 /// there.</summary>
 public sealed class StateDocument<T> where T : class, IStateDocument<T>, new()
@@ -425,7 +425,7 @@ public sealed class StateDocument<T> where T : class, IStateDocument<T>, new()
             }
             try
             {
-                using FileStream held = StateFile.Hold(Path, heldFor ?? StateFile.HeldFor);
+                using FileStream held = LockFiles.Hold(Path, heldFor ?? StateFile.HeldFor);
                 if (OnDisk() is not { } disk)
                 {
                     Landed();
@@ -596,46 +596,10 @@ internal static class StateFile
     public static object Lock(string path) => Locks.GetOrAdd(path, _ => new object());
 
     /// <summary>How long a document's write waits for another Passenger on the same state to let go of its file
-    /// (<see cref="Hold"/>).</summary>
+    /// (<see cref="LockFiles.Hold"/>).</summary>
     public static readonly TimeSpan HeldFor = TimeSpan.FromSeconds(5);
 
-    /// <summary>A file held against every other Passenger on the same state while this one reads, merges and replaces it, so
-    /// each change starts from the other's: a lock file beside it (its path and ".lock"), open sharing nothing, waited for
-    /// up to <paramref name="limit"/>, past which the refusal is thrown; made where there is none, unless
-    /// <paramref name="makesLock"/> is false, a reader's that writes nothing there.</summary>
-    public static FileStream Hold(string path, TimeSpan limit, bool makesLock = true)
-    {
-        string held = path + ".lock";
-        if (makesLock)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(held)!);
-        }
-        long began = Stopwatch.GetTimestamp();
-        while (true)
-        {
-            try
-            {
-                return new FileStream(held, makesLock ? FileMode.OpenOrCreate : FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (Stopwatch.GetElapsedTime(began) < limit)
-            {
-                Thread.Sleep(5);
-            }
-        }
-    }
-
-    /// <summary>Whether a refusal of <see cref="Hold"/> is another Passenger's holding the file, as an IOException's HResult
-    /// says it: Windows' sharing or lock violation, EWOULDBLOCK's number on Linux and on macOS; not a disk's refusal.</summary>
-    public static bool HeldElsewhere(IOException refused) => OperatingSystem.IsWindows()
-        ? refused.HResult is SharingViolation or LockViolation
-        : refused.HResult == (OperatingSystem.IsMacOS() ? MacWouldBlock : LinuxWouldBlock);
-
-    private const int SharingViolation = unchecked((int)0x80070020);
-    private const int LockViolation = unchecked((int)0x80070021);
-    private const int LinuxWouldBlock = 11;
-    private const int MacWouldBlock = 35;
-
-    /// <summary>A document's file read whole under its <see cref="Hold"/>, so the read is never in the way of another
+    /// <summary>A document's file read whole under its <see cref="LockFiles.Hold"/>, so the read is never in the way of another
     /// Passenger's write (Windows refuses a move over a file a program has open sharing no deletion, as this read does, and
     /// any move where the file system has no POSIX semantics); read without it where it is not had in time, or where its
     /// lock file cannot be made (a folder closed to writes, which no Passenger writes), or is not there for a reader that
@@ -645,7 +609,7 @@ internal static class StateFile
         FileStream? held = null;
         try
         {
-            held = makesLock || File.Exists(path + ".lock") ? Hold(path, HeldFor, makesLock) : null;
+            held = makesLock || File.Exists(path + ".lock") ? LockFiles.Hold(path, HeldFor, makesLock) : null;
         }
         catch (IOException refused)
         {

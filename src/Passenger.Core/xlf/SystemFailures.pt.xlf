@@ -72,6 +72,11 @@
         <target state="translated" state-qualifier="leveraged-mt">A conexão foi recusada: nada está escutando ali</target>
         <note>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the host answered that no program listens at the port.</note>
       </trans-unit>
+      <trans-unit id="ProxyRefused">
+        <source>The proxy on the way refused the connection</source>
+        <target state="translated" state-qualifier="leveraged-mt">O proxy no caminho recusou a conexão</target>
+        <note>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the proxy this computer reaches the network through let no connection to the host be made.</note>
+      </trans-unit>
       <trans-unit id="ConnectionRefusedBy">
         <source>{address} refused the connection: nothing listens there</source>
         <target state="translated" state-qualifier="leveraged-mt">{address} recusou a conexão: nada está escutando ali</target>

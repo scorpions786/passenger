@@ -23,6 +23,7 @@
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Passenger.App/Passenger.App.csproj" />
     <ProjectReference Include="../../src/Passenger.Lsp/Passenger.Lsp.csproj" />
+    <ProjectReference Include="../../src/Passenger.Tfvc/Passenger.Tfvc.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -281,6 +282,18 @@
     <None Include="Themes/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Themes/pictures/*.webp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="VsCodeThemes/*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- NTLM by .NET's own code, which Linux otherwise takes from a package a machine may lack (gss-ntlmssp): an account's
+       sign-in to a server is tested there too. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Net.Security.UseManagedNtlm" Value="true" />
+  </ItemGroup>
+
+  <!-- TFVC's requests as tools/tfvc-requests.py reads them from Microsoft's client, which StandInTfvc holds clients to (TfvcTable),
+       and what that client sends and is answered, as tools/tfvc-exchanges.py keeps it (MicrosoftExchanges). -->
+  <ItemGroup>
+    <None Include="Tfvc/*.json;Tfvc/*.xml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Rider's keymaps as tools/rider-keymaps.py resolves them, which the keymap tests hold the presets to (RiderKeymaps). -->

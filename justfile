@@ -153,6 +153,18 @@ godot-theme:
 godot-renames:
     python3 -I tools/godot-renames.py
 
+# Rewrite tests/Passenger.Tests/Tfvc/TfvcRequests.json, what TFVC's services take and answer, as Microsoft's own client's
+# sources at one commit say it (tools/tfvc-requests.py).
+tfvc-requests:
+    python3 -I tools/tfvc-requests.py
+
+# Run Microsoft's own TFVC client, compiled from a checkout of TEE's source, against the tests' stand-in server, and hold
+# what it sends to MicrosoftExchanges.xml (tools/tfvc-exchanges.py); by hand: it needs a JDK, a C compiler and a checkout
+# of TEE: just tfvc-exchanges CHECKOUT [--keep]
+[unix]
+tfvc-exchanges checkout *args:
+    python3 -I tools/tfvc-exchanges.py --from {{ quote(checkout) }} {{args}}
+
 # Rewrite tests/Passenger.Tests/RiderKeymaps.json, the keys Rider's keymaps give the actions RiderKeymaps.cs names, from
 # an installed Rider (tools/rider-keymaps.py): just rider-keymaps [RIDER.app]
 rider-keymaps rider="":

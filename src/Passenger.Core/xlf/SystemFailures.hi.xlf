@@ -72,6 +72,11 @@
         <target state="translated" state-qualifier="leveraged-mt">कनेक्शन अस्वीकार हुआ: वहाँ कुछ भी नहीं सुन रहा</target>
         <note>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the host answered that no program listens at the port.</note>
       </trans-unit>
+      <trans-unit id="ProxyRefused">
+        <source>The proxy on the way refused the connection</source>
+        <target state="translated" state-qualifier="leveraged-mt">रास्ते में आने वाले प्रॉक्सी ने कनेक्शन अस्वीकार किया</target>
+        <note>Why something failed, said in place of .NET's own message, as a sentence of its own or after a colon: the proxy this computer reaches the network through let no connection to the host be made.</note>
+      </trans-unit>
       <trans-unit id="ConnectionRefusedBy">
         <source>{address} refused the connection: nothing listens there</source>
         <target state="translated" state-qualifier="leveraged-mt">{address} ने कनेक्शन अस्वीकार किया: वहाँ कुछ भी नहीं सुन रहा</target>

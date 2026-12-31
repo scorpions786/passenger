@@ -8,9 +8,9 @@ namespace Passenger.Tests;
 [SameOnEverySystem]
 public sealed class ArchiveRulesTests
 {
-    /// <summary>A packed stream unpacked or an archive read: a decompressing stream, Zstandard's decoder, a zip, a tar,
+    /// <summary>A packed stream unpacked or an archive read: a decompressing stream, a decoder, a zip, a tar,
     /// HttpClient unpacking an answer itself, or System.Reflection.Metadata unpacking a module's embedded PDB.</summary>
-    private const string Unpacks = @"CompressionMode\.Decompress|\bZstandard(Decoder|Stream)\b|\bZipArchive(Entry)?\b|\bZipFile\b|\bTar(Reader|File)\b|\bAutomaticDecompression\b"
+    private const string Unpacks = @"CompressionMode\.Decompress|\b(GZip|ZLib|Deflate|Brotli|Zstandard)Decoder\b|\bZstandardStream\b|\bZipArchive(Entry)?\b|\bZipFile\b|\bTar(Reader|File)\b|\bAutomaticDecompression\b"
         + @"|\bReadEmbeddedPortablePdbDebugDirectoryData\b|\bTryOpenAssociatedPortablePdb\b";
 
     /// <summary>The files of src that unpack apart from the held ways, each with why it may.</summary>

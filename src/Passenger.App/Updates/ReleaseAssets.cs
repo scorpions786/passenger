@@ -260,7 +260,7 @@ public static class ReleaseAssets
                 }
                 held.Dispose();
             }
-            catch (IOException refused) when (State.StateFile.HeldElsewhere(refused) && !until.Passed)
+            catch (IOException refused) when (LockFiles.HeldElsewhere(refused) && !until.Passed)
             {
                 // A prune of another version's Passenger has it for a moment.
             }
@@ -333,7 +333,7 @@ public static class ReleaseAssets
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             return (new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose), null);
         }
-        catch (IOException held) when (State.StateFile.HeldElsewhere(held))
+        catch (IOException held) when (LockFiles.HeldElsewhere(held))
         {
             return (null, "held by a Passenger of that version still running");
         }
