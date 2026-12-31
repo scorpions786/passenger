@@ -130,7 +130,7 @@ public sealed class GitCommandsTests : IDisposable
         TypeOnLineFive(window);
         window.EditorArea.SaveAll();
         Ui.Settle();
-        string[] asked = Started(folder, string.Empty, () =>
+        string[] asked = Started(null, string.Empty, () =>
         {
             window.Perform(AppActions.CompareWithBranch);
             ChooseSide(window);
@@ -149,8 +149,10 @@ public sealed class GitCommandsTests : IDisposable
             Ui.Await(window.Vcs.RefreshAsync(), "the status with Notes.txt ignored");
             Ui.Await(Waited(window.GoToIgnoringLineAsync(notes)), "the line ignoring Notes.txt");
         });
-        Assert.True(asked.Any(c => c.Contains("check-ignore", StringComparison.Ordinal)) && !asked.Any(c => c.Contains("--show-toplevel", StringComparison.Ordinal)),
-            $"Commands on files of the one repository there is asked which holds them, by git {Said(asked)}");
+        // A command would ask from the file's own folder; the window looks for its repository from the top as it hears Git move.
+        string[] looked = [.. asked.Where(c => c.Contains("--show-toplevel", StringComparison.Ordinal) && !c.StartsWith($"{Path.GetFileName(folder)}: ", StringComparison.Ordinal))];
+        Assert.True(asked.Any(c => c.Contains("check-ignore", StringComparison.Ordinal)) && looked.Length == 0,
+            $"Commands on files of the one repository there is asked which holds them, by git {Said(looked)}");
         window.Close();
     }
 
@@ -198,6 +200,7 @@ public sealed class GitCommandsTests : IDisposable
         Flow.Step("an agent's vcs_commit commits in the file's own repository, and refuses files of two", () => An_agents_commit_is_in_the_files_own_repository_and_of_one_alone(window, inner));
         Flow.Step("an agent's vcs_resolve resolves a conflict of the file's own repository", () => An_agents_resolve_is_of_the_files_own_repository(window, inner));
         Flow.Step("a file of a repository the window does not follow is read of it and changed by no command", () => A_file_of_a_repository_not_followed_is_read_of_it_and_changed_by_no_command(window));
+        Flow.Step("the folder's own repository, back unheard, is found by an agent's call as the folder's own", () => The_folders_own_repository_back_unheard_is_found_by_an_agents_call(window));
         window.Close();
     }
 
@@ -642,6 +645,28 @@ public sealed class GitCommandsTests : IDisposable
         Assert.Equal(elsewhere, Refused(() => Ui.Await(agents.VcsResolve(named, take: "yours"), "Late.cs resolved")));
         window.EditorArea.CloseAll();
         TestFolders.Delete(late);
+    }
+
+    private void The_folders_own_repository_back_unheard_is_found_by_an_agents_call(MainWindow window)
+    {
+        string git = Path.Combine(folder, ".git");
+        string aside = Path.Combine(folder, "$tf", "own-git");
+        PassengerTools agents = new(window);
+        foreach (string? path in (string?[])[null, "Shop.cs"])
+        {
+            using (window.FolderWatcher!.Deaf())
+            {
+                Directory.Move(git, aside);
+                Ui.Await(window.Vcs.RefreshAsync(), "the folder's own repository looked for");
+                Assert.True(window.Vcs.Repository is null, "The folder's own repository is held with its Git gone");
+                Assert.NotEmpty(Refused(() => Ui.Await(agents.VcsStatus(path), "vcs_status with no repository")));
+                Directory.Move(aside, git);
+                object said = Ui.Await(agents.VcsStatus(path), "vcs_status once its Git is back");
+                Assert.True(window.Vcs.Repository is not null, $"vcs_status of {path ?? "the folder"} left the window without the repository git reads again");
+                Assert.True(said is Passenger.App.Mcp.VcsStatus { Repository: null } or string && !$"{said}".Contains(folder, StringComparison.Ordinal),
+                    $"vcs_status of {path ?? "the folder"} took the folder's own repository for another: {said}");
+            }
+        }
     }
 
     /// <summary>The branch both repositories have, and lib's text of Lib.cs there.</summary>

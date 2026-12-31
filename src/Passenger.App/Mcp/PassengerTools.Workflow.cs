@@ -36,9 +36,9 @@ public sealed partial class PassengerTools
     {
         string? full = path is null ? null : Resolve(path);
         using FoundRepository found = await GitOfAsync(full);
+        // Read now, so a rename made a moment ago is measured from where the file was, and a repository git now reads is found.
+        await (found.Vcs?.RefreshAsync() ?? Task.CompletedTask);
         (VcsController vcs, Git repository) = Holding(found, full);
-        // Read now, so a rename made a moment ago is measured from where the file was.
-        await vcs.RefreshAsync();
         if (full is null)
         {
             return await VcsChangesAsync(vcs, repository, repository.Root);

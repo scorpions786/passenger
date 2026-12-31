@@ -1889,6 +1889,11 @@ public sealed class ProjectSession : IAsyncDisposable
             return (top is null ? null : nearest, null);
         }
         Passenger.Vcs.GitLookup found = await Passenger.Vcs.Git.OpenAsync(there);
+        if (Vcs.Repository is null && Folder is { } folder && found.Tree is { } its && PathNames.Within(folder, its.Root))
+        {
+            // The folder's own, made or let be read since it was last looked for.
+            await Vcs.RefreshAsync();
+        }
         return (found.Tree is { } tree ? Repositories.FirstOrDefault(r => PathNames.Same(r.Repository!.Root, tree.Root)) : null, found);
     }
 
