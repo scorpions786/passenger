@@ -60,26 +60,17 @@ public sealed class KnownWorkspacesTests : IDisposable
     }
 
     [Fact]
-    public void A_path_lies_in_the_workspace_of_the_deepest_folder_over_it_through_a_link_too()
+    public void A_workspace_mapped_through_a_link_has_the_folder_the_link_leads_to()
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs a right on Windows that a test run may lack");
         Directory.CreateDirectory(Here("shop/tools"));
-        string link = Here("link");
-        bool linked = !OperatingSystem.IsWindows();
-        if (linked)
-        {
-            Directory.CreateSymbolicLink(link, Here("shop/tools"));
-        }
-        Write("8.0", 0, Server(Guid.NewGuid().ToString(), "SHOP", Here("shop")) + Server(Guid.NewGuid().ToString(), "TOOLS", linked ? link : Here("shop/tools")));
-        IReadOnlyList<KnownWorkspace> known = KnownWorkspaces.Read(root);
+        Directory.CreateSymbolicLink(Here("link"), Here("shop/tools"));
+        Write("8.0", 0, Server(Guid.NewGuid().ToString(), "TOOLS", Here("link")));
 
-        Cases.Each<(string Path, string? Workspace)>(
-        [
-            ("shop", "SHOP"),
-            ("shop/src/a.cs", "SHOP"),
-            ("shop/tools", "TOOLS"),
-            ("shop/tools/new/a.cs", "TOOLS"),
-            ("shopping", null),
-        ], row => Assert.Equal(row.Workspace, KnownWorkspaces.Holding(known, Here(row.Path))?.Name.Name));
+        KnownWorkspace known = Assert.Single(KnownWorkspaces.Read(root));
+
+        Assert.Equal([Here("link")], known.Folders);
+        Assert.Equal([PathNames.Canonical(Here("shop/tools"))], KnownWorkspaces.Resolved(known).Folders);
     }
 
     private string Here(string path) => Path.Combine([root, .. path.Split('/')]);

@@ -10,6 +10,9 @@ public sealed class Mappings
 {
     private readonly Folder[] folders;
 
+    /// <summary>The items mapped by themselves.</summary>
+    private readonly HashSet<string> named;
+
     /// <summary>The mappings of a workspace's <paramref name="folders"/>. Asks the disk where each really is, so never on
     /// the window's thread.</summary>
     public Mappings(IReadOnlyList<WorkingFolder> folders)
@@ -17,6 +20,7 @@ public sealed class Mappings
         this.folders = [.. folders.Where(f => f.Type == WorkingFolderType.Cloak || f.Local is { Length: > 0 })
             .Select(f => f.Type == WorkingFolderType.Cloak ? new Folder(f.ServerItem, null, null, f.Depth == RecursionType.OneLevel)
                 : new Folder(f.ServerItem, LocalPaths.Real(f.Local!), Path.TrimEndingDirectorySeparator(f.Local!), f.Depth == RecursionType.OneLevel))];
+        named = new HashSet<string>(this.folders.Select(f => f.Server), ServerPaths.Comparer);
         string[] mapped = [.. this.folders.Select(f => f.Here).OfType<string>()];
         Tops = [.. mapped.Where(m => !mapped.Any(other => PathNames.IsUnder(m, other))).Distinct(PathNames.Comparer)];
     }
@@ -35,6 +39,9 @@ public sealed class Mappings
     /// own item, and each folder mapped below it.</summary>
     public IReadOnlyList<string> Under(string folder) =>
         [.. folders.Where(f => f.Here is { } here && PathNames.IsUnder(here, folder)).Select(f => f.Server).Prepend(ServerOf(folder)).OfType<string>().Distinct(ServerPaths.Comparer)];
+
+    /// <summary>Whether an item is mapped by itself, so that it may lie elsewhere than in its folder's place.</summary>
+    internal bool Names(string item) => named.Contains(item);
 
     /// <summary>Where the workspace has a server's item on this machine, there or not; null where it has it nowhere.</summary>
     public string? LocalOf(string item) => ToHere(item) is { } here && ToServer(here) is { } back && ServerPaths.Same(back, item) ? here : null;

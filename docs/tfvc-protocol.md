@@ -1,7 +1,8 @@
 # TFVC's protocol
 
 How Passenger speaks to a TFVC server (`src/Passenger.Tfvc`): Azure DevOps Services, and Azure DevOps Server 2019 Update
-1 or newer. Nothing in the window uses it yet. Everything here is read from the sources of Microsoft's own client, Team
+1 or newer. The window shows what a server workspace holds, off until Settings turns it on, and changes nothing yet, on
+the disk or the server. Everything here is read from the sources of Microsoft's own client, Team
 Explorer Everywhere (MIT, named in `THIRD_PARTY_NOTICES.md`), and from Microsoft's documentation. No real server has
 been asked: the last part lists what that leaves unproven.
 
@@ -60,7 +61,7 @@ signed in to Windows) goes only by Negotiate or NTLM, never as Basic.
 - **A sign-in begun is seen to its end.** Giving up a request that carries one, or closing its connection, leaves it up
   to 30 seconds more, so that what became of the password is known. One whose answer is lost is not sent again by
   itself, and those that waited for it fail with it, in every Passenger on the machine: a second file beside the first
-  tells the others of it. One asked for after that sends it anew.
+  tells the others of it. After that it goes again only once the person asks for it.
 - **A sign-in goes only where it belongs.** An account goes to the collection's own host alone. A token also goes to a
   host the collection's location service names, over https. No redirect is followed.
 - **Over plain http**, a token is refused, and an account goes only once the person agreed to it for that server. This
@@ -126,6 +127,10 @@ machine set up for it. The tests are `TfvcServerTests`' unless another class is 
 | Negotiate and NTLM work through .NET off Windows too | No Windows sign-in there | `An_account_signs_in_and_a_wrong_one_costs_one_logon`, by .NET's own NTLM, not the system's | S |
 | `Retry-After` and `429` come on SOAP answers and downloads | Passenger slows down only once it is blocked | `A_server_asking_to_be_left_alone_is` | R |
 | A computer's name is cut to 31 characters and is what .NET calls the machine | A person's workspaces aren't found | none: only a server's own list tells | R |
+| Visual Studio 2022 and later, and Microsoft's client, list this computer's workspaces in `VersionControl.config`, each in a version's own `Cache` folder, in the form Microsoft's client writes | A workspace isn't found until its server lists it, after a sign-in | `KnownWorkspacesTests`, over files written from that client's sources | R |
+| Every item a workspace holds comes with the changeset it is held at (`cs`) | Bars and diffs against the wrong version | `WorkspaceViewTests` | R |
+| A pending undelete or merge names the version it began from | Such a file shows no bars | `WorkspaceViewTests` | W |
+| A file's history asked for by its name at a version follows it back through its renames | History ends at the last rename | `A_files_history_is_told_by_the_page_through_its_renames_and_each_version_opens` (`WorkspaceViewTests`) | R |
 | `U:\folder\file` is how a path of Linux or macOS travels | Nothing works there | `A_file_is_brought_changed_and_checked_in_on_either_kind_of_server`, off Windows | W |
 | One `PendChanges` answer has an entry for each change, and passes over a refused item without failing the rest | Wrong marks on files | `A_refusal_comes_with_its_name_and_what_the_server_says_beside` | W |
 | A change to a file somebody else is changing is made, with a warning beside it | A warning is told as a refusal, or a refusal as a warning | `Others_work_on_a_file_is_told_beside_a_change_to_it_and_as_a_conflict_once_they_check_it_in` | W |

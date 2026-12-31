@@ -30,44 +30,63 @@ internal sealed class DiskLook(WorkspaceReading reading, string folder)
     public IReadOnlyList<LooseItem> Again(IReadOnlyList<LooseItem> before, IReadOnlyCollection<string> changed, CancellationToken cancel)
     {
         SortedDictionary<string, LooseItem> now = new(ServerPaths.Comparer);
-        foreach (LooseItem item in before)
+        // What the reading no longer has went by another name, as with the folder over it.
+        foreach (LooseItem item in before.Where(item => reading.Items.Find(item.Held.Path) is not null))
         {
             now[item.Held.Path] = item;
         }
+        HashSet<string> named = new(changed, PathNames.Comparer);
         foreach (string path in changed)
         {
             cancel.ThrowIfCancellationRequested();
-            if (reading.Mappings.ServerOf(path) is not { } item)
+            string? item = reading.Mappings.ServerOf(path);
+            if (item is not null && reading.Items.Find(item) is { } held)
             {
-                continue;
-            }
-            now.Remove(item);
-            if (reading.Items.Find(item) is { } held)
-            {
-                if (At(held) is { } loose)
+                // Named beside its folder, it is looked at with that.
+                if (Path.GetDirectoryName(path) is not { } over || !named.Contains(over) || IsApart(item))
                 {
-                    now[held.Path] = loose;
+                    Put(held);
                 }
                 continue;
             }
-            foreach (int at in reading.Items.FoldersWithin(item))
+            // Folders may be mapped into this one from elsewhere, and files by themselves.
+            foreach (string mapped in reading.Mappings.Under(path))
             {
-                foreach (HeldItem file in reading.Items.FilesOf(at))
+                if (reading.Items.Find(mapped) is { } alone)
                 {
-                    now.Remove(file.Path);
+                    Put(alone);
                 }
-                foreach (LooseItem loose in In(at, cancel))
+                foreach (int at in reading.Items.FoldersWithin(mapped))
                 {
-                    now[loose.Held.Path] = loose;
+                    foreach (HeldItem file in reading.Items.FilesOf(at))
+                    {
+                        now.Remove(file.Path);
+                    }
+                    foreach (LooseItem loose in In(at, cancel))
+                    {
+                        now[loose.Held.Path] = loose;
+                    }
                 }
             }
-            if (reading.PendingOn(item) is null && File.Exists(path) && new FileInfo(path).IsReadOnly)
+            if (item is not null && reading.PendingOn(item) is null && File.Exists(path) && new FileInfo(path).IsReadOnly)
             {
                 Doubt(item);
             }
         }
         return [.. now.Values];
+
+        void Put(HeldItem held)
+        {
+            now.Remove(held.Path);
+            if (At(held) is { } loose)
+            {
+                now[held.Path] = loose;
+            }
+        }
     }
+
+    /// <summary>Whether a file may lie elsewhere than in its folder's place.</summary>
+    private bool IsApart(string item) => reading.Items.PlaceOf(item) is not null || reading.Mappings.Names(item);
 
     private IEnumerable<LooseItem> In(int at, CancellationToken cancel)
     {
@@ -81,7 +100,7 @@ internal sealed class DiskLook(WorkspaceReading reading, string folder)
             Entry entry = default;
             bool listed = there?.TryGetValue(ServerPaths.NameOf(held.Path), out entry) == true;
             LooseItem? loose = null;
-            if (entry.Link || reading.Items.PlaceOf(held.Path) is not null)
+            if (entry.Link || IsApart(held.Path))
             {
                 loose = At(held);
             }
@@ -104,7 +123,7 @@ internal sealed class DiskLook(WorkspaceReading reading, string folder)
         try
         {
             foreach (Entry entry in new FileSystemEnumerable<Entry>(here,
-                (ref FileSystemEntry entry) => new Entry(entry.FileName.ToString(), entry.Attributes.HasFlag(FileAttributes.ReadOnly), entry.Length, entry.Attributes.HasFlag(FileAttributes.ReparsePoint)),
+                (ref FileSystemEntry entry) => new Entry(entry.FileName.ToString(), entry.Attributes.HasFlag(FileAttributes.ReadOnly), entry.Length, FileLinks.Is(ref entry)),
                 new EnumerationOptions { AttributesToSkip = default, IgnoreInaccessible = false }) { ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory })
             {
                 there.TryAdd(entry.Name, entry);

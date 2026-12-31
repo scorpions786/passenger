@@ -45,20 +45,31 @@ public sealed class WorkspaceView(WorkspaceName workspace, string folder, Guid c
     /// where that says otherwise than before. A <see cref="TfvcFailure"/> leaves the state as it was.</summary>
     public async Task<WorkspaceState> ReadAsync(TfvcServer server, bool anew, CancellationToken cancel)
     {
-        (WorkspaceState? before, IReadOnlyCollection<string>? doubted) = (state, anew ? null : await InTurnAsync<string[]>(() => [.. Doubts().Except(answered, ServerPaths.Comparer)], cancel).ConfigureAwait(false));
+        (WorkspaceState? before, string[] seen, string[]? doubted) = await InTurnAsync<(WorkspaceState?, string[], string[]?)>(() =>
+            (state, [.. Doubts()], anew ? null : [.. Doubts().Except(answered, ServerPaths.Comparer)]), cancel).ConfigureAwait(false);
         WorkspaceReading reading = await WorkspaceReading.ReadAsync(server, workspace, folder, before?.Reading, doubted, clock.GetUtcNow(), cancel).ConfigureAwait(false);
         WorkspaceState now = await InTurnAsync(() =>
         {
-            WorkspaceState found = Look(reading, before is null || anew || reading.Asked is null ? null : Touched(before.Reading, reading, doubted ?? []), cancel);
-            answered = new HashSet<string>(Doubts(), ServerPaths.Comparer);
-            return state = found with { Doubted = false };
+            // What the disk came to say while the server was asked may be newer than its answer, so it is still to be asked about.
+            string[] since = [.. Doubts().Except(seen, ServerPaths.Comparer)];
+            WorkspaceState found = Look(reading, before is null || anew || reading.Asked is null ? null : Touched(before.Reading, reading, [.. doubted ?? [], .. since]), cancel);
+            answered = new HashSet<string>(Doubts().Except(since, ServerPaths.Comparer), ServerPaths.Comparer);
+            return state = found with { Doubted = Doubts().Any(item => !answered.Contains(item)) };
         }, cancel).ConfigureAwait(false);
-        kept.Keep(collection, folder, reading);
+        if (reading.Local)
+        {
+            kept.Forget(collection, workspace, folder);
+        }
+        else
+        {
+            kept.Keep(collection, folder, reading);
+        }
         return now;
     }
 
-    /// <summary>Looks at what something wrote, made or removed at these paths, files or folders; asks no server.</summary>
-    public Task LookAsync(IReadOnlyCollection<string> changed, CancellationToken cancel) =>
+    /// <summary>Looks at what something wrote, made or removed at these paths, files or folders, or at everything where they
+    /// are null; asks no server.</summary>
+    public Task LookAsync(IReadOnlyCollection<string>? changed, CancellationToken cancel) =>
         InTurnAsync(() => state is { } stands ? Look(stands.Reading, changed, cancel) : null, cancel);
 
     /// <summary>Forgets what was kept of it, for a workspace the server no longer has.</summary>

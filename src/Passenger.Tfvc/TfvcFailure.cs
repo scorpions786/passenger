@@ -14,7 +14,8 @@ public enum TfvcFailureKind
     /// <summary>An account goes over plain http only once the person agreed to it for this server.</summary>
     PlainHttpUnagreed,
 
-    /// <summary>The server refused the sign-in, now or before; it is sent no more until the person changes it or asks again.</summary>
+    /// <summary>The server refused the sign-in, now or before, and it is sent no more until the person changes it or asks
+    /// again; or there is none.</summary>
     SignInRefused,
 
     /// <summary>This machine can make none of the sign-ins the server takes.</summary>

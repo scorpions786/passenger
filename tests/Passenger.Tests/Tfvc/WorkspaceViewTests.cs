@@ -93,6 +93,26 @@ public sealed class WorkspaceViewTests
         Assert.True(of.State.Doubted, "A file made writable elsewhere is no reason to ask");
         await of.AsksAsync(Items);
         Assert.Equal(("$/Shop/read.md Edit", $"{C} missing"), (Pending(of.State), Loose(of.State)));
+
+        // What the disk came to say while the server was asked may be newer than its answer: it is asked about next.
+        of.Rig.Pend(StandInChange.Delete(C));
+        using (StandInHeldAnswer held = of.Rig.Server.Hold("QueryPendingSets"))
+        {
+            Task<WorkspaceState> reading = of.View.ReadAsync(of.Server, anew: false, Cancel);
+            await held.Reached;
+            of.Write(A, "$/Shop/src/x.cs");
+            await of.View.LookAsync([of.Rig.PathOf(A)], Cancel);
+            held.Dispose();
+            await reading;
+        }
+        Assert.Equal(($"{A} changed", true), (Loose(of.State), of.State.Doubted));
+        await of.AsksAsync(Items);
+        Assert.Equal(($"{A} changed", false), (Loose(of.State), of.State.Doubted));
+
+        // The folder over it renamed there, it is by its new name what the disk says of that.
+        of.Rig.Pend(StandInChange.Rename("$/Shop/src", "$/Shop/source"));
+        await of.AsksAsync(Items);
+        Assert.Empty(Loose(of.State));
     }
 
     [Fact]
@@ -117,15 +137,19 @@ public sealed class WorkspaceViewTests
         Assert.Equal(TfvcFailureKind.Fault, (await Assert.ThrowsAsync<TfvcFailure>(() => of.View.ReadAsync(of.Server, anew: false, Cancel))).Kind);
         Assert.Same(last, of.State);
 
-        // Of a local workspace nothing is asked but what it is.
-        of.Rig.Change(workspace => workspace.IsLocal = true);
-        await of.AsksAsync("QueryWorkspace");
-        Assert.True(of.State.Reading.Local, "A local workspace was read as the server's");
-
         WorkspaceView gone = new(new WorkspaceName("GONE", of.Rig.Workspace.Owner), of.Rig.Folder, of.Server.InstanceId, of.Kept, TimeProvider.System);
         Assert.True((await Assert.ThrowsAsync<TfvcFailure>(() => gone.ReadAsync(of.Server, anew: false, Cancel))).NoWorkspace, "A workspace its server has not is not told as that");
         next.Forget();
         Assert.False(await of.Next().BeginAsync(Cancel), "A workspace forgotten was begun with what was kept of it");
+
+        // Of a local workspace nothing is asked but what it is, and what was kept of it as a server's is no more.
+        of.Rig.Pend(StandInChange.Put(B, "edited"));
+        await of.View.ReadAsync(of.Server, anew: false, Cancel);
+        Assert.True(await of.Next().BeginAsync(Cancel), "A workspace read is not kept for the next start");
+        of.Rig.Change(workspace => workspace.IsLocal = true);
+        await of.AsksAsync("QueryWorkspace");
+        Assert.True(of.State.Reading.Local, "A local workspace was read as the server's");
+        Assert.False(await of.Next().BeginAsync(Cancel), "A workspace turned local was begun with what was pending in it before");
     }
 
     /// <summary>Each file's stored text, what the server is asked for it the first time, and that it is not asked again.</summary>
@@ -195,7 +219,7 @@ public sealed class WorkspaceViewTests
     [Fact]
     public async Task A_files_history_is_told_by_the_page_through_its_renames_and_each_version_opens()
     {
-        await using Reader of = await Reader.OfAsync(Put(A), Put(B));
+        await using Reader of = await Reader.OfAsync(Put(A), Put(B), Put("$/Shop/lib/deep/d.cs"));
         int first = of.Rig.Server.Latest;
         int second = of.Rig.Server.Commit("Changes it", StandInChange.Put(A, "second"));
         int third = of.Rig.Server.Commit("Moves it", StandInChange.Rename(A, C));
@@ -221,6 +245,15 @@ public sealed class WorkspaceViewTests
         await of.View.ReadAsync(of.Server, anew: false, Cancel);
         Assert.Equal([fourth, first], (await of.HistoryAsync("$/Shop/src/z.cs", null, ItemHistory.Page)).Select(made => made.Number));
         Assert.Empty(await of.Rig.RequestsAsync(async () => Assert.Empty(await of.HistoryAsync("$/Shop/new.cs", null, ItemHistory.Page))));
+
+        // So has what is in a folder renamed here, and what the server has by another name by now, read on too.
+        of.Rig.Pend(StandInChange.Rename("$/Shop/lib", "$/Shop/library"));
+        await of.View.ReadAsync(of.Server, anew: false, Cancel);
+        Assert.Equal([third, second, first], (await of.HistoryAsync("$/Shop/library/c.cs", null, ItemHistory.Page)).Select(made => made.Number));
+        Assert.Equal([first], (await of.HistoryAsync("$/Shop/library/deep", null, ItemHistory.Page, folder: true)).Select(made => made.Number));
+        of.Rig.Server.Commit("Moves it on", StandInChange.Rename(C, "$/Shop/c.cs"));
+        Assert.Equal([third], (await of.HistoryAsync("$/Shop/library/c.cs", null, 1)).Select(made => made.Number));
+        Assert.Equal([second, first], (await of.HistoryAsync("$/Shop/library/c.cs", third, ItemHistory.Page)).Select(made => made.Number));
     }
 
     /// <summary>A file whose text is its own path.</summary>

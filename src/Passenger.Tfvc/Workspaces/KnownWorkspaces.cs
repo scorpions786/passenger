@@ -47,25 +47,9 @@ public static class KnownWorkspaces
         return found;
     }
 
-    /// <summary>Of <paramref name="known"/>, the workspace a file or folder lies in: that of the deepest folder mapped over
-    /// it. Asks the disk where each folder really is, so never on the window's thread.</summary>
-    public static KnownWorkspace? Holding(IReadOnlyList<KnownWorkspace> known, string path)
-    {
-        KnownWorkspace? nearest = null;
-        int deepest = 0;
-        foreach (KnownWorkspace workspace in known)
-        {
-            foreach (string folder in workspace.Folders)
-            {
-                string real = LocalPaths.Real(folder);
-                if (real.Length > deepest && PathNames.Within(path, real))
-                {
-                    (nearest, deepest) = (workspace, real.Length);
-                }
-            }
-        }
-        return nearest;
-    }
+    /// <summary>A workspace with its folders where they really are, any link on the way to them followed, as the path of a
+    /// folder opened is. Asks the disk, so never on the window's thread.</summary>
+    public static KnownWorkspace Resolved(KnownWorkspace known) => known with { Folders = [.. known.Folders.Select(LocalPaths.Real)] };
 
     /// <summary>Where the programs keep a folder for each of their versions, a list in each one's <c>Cache</c>.</summary>
     private static string Home => Path.Combine(

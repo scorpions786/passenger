@@ -69,6 +69,37 @@ public sealed class DiskLookTests : IDisposable
         Assert.Empty(look.Behind);
     }
 
+    /// <summary>The server's folder src, one of its files mapped elsewhere by itself, and in it a folder of another project's.</summary>
+    [Fact]
+    public void Folders_mapped_into_the_one_looked_at_are_looked_at_with_it_and_a_file_mapped_by_itself_where_it_lies()
+    {
+        WorkspaceReading reading = Reading([Mapped("", "work/main"), Mapped("ext", "work/main/ext"), Mapped("src/app.config", "work/main/bin/app.config")],
+            ["src/a.cs", "src/app.config", "ext/e.cs", "bin/b.cs"]);
+        (string, string)[] files = [("work/main/src/a.cs", "src/A.cs"), ("work/main/bin/app.config", "src/APP.config"), ("work/main/ext/e.cs", "ext/E.cs"), ("work/main/bin/b.cs", "bin/B.cs")];
+        (string, bool)[] all = [("work/main/bin/app.config", false), ("work/main/bin/b.cs", false), ("work/main/ext/e.cs", false), ("work/main/src/a.cs", false)];
+        foreach ((string path, string content) in files)
+        {
+            Write(path, content);
+        }
+        DiskLook look = new(reading, root);
+        Assert.Equal(all, Found(look.Whole(Ends)).Order());
+        foreach ((string[] named, (string, bool)[] found) in ((string[], (string, bool)[])[])
+        [
+            (["work"], all),
+            (["work/main"], all),
+            (["work/main/bin"], all[..2]),
+            (["work/main/bin", "work/main/bin/app.config", "work/main/bin/b.cs"], all[..2]),
+            (["work/main/bin/app.config"], all[..1]),
+            // What the server has in it is looked at too, wherever that lies.
+            (["work/main/src"], [all[0], all[3]]),
+        ])
+        {
+            Assert.Equal(found, Found(look.Again([], [.. named.Select(path => Path.Join(root, path))], Ends)).Order());
+        }
+
+        WorkingFolder Mapped(string item, string to) => new(item.Length == 0 ? "$/Shop" : "$/Shop/" + item, Path.Join(root, to), WorkingFolderType.Map, RecursionType.Full);
+    }
+
     [Fact]
     public void A_file_another_program_got_anew_is_no_change_here_but_says_the_reading_is_behind()
     {
@@ -135,9 +166,11 @@ public sealed class DiskLookTests : IDisposable
         items.Select(item => (Path.GetRelativePath(root, item.Path).Replace('\\', '/'), item.Missing));
 
     /// <summary>A workspace mapped to the folder that has these files, each holding its own path.</summary>
-    private WorkspaceReading Reading(string[] files, params PendingItem[] pending)
+    private WorkspaceReading Reading(string[] files, params PendingItem[] pending) =>
+        Reading([new WorkingFolder("$/Shop", root, WorkingFolderType.Map, RecursionType.Full)], files, pending);
+
+    private static WorkspaceReading Reading(WorkingFolder[] folders, string[] files, params PendingItem[] pending)
     {
-        WorkingFolder[] folders = [new WorkingFolder("$/Shop", root, WorkingFolderType.Map, RecursionType.Full)];
         HeldItems.Gathering gathering = new();
         foreach (string file in files)
         {

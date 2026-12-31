@@ -72,6 +72,25 @@ public sealed class WorkspaceReading
     /// <summary>The item a file on this machine is, or would be once added; null where the workspace has none there.</summary>
     public string? ItemOn(string path) => Mappings.ServerOf(path) is { } item && (Items.PlaceOf(item) is not { } place || PathNames.Same(place, path)) ? item : null;
 
+    /// <summary>What an item here is called at the server as it was checked in, which a change pending on it, or on a folder
+    /// over it, changes only here.</summary>
+    public string CommittedOf(string item)
+    {
+        string held = Items.CommittedOf(item);
+        if (!ServerPaths.Same(held, item))
+        {
+            return held;
+        }
+        for (int end = item.Length; end > ServerPaths.Root.Length; end = item.LastIndexOf('/', end - 1))
+        {
+            if (PendingOn(item[..end]) is { Source: { Length: > 0 } source })
+            {
+                return source + item[end..];
+            }
+        }
+        return item;
+    }
+
     /// <summary>The changeset an item here is of: the one a change pending on it is made on, else the one held; 0 where it is
     /// of none, or that is not known.</summary>
     public int VersionOn(string item) => PendingOn(item)?.Version ?? Items.Find(item)?.Version ?? 0;

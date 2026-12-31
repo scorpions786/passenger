@@ -26,12 +26,11 @@ public static class ItemHistory
             return [];
         }
         PendingItem? pending = reading.PendingOn(item);
-        string asked = pending?.Source is { Length: > 0 } source ? source : item;
         if (pending is { Version: 0, Source: not { Length: > 0 } })
         {
             return [];
         }
-        HistoryQuery query = new(new ItemSpec(asked, folder ? RecursionType.Full : RecursionType.None))
+        HistoryQuery query = new(new ItemSpec(reading.CommittedOf(item), folder ? RecursionType.Full : RecursionType.None))
         {
             To = before is { } number ? new VersionSpec.Changeset(number - 1) : null,
             Most = most,
@@ -39,7 +38,7 @@ public static class ItemHistory
         };
         IReadOnlyList<ItemChangeset> found = await AskAsync(server, query, cancel).ConfigureAwait(false);
         // Renamed or deleted since at the server, it is known there by the version that is here.
-        return found.Count > 0 || before is not null || reading.VersionOn(item) is not (> 0 and int here) ? found
+        return found.Count > 0 || reading.VersionOn(item) is not (> 0 and int here) ? found
             : await AskAsync(server, query with { Version = new VersionSpec.Changeset(here) }, cancel).ConfigureAwait(false);
     }
 

@@ -234,12 +234,12 @@
       </trans-unit>
       <trans-unit id="PendingUntold">
         <source>The server could not list every pending change: {said}</source>
-        <target state="new">The server could not list every pending change: {said}</target>
+        <target state="translated" state-qualifier="leveraged-mt">El servidor no pudo enumerar todos los cambios pendientes: {said}</target>
         <note>Why a TFVC workspace's pending changes are not shown as they are now; {said} the server's own words for what it left out.</note>
       </trans-unit>
       <trans-unit id="Outdated">
         <source>{item} is no longer as Passenger last read it from {server}: refresh to read it again</source>
-        <target state="new">{item} is no longer as Passenger last read it from {server}: refresh to read it again</target>
+        <target state="translated" state-qualifier="leveraged-mt">{item} ya no está como Passenger lo leyó por última vez de {server}: actualice para volver a leerlo</target>
         <note>Why what a file was before its changes is not shown: something else, as Visual Studio, changed the TFVC workspace since; {item} the file's path on the server ($/Shop/a.cs), {server} the server's address.</note>
       </trans-unit>
     </body>

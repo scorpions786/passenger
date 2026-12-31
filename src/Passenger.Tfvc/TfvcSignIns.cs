@@ -8,8 +8,9 @@ namespace Passenger.Tfvc;
 /// <summary>What TFVC servers made of the sign-ins sent them, one for the process: a refused one is kept in
 /// <paramref name="folder"/> too, a file per server, so no other Passenger and no later start sends a password the server
 /// has refused, which a domain counts toward locking the account out. A file names nobody: its lines are hashes and
-/// moments. Kept in memory alone where the folder is null or takes no writes.</summary>
-public sealed class TfvcSignIns(string? folder)
+/// moments. Kept in memory alone where the folder is null or takes no writes, or without <paramref name="keeps"/>, which
+/// reads what others keep there and writes nothing.</summary>
+public sealed class TfvcSignIns(string? folder, bool keeps = true)
 {
     /// <summary>How many digits of its hash stand for a sign-in in a file.</summary>
     private const int Digits = 32;
@@ -25,6 +26,9 @@ public sealed class TfvcSignIns(string? folder)
     /// <summary>What a server's file held as a person's trying again overruled it and it could not be deleted; null until it
     /// is read, where it could not be then either.</summary>
     private readonly ConcurrentDictionary<string, string?> overruled = [];
+
+    /// <summary>How each sign-in's last attempt ended whose outcome never came: it may have been refused, so none goes again
+    /// but as the person asks (<see cref="SendAgain"/>), whichever connection sent it.</summary>
     private readonly ConcurrentDictionary<(string Server, string Who), TfvcFailure> unheard = [];
 
     /// <summary>Forgets what a server refused, so its sign-in is tried again.</summary>
@@ -36,8 +40,17 @@ public sealed class TfvcSignIns(string? folder)
         {
             kept.TryRemove(written, out _);
         }
+        foreach ((string Server, string Who) lost in unheard.Keys.Where(lost => lost.Server == server.AbsoluteUri))
+        {
+            unheard.TryRemove(lost, out _);
+        }
         if (FileOf(server) is not { } file)
         {
+            return;
+        }
+        if (!keeps)
+        {
+            overruled[server.AbsoluteUri] = Tried(() => Read(file));
             return;
         }
         try
@@ -57,20 +70,26 @@ public sealed class TfvcSignIns(string? folder)
 
     internal HostTaking Take(Uri server, string who, Uri collection, long sent) => held.Take(server, who, collection, sent);
 
+    /// <summary>Lets a sign-in whose last attempt's outcome never came go again.</summary>
+    internal void SendAgain(Uri server, string who) => unheard.TryRemove((server.AbsoluteUri, who), out _);
+
     /// <summary>A number for a request about to go with a sign-in (<see cref="HostSignIns.Moment"/>).</summary>
     internal long Moment() => held.Moment();
+
+    /// <summary>Why a sign-in doesn't go now, as its last attempt's outcome never came; null where it may.</summary>
+    internal TfvcFailure? WhyUnsent(Uri server, string who) => unheard.GetValueOrDefault((server.AbsoluteUri, who))?.Unsent();
 
     /// <summary>The last attempts whose outcome never came: one that is new once a request has its turn ended so while that
     /// waited, and the password may have been refused.</summary>
     internal UnheardSignIn Unheard(Uri server, string who) => new(unheard.GetValueOrDefault((server.AbsoluteUri, who)),
         FileOf(server, Lost) is { } file ? Tried(() => Read(file))?.Split('\n').FirstOrDefault(line => IsOf(line, who)) : null);
 
-    /// <summary>Notes an attempt whose outcome never came, for every Passenger, in the server's turn. It is no refusal: the
-    /// sign-in may be right.</summary>
-    internal void NotHeard(Uri server, string who, TfvcFailure ended)
+    /// <summary>Notes an attempt whose outcome never came, for every Passenger unless it was another's (<paramref name="beside"/>),
+    /// in the server's turn. It is no refusal: the sign-in may be right.</summary>
+    internal void NotHeard(Uri server, string who, TfvcFailure ended, bool beside = false)
     {
         unheard[(server.AbsoluteUri, who)] = ended;
-        if (FileOf(server, Lost) is { } file)
+        if (!beside && keeps && FileOf(server, Lost) is { } file)
         {
             Tried(() =>
             {
@@ -100,7 +119,7 @@ public sealed class TfvcSignIns(string? folder)
     /// <summary>Writes a refusal down where it still stands, in the server's turn.</summary>
     internal void Keep(Uri server, string who)
     {
-        if (held.Refused(server, who) && FileOf(server) is { } file && Tried(() =>
+        if (keeps && held.Refused(server, who) && FileOf(server) is { } file && Tried(() =>
             {
                 // Before the new line, which is overruled by nobody: another Passenger may have overruled an older one.
                 Overrule(server, Read(file));
@@ -131,7 +150,7 @@ public sealed class TfvcSignIns(string? folder)
 
     private async Task<FileStream?> LockAsync(Uri server, CancellationToken cancel)
     {
-        if (FileOf(server) is not { } file)
+        if (!keeps || FileOf(server) is not { } file)
         {
             return null;
         }

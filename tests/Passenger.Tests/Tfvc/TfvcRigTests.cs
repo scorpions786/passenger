@@ -22,7 +22,6 @@ public sealed class TfvcRigTests
         KnownWorkspace found = Assert.Single(known, one => one.Collection == rig.Server.Collection);
         Assert.Equal((rig.Server.InstanceId, new WorkspaceName(rig.Workspace.Name, rig.Workspace.Owner), TfvcServer.Computer, false), (found.Id, found.Name, found.Computer, found.Local));
         Assert.Equal([rig.Folder], found.Folders);
-        Assert.Same(found, KnownWorkspaces.Holding(known, file));
         Assert.Contains(known, one => one.Collection == lasting.Server.Collection);
 
         await rig.DisposeAsync();
