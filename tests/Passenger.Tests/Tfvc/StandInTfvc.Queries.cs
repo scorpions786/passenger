@@ -61,7 +61,7 @@ public sealed partial class StandInTfvc
     private XElement QueryItemsExtended(XElement asked)
     {
         NoFilters(asked);
-        StandInWorkspace workspace = Workspace(asked);
+        StandInWorkspace workspace = Modelled(asked);
         int given = ItemOptions(asked);
         Dictionary<int, StandInSeen> seen = workspace.Seen().ToDictionary(one => one.Item.Id);
         return table.Answer("Repository v4.0", "QueryItemsExtended", ("QueryItemsExtendedResult", Rows(asked, "items").Select(Spec).Select(spec =>
@@ -98,6 +98,7 @@ public sealed partial class StandInTfvc
         bool withUrls = Flag(asked, "generateDownloadUrls");
         string type = Str(asked, "itemType")!;
         string state = Str(asked, "deletedState")!;
+        StandInPendIndex pending = new(workspace.Pends);
         return table.Answer("Repository v4.0", "QueryWorkspaceItems", ("QueryWorkspaceItemsResult", Rows(asked, "items").Select(Spec).Select(spec => Row("WorkspaceItemSet",
             ("QueryPath", spec.Path), ("Pattern", spec.Pattern), ("Items", workspace.Seen().Where(one => Meant(spec, [one.Target], [one.Local ?? workspace.LocalFor(one.Target)])
                 && (type == "Any" || type == one.Item.Type) && state == (state == "Any" ? state : one.IsDeleted ? "Deleted" : "NonDeleted")
@@ -108,7 +109,7 @@ public sealed partial class StandInTfvc
             (string Name, object? Value)[] members = one.Row is { } row
                 ? Members(one.Item, row.Revision, withUrls)
                 : [("type", one.Item.Type), ("itemid", one.Item.Id), ("enc", one.Pend!.Encoding), ("date", one.Pend.Date)];
-            int around = Around(workspace, one.Target) | (one.Pend?.Types ?? 0) & (Renamed | Deleted);
+            int around = (pending.Around(one.Target) | (one.Pend?.Types ?? 0)) & (Renamed | Deleted);
             return Row("WorkspaceItem", [.. members, ("item", one.Target), ("li", one.Local), ("ct", one.Pend?.Types ?? 0), ("rct", around), ("csi", one.Source)]);
         }
     }

@@ -15,7 +15,7 @@ public sealed partial class StandInTfvc
     {
         const int LatestOnCheckOut = 1, Silent = 2, AsHeld = 4, SuppressNotFound = 8, MissingAsFiles = 16;
         NoFilters(asked);
-        StandInWorkspace workspace = Workspace(asked);
+        StandInWorkspace workspace = Modelled(asked);
         int given = Options(asked, "pendChangesOptions", LatestOnCheckOut | Silent | AsHeld | SuppressNotFound | MissingAsFiles);
         List<Move> moves = [];
         List<XElement> failures = [];
@@ -116,8 +116,13 @@ public sealed partial class StandInTfvc
         {
             throw new FailedItemException("IncompatibleChangeException", spec.Whole, "What is added has no edit beside");
         }
+        return [Kept(workspace, seen, Edit(workspace, seen, encoding, At(change, "lock") ?? "Unchanged", latest))];
+    }
+
+    /// <summary>A file's change once it is checked out, with an encoding and a lock where they are to change.</summary>
+    private StandInPend Edit(StandInWorkspace workspace, StandInSeen seen, int encoding, string level, bool latest)
+    {
         NotLockedElsewhere(workspace, seen.Item, ["CheckOut"]);
-        string level = At(change, "lock") ?? "Unchanged";
         StandInPend pend = seen.Pend ?? Pended(workspace, seen, 0);
         if (latest && seen.Pend is null && seen.Item.Latest.Changeset != seen.Row!.Version)
         {
@@ -134,7 +139,7 @@ public sealed partial class StandInTfvc
         {
             SetLock(pend, level);
         }
-        return [Kept(workspace, seen, pend)];
+        return pend;
     }
 
     private Move Adding(StandInWorkspace workspace, StandInSpec spec, XElement change, bool missingAsFiles, int longest)
@@ -238,8 +243,7 @@ public sealed partial class StandInTfvc
     }
 
     /// <summary>The kinds pending on the folders a path is in, which TEE counts among those of what is in them.</summary>
-    private static int Around(StandInWorkspace workspace, string path) => workspace.Pends
-        .Where(pend => pend.Item.IsFolder && StandInPaths.Under(path, pend.Target) && !StandInPaths.Same(path, pend.Target)).Aggregate(0, (sum, pend) => sum | pend.Types & (Renamed | Deleted));
+    private static int Around(StandInWorkspace workspace, string path) => new StandInPendIndex(workspace.Pends.Where(pend => pend.Item.IsFolder)).Around(path) & (Renamed | Deleted);
 
     private IEnumerable<Move> Locking(StandInWorkspace workspace, StandInSeen seen, string level)
     {
@@ -365,10 +369,10 @@ public sealed partial class StandInTfvc
         return spec with { Path = workspace.ServerFor(spec.Path).Path ?? throw new NotModelledException($"a query of {spec.Whole}, which the workspace doesn't map") };
     }
 
-    private XElement Row(StandInPend pend, bool withUrls) => Row("PendingChange", ("chgEx", pend.Types), ("chg", Named(pend.Types)), ("date", pend.Date), ("did", 0),
+    private XElement Row(StandInPend pend, bool withUrls) => Row("PendingChange", ("chgEx", pend.Types), ("chg", Named(pend.Types)), ("date", pend.Date), ("did", pend.Told?.DeletionId ?? 0),
         ("type", pend.Item.Type), ("enc", pend.Encoding), ("itemid", pend.Item.Id), ("local", pend.Local), ("lock", pend.Lock), ("item", pend.Target),
-        ("srcitem", pend.IsRenamed ? pend.Source : null), ("ver", pend.Version), ("hash", pend.Base?.Content?.Hash), ("len", pend.Base?.Content?.Bytes.LongLength ?? -1),
-        ("uhash", pend.Uploaded?.Hash), ("pcid", pend.Id), ("durl", withUrls ? DownloadUrl(pend.Base?.Content) : null), ("ct", 0));
+        ("srcitem", pend.Told?.From ?? (pend.IsRenamed ? pend.Source : null)), ("svrfm", pend.Told?.FromVersion ?? 0), ("ver", pend.Version), ("hash", pend.Original?.Hash),
+        ("len", pend.Original?.Bytes.LongLength ?? -1), ("uhash", pend.Uploaded?.Hash), ("pcid", pend.Id), ("durl", withUrls ? DownloadUrl(pend.Original) : null), ("ct", 0));
 
     private XElement Failure(FailedItemException failed, string request) => Row("Failure", ("req", request), ("code", failed.Code), ("sev", failed.Severity),
         ("local", StandInPaths.IsServer(failed.Path) ? null : failed.Path), ("item", StandInPaths.IsServer(failed.Path) ? failed.Path : null), ("Message", failed.Message));
@@ -376,38 +380,131 @@ public sealed partial class StandInTfvc
     /// <summary>Pends changes for a test, by the same rules as a request; the workspace holds first what they change.</summary>
     internal bool SetPending(StandInWorkspace workspace, StandInChange[] changes)
     {
+        PutFiles? putting = null;
         foreach (StandInChange change in changes)
         {
-            if (current.ContainsKey(change.ServerPath) && !workspace.Seen().Any(seen => StandInPaths.Same(seen.Target, change.ServerPath)))
+            if (change.Kind == StandInChangeKind.Put)
             {
-                SetHeld(workspace, change.ServerPath, int.MaxValue);
+                (putting ??= new PutFiles(this, workspace)).Put(change);
+                continue;
             }
-            StandInSpec spec = new(change.ServerPath, null, "None", 0);
-            StandInSeen? seen = workspace.Seen().FirstOrDefault(one => StandInPaths.Same(one.Target, change.ServerPath));
-            string local = workspace.LocalFor(change.ServerPath) ?? throw new InvalidOperationException($"The workspace {workspace.Name} doesn't map {change.ServerPath}");
-            XElement asked = Row("ChangeRequest", ("enc", change.Kind == StandInChangeKind.Put && seen?.Row?.Revision.Encoding != change.Encoding ? change.Encoding : Unchanged), ("target", change.To));
+            putting = null;
+            string path = change.ServerPath;
+            string local = workspace.LocalFor(path) ?? throw NotMapped(workspace, path);
+            StandInSeen? seen = workspace.Seen().FirstOrDefault(one => StandInPaths.Same(one.Target, path));
+            if (seen is null && current.ContainsKey(path))
+            {
+                SetHeld(workspace, path, int.MaxValue);
+                seen = workspace.Seen().FirstOrDefault(one => StandInPaths.Same(one.Target, path));
+            }
             switch (change.Kind)
             {
-                case StandInChangeKind.Put:
-                    if (seen is { Pend: not { IsAdded: true } })
-                    {
-                        Editing(workspace, seen, spec, asked, latest: false);
-                    }
-                    StandInPend pend = workspace.Pends.Find(pend => StandInPaths.Same(pend.Target, change.ServerPath)) ?? NewAdd(workspace, change.ServerPath, local, isFolder: false, change.Encoding);
-                    pend.Uploaded = NewContent(change.Content!);
-                    break;
                 case StandInChangeKind.Folder:
-                    NewAdd(workspace, change.ServerPath, local, isFolder: true, FolderEncoding);
+                    NewAdd(workspace, path, local, isFolder: true, FolderEncoding);
                     break;
                 case StandInChangeKind.Delete:
-                    Follow(workspace, Deleting(workspace, seen ?? throw new InvalidOperationException($"The workspace {workspace.Name} doesn't hold {change.ServerPath}")));
+                    Follow(workspace, Deleting(workspace, seen ?? throw NotHeld(workspace, path)));
+                    break;
+                case StandInChangeKind.Rename:
+                    Follow(workspace, Renaming(workspace, new StandInSpec(path, null, "None", 0), Row("ChangeRequest", ("target", change.To)), int.MaxValue));
                     break;
                 default:
-                    Follow(workspace, Renaming(workspace, spec, asked, int.MaxValue));
+                    Tell(workspace, seen, change);
                     break;
             }
         }
         return true;
+    }
+
+    private static InvalidOperationException NotMapped(StandInWorkspace workspace, string path) => new($"The workspace {workspace.Name} doesn't map {path}");
+
+    private static InvalidOperationException NotHeld(StandInWorkspace workspace, string path) => new($"The workspace {workspace.Name} doesn't hold {path}");
+
+    /// <summary>Sets the row of a kind no request here pends, as TEE reads one: a branch is at version 0 and has its
+    /// source's address all the same, an undelete is at the version that deleted the file, a merge at the one held.</summary>
+    private void Tell(StandInWorkspace workspace, StandInSeen? seen, StandInChange change)
+    {
+        string path = change.ServerPath;
+        if (seen?.Pend is not null || seen is not null != (change.Kind == StandInChangeKind.Merge) || seen is { Item.IsFolder: true })
+        {
+            throw new InvalidOperationException($"No {change.Kind} can be pending on {path}: a merge is into a file held and unchanged, the others make one where none is");
+        }
+        StandInPend pend;
+        switch (change.Kind)
+        {
+            case StandInChangeKind.Branch:
+                StandInRevision from = There(change.From!).Latest;
+                pend = Brought(new StandInItem(++nextItem, isFolder: false), 0, Branched, from, new StandInTold(from.Path, from.Changeset, 0, from.Content));
+                break;
+            case StandInChangeKind.Undelete:
+                StandInItem item = items.Values.Where(item => !item.IsFolder && item.Latest.DeletionId != 0 && StandInPaths.Same(item.Latest.Path, path)).MaxBy(item => item.Latest.Changeset)
+                    ?? throw new InvalidOperationException($"No file was deleted at {path}");
+                workspace.Rows.Remove(item.Id);
+                pend = Brought(item, item.Latest.Changeset, Undeleted, item.Latest, new StandInTold(DeletionId: item.Latest.DeletionId, Content: item.Latest.Content));
+                break;
+            default:
+                pend = Pended(workspace, seen!, Merged);
+                pend.Told = new StandInTold();
+                break;
+        }
+        if (change.Content is { } edited)
+        {
+            pend.Types |= Edited;
+            pend.Uploaded = NewContent(edited);
+        }
+
+        StandInPend Brought(StandInItem item, int version, int types, StandInRevision like, StandInTold told)
+        {
+            StandInPend made = new(++nextPend, item, path, null, version) { Local = workspace.LocalFor(path), Types = types, Encoding = like.Encoding, Date = Moment(changesets.Count), Told = told };
+            workspace.Pends.Add(made);
+            return made;
+        }
+    }
+
+    /// <summary>Files put one after another in a workspace looked through once, so that thousands cost thousands of times one.</summary>
+    private sealed class PutFiles
+    {
+        private readonly StandInTfvc server;
+        private readonly StandInWorkspace workspace;
+        private readonly StandInPendIndex pending;
+        private readonly Dictionary<string, StandInSeen> there = new(StringComparer.OrdinalIgnoreCase);
+
+        public PutFiles(StandInTfvc server, StandInWorkspace workspace)
+        {
+            this.server = server;
+            this.workspace = workspace;
+            pending = new StandInPendIndex(workspace.Pends);
+            foreach (StandInSeen seen in workspace.Seen())
+            {
+                there.TryAdd(seen.Target, seen);
+            }
+        }
+
+        /// <summary>Checks a file out with new content, held first where the server has it, or adds it.</summary>
+        public void Put(StandInChange change)
+        {
+            string path = change.ServerPath;
+            string local = workspace.LocalFor(path) ?? throw NotMapped(workspace, path);
+            if (!there.ContainsKey(path) && server.current.TryGetValue(path, out StandInItem? item))
+            {
+                Hold(workspace, pending, item, int.MaxValue);
+                if (workspace.Rows.TryGetValue(item.Id, out StandInHeldRow? row))
+                {
+                    string target = pending.TargetOf(row.Path);
+                    there.TryAdd(target, new StandInSeen(item, row, true, target, null, pending.IsDeleted(target)));
+                }
+            }
+            StandInSeen? seen = there.GetValueOrDefault(path);
+            if (seen is { Item.IsFolder: true } or { IsDeleted: true } or { Pend.Told: not null })
+            {
+                throw new InvalidOperationException($"No content can be put at {path}: it is a folder, pending its deletion, or set with the content it has");
+            }
+            StandInPend pend = seen is null ? server.NewAdd(workspace, path, local, isFolder: false, change.Encoding)
+                : seen.Pend is { IsAdded: true } added ? added
+                : server.Edit(workspace, seen, seen.Row!.Revision.Encoding == change.Encoding ? Unchanged : change.Encoding, "Unchanged", latest: false);
+            pend.Uploaded = server.NewContent(change.Content!);
+            there[path] = seen is null ? new StandInSeen(pend.Item, null, false, path, pend, pending.IsDeleted(path)) : seen with { Pend = pend };
+        }
     }
 
     /// <summary>Holds what a client would once it did what it was told.</summary>

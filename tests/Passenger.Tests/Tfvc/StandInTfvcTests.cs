@@ -34,7 +34,10 @@ public sealed partial class StandInTfvcTests
         ("history and changesets come in parts", History_and_changesets_come_in_parts),
         ("what cannot be pended is a failure beside what can", What_cannot_be_pended_is_a_failure),
         ("a file comes in ranges, one sent again too", A_file_comes_in_ranges),
-        ("every question asked beside is answered as the table has it", Every_question_is_answered_as_the_table_has_it));
+        ("every question asked beside is answered as the table has it", Every_question_is_answered_as_the_table_has_it),
+        ("files put at once are pended as one after another", Files_put_at_once_are_pended_as_one_after_another),
+        ("thousands of files are pended at a cost that grows with their number", Thousands_of_files_are_pended_at_a_cost_that_grows_with_their_number),
+        ("a kind of change only a test sets is told with its content's address", A_kind_of_change_only_a_test_sets_is_told_with_its_contents_address));
 
     [Fact]
     public Task A_test_chooses_how_a_client_is_answered() => Cases.AllAsync(
@@ -42,6 +45,7 @@ public sealed partial class StandInTfvcTests
         ("an account signs in by NTLM on its connection alone", An_account_signs_in_on_its_connection_alone),
         ("a request not signed in is refused in each way", A_request_not_signed_in_is_refused_in_each_way),
         ("an answer is held, lost, replaced or given more headers", An_answer_is_held_lost_replaced_or_given_more_headers),
+        ("a server that is away answers nothing until it is back", A_server_that_is_away_answers_nothing_until_it_is_back),
         ("a fault names its exception and its properties", A_fault_names_its_exception_and_its_properties));
 
     /// <summary>What a request is that the stand-in refuses, and whether as one no server takes or as one it doesn't model.</summary>

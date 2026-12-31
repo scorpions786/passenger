@@ -8,7 +8,7 @@ namespace Passenger.Tests.Tfvc;
 public sealed partial class StandInTfvc
 {
     /// <summary>A change's kinds as TEE's whole numbers have them on the wire, a bit each.</summary>
-    private const int Added = 1, Edited = 2, Encoded = 4, Renamed = 8, Deleted = 16, Locked = 256;
+    private const int Added = 1, Edited = 2, Encoded = 4, Renamed = 8, Deleted = 16, Undeleted = 32, Branched = 64, Merged = 128, Locked = 256;
 
     private const int FolderEncoding = -3, BinaryEncoding = -1, Unchanged = -2, Utf8 = 65001;
 
@@ -19,7 +19,7 @@ public sealed partial class StandInTfvc
     private const string ServerAccount = @"CORP\tfsservice";
 
     private static readonly (int Bit, string Name)[] Kinds =
-        [(Added, "Add"), (Edited, "Edit"), (Encoded, "Encoding"), (Renamed, "Rename"), (Deleted, "Delete"), (Locked, "Lock")];
+        [(Added, "Add"), (Edited, "Edit"), (Encoded, "Encoding"), (Renamed, "Rename"), (Deleted, "Delete"), (Undeleted, "Undelete"), (Branched, "Branch"), (Merged, "Merge"), (Locked, "Lock")];
 
     private readonly Dictionary<int, StandInItem> items = [];
     private readonly Dictionary<string, StandInItem> current = new(StringComparer.OrdinalIgnoreCase);
@@ -117,6 +117,8 @@ public sealed partial class StandInTfvc
             case StandInChangeKind.Delete:
                 WriteDeleted(There(change.ServerPath), number);
                 break;
+            case StandInChangeKind.Branch or StandInChangeKind.Undelete or StandInChangeKind.Merge:
+                throw new InvalidOperationException($"The stand-in checks no {change.Kind} in: a workspace's row can be set to one ({change.ServerPath})");
             default:
                 if (current.ContainsKey(change.To!) && !StandInPaths.Same(change.To!, change.ServerPath))
                 {
@@ -307,6 +309,8 @@ public sealed record StandInChange
 
     internal string? To { get; private init; }
 
+    internal string? From { get; private init; }
+
     internal byte[]? Content { get; private init; }
 
     internal int Encoding { get; private init; }
@@ -325,6 +329,17 @@ public sealed record StandInChange
 
     /// <summary>Renames or moves a file, or a folder with all that is in it.</summary>
     public static StandInChange Rename(string from, string to) => new(StandInChangeKind.Rename, from) { To = to };
+
+    /// <summary>Pends a file branched from another's newest version, edited since where content is given. This kind and the
+    /// two below only set a workspace's row as a server has it, as TEE reads one (PendingChange.java): no request here pends
+    /// or undoes one, or checks it in.</summary>
+    public static StandInChange Branch(string from, string to, byte[]? edited = null) => new(StandInChangeKind.Branch, to) { From = from, Content = edited };
+
+    /// <summary>Pends a file deleted on the server brought back, by the number of its deletion.</summary>
+    public static StandInChange Undelete(string serverPath, byte[]? edited = null) => new(StandInChangeKind.Undelete, serverPath) { Content = edited };
+
+    /// <summary>Pends a merge into a file: of content where some is given, else only recorded.</summary>
+    public static StandInChange Merge(string serverPath, byte[]? edited = null) => new(StandInChangeKind.Merge, serverPath) { Content = edited };
 }
 
 internal enum StandInChangeKind
@@ -333,6 +348,9 @@ internal enum StandInChangeKind
     Folder,
     Delete,
     Rename,
+    Branch,
+    Undelete,
+    Merge,
 }
 
 /// <summary>What another person says of a changeset they check in.</summary>

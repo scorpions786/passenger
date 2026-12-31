@@ -11,7 +11,7 @@ public sealed partial class StandInTfvc
     private XElement CheckIn(XElement asked)
     {
         const int ValidateOwner = 1, SuppressEvent = 2, OverrideGated = 8, QueueGated = 16, AllUploaded = 32, AllowUnchanged = 64, NoAutoResolve = 128;
-        StandInWorkspace workspace = Workspace(asked);
+        StandInWorkspace workspace = Modelled(asked);
         int given = Options(asked, "checkinOptions", ValidateOwner | SuppressEvent | OverrideGated | QueueGated | AllUploaded | AllowUnchanged | NoAutoResolve);
         if (Flag(asked, "deferCheckIn") || Int(asked, "checkInTicket") != 0)
         {

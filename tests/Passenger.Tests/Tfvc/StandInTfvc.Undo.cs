@@ -8,7 +8,7 @@ public sealed partial class StandInTfvc
     private XElement UndoPendingChanges(XElement asked)
     {
         NoFilters(asked);
-        StandInWorkspace workspace = Workspace(asked);
+        StandInWorkspace workspace = Modelled(asked);
         List<StandInPend> undone = [];
         List<XElement> failures = [];
         foreach (StandInSpec spec in Rows(asked, "items").Select(Spec))

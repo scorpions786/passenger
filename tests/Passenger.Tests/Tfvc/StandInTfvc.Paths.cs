@@ -33,6 +33,16 @@ internal static partial class StandInPaths
 
     public static string Combined(string folder, string rest) => folder[^1] is '/' or '\\' ? folder + rest : folder + (IsServer(folder) ? '/' : '\\') + rest;
 
+    /// <summary>A server path, then each folder it is in, the closest first and the root last.</summary>
+    public static IEnumerable<string> Upward(string path)
+    {
+        for (; path != Root; path = Parent(path))
+        {
+            yield return path;
+        }
+        yield return Root;
+    }
+
     /// <summary>The folder a path is in; the root's is itself.</summary>
     public static string Parent(string path)
     {
@@ -49,6 +59,9 @@ internal static partial class StandInPaths
 
     /// <summary>A path of this computer's as TFVC has it, on the wire and here: a Windows one as it is, any other on a drive U:.</summary>
     public static string Wire(string local) => local.StartsWith('/') ? "U:" + local.Replace('/', '\\') : local;
+
+    /// <summary>A local path of the wire's as this computer writes it: <see cref="Wire"/> undone.</summary>
+    public static string Native(string wire) => OperatingSystem.IsWindows() ? wire : wire["U:".Length..].Replace('\\', '/');
 
     public static bool IsPattern(string path) => path.AsSpan().ContainsAny('*', '?');
 
