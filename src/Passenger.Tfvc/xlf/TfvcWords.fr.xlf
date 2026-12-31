@@ -232,6 +232,16 @@
         <target state="translated" state-qualifier="leveraged-mt">La taille de {item} a diminué pendant l’envoi</target>
         <note>Why a file did not reach a TFVC server: another program cut it as Passenger read it; {item} the file's path on the server ($/Shop/a.cs).</note>
       </trans-unit>
+      <trans-unit id="PendingUntold">
+        <source>The server could not list every pending change: {said}</source>
+        <target state="new">The server could not list every pending change: {said}</target>
+        <note>Why a TFVC workspace's pending changes are not shown as they are now; {said} the server's own words for what it left out.</note>
+      </trans-unit>
+      <trans-unit id="Outdated">
+        <source>{item} is no longer as Passenger last read it from {server}: refresh to read it again</source>
+        <target state="new">{item} is no longer as Passenger last read it from {server}: refresh to read it again</target>
+        <note>Why what a file was before its changes is not shown: something else, as Visual Studio, changed the TFVC workspace since; {item} the file's path on the server ($/Shop/a.cs), {server} the server's address.</note>
+      </trans-unit>
     </body>
   </file>
 </xliff>

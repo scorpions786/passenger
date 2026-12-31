@@ -50,6 +50,9 @@ public sealed partial class TfvcServer
 
     public TfvcIdentity User { get; }
 
+    /// <summary>The server as a message names it.</summary>
+    internal Words Shown => connection.Server;
+
     /// <summary>This machine's name as a server keeps it.</summary>
     public static string Computer => Environment.MachineName is { Length: > LongestComputer } name ? name[..LongestComputer] : Environment.MachineName;
 

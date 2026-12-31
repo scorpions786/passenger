@@ -15,7 +15,8 @@ public sealed class Mappings
     public Mappings(IReadOnlyList<WorkingFolder> folders)
     {
         this.folders = [.. folders.Where(f => f.Type == WorkingFolderType.Cloak || f.Local is { Length: > 0 })
-            .Select(f => new Folder(f.ServerItem, f.Type == WorkingFolderType.Cloak ? null : LocalPaths.Real(f.Local!), f.Depth == RecursionType.OneLevel))];
+            .Select(f => f.Type == WorkingFolderType.Cloak ? new Folder(f.ServerItem, null, null, f.Depth == RecursionType.OneLevel)
+                : new Folder(f.ServerItem, LocalPaths.Real(f.Local!), Path.TrimEndingDirectorySeparator(f.Local!), f.Depth == RecursionType.OneLevel))];
         string[] mapped = [.. this.folders.Select(f => f.Here).OfType<string>()];
         Tops = [.. mapped.Where(m => !mapped.Any(other => PathNames.IsUnder(m, other))).Distinct(PathNames.Comparer)];
     }
@@ -37,6 +38,11 @@ public sealed class Mappings
 
     /// <summary>Where the workspace has a server's item on this machine, there or not; null where it has it nowhere.</summary>
     public string? LocalOf(string item) => ToHere(item) is { } here && ToServer(here) is { } back && ServerPaths.Same(back, item) ? here : null;
+
+    /// <summary>Where an item is that its server says is at <paramref name="told"/>; null where that is where the folders put
+    /// it, as it is but for one not got again since a folder was mapped otherwise, or spelled otherwise here. Asks the disk
+    /// for such a one.</summary>
+    internal string? Elsewhere(string item, string told) => ToHere(item, asMapped: true) is { } here && PathNames.Same(here, told) ? null : LocalPaths.Real(told);
 
     private string? ToServer(string path)
     {
@@ -68,7 +74,8 @@ public sealed class Mappings
         return item;
     }
 
-    private string? ToHere(string item)
+    /// <param name="asMapped">Whether by its folder's path as the workspace names it, not as the disk does.</param>
+    private string? ToHere(string item, bool asMapped = false)
     {
         Folder? nearest = null;
         foreach (Folder folder in folders)
@@ -79,7 +86,7 @@ public sealed class Mappings
             }
         }
         // An item's names are looked at too: one that climbs or is spelled as no server would leads nowhere.
-        if (nearest is not { Here: { } top } || !TakesNames(ServerPaths.Below(item, nearest.Server)))
+        if ((asMapped ? nearest?.Mapped : nearest?.Here) is not { } top || !TakesNames(ServerPaths.Below(item, nearest!.Server)))
         {
             return null;
         }
@@ -103,6 +110,7 @@ public sealed class Mappings
         return true;
     }
 
-    /// <summary>A server's folder, and where it is here: null for one kept off this machine.</summary>
-    private sealed record Folder(string Server, string? Here, bool OwnFilesOnly);
+    /// <summary>A server's folder, and where it is here, as the disk names it and as the workspace does: null for one kept
+    /// off this machine.</summary>
+    private sealed record Folder(string Server, string? Here, string? Mapped, bool OwnFilesOnly);
 }

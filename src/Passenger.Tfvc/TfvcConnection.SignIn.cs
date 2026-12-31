@@ -30,6 +30,9 @@ public sealed partial class TfvcConnection
     /// <summary>When that attempt's request went (<see cref="HostSignIns.Moment"/>).</summary>
     private long went;
 
+    /// <summary>What goes on to its end whoever stops waiting for it.</summary>
+    private Task under = Task.CompletedTask;
+
     private bool disposed;
 
     /// <summary>Where what became of the sign-in holds: an account is one for its whole server, whichever collections are
@@ -46,6 +49,18 @@ public sealed partial class TfvcConnection
         {
             await signIns.ForgetAsync(told, cancel).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Ends, never failing, once no sign-in is on its way: what a process waits for a little before it ends, so that
+    /// a refusal is written down and the refused password not sent once more by the next.</summary>
+    public async Task SettledAsync()
+    {
+        Task now;
+        lock (gate)
+        {
+            now = under;
+        }
+        await now.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public void Dispose()
@@ -74,17 +89,18 @@ public sealed partial class TfvcConnection
 
     private async Task<HttpResponseMessage> SignedAsync(Uri address, Func<HttpRequestMessage> making, Asks asks, CancellationToken cancel)
     {
-        Allow(address);
-        if (closed.IsCancellationRequested)
-        {
-            throw Closed();
-        }
-        if (!IsOwn(address))
-        {
-            return await ElsewhereAsync(address, making, asks, cancel).ConfigureAwait(false);
-        }
         while (true)
         {
+            // Asked again after each wait: what was trusted as it began may not be by now.
+            Allow(address);
+            if (closed.IsCancellationRequested)
+            {
+                throw Closed();
+            }
+            if (!IsOwn(address))
+            {
+                return await ElsewhereAsync(address, making, asks, cancel).ConfigureAwait(false);
+            }
             if (Ready() is { } ready)
             {
                 long sent = signIns.Moment();
@@ -108,7 +124,7 @@ public sealed partial class TfvcConnection
             }
             UnheardSignIn unheard = signIns.Unheard(Scope, credentials.Who);
             IDisposable turn = await TurnAsync(cancel).ConfigureAwait(false);
-            if (Ready() is not null)
+            if (Ready() is not null || !trusted())
             {
                 turn.Dispose();
                 continue;
@@ -335,6 +351,10 @@ public sealed partial class TfvcConnection
     /// answer nobody takes is let go of.</summary>
     private async Task<T> SeenToAsync<T>(Task<T> work, Asks asks, CancellationToken cancel)
     {
+        lock (gate)
+        {
+            under = under.IsCompleted ? work : Task.WhenAll(under, work);
+        }
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancel, closed);
         try
         {

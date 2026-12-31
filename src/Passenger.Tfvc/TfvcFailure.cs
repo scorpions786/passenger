@@ -55,6 +55,9 @@ public enum TfvcFailureKind
 
     /// <summary>The content was destroyed at the server, which has the version still and nothing to bring for it.</summary>
     Destroyed,
+
+    /// <summary>What was asked for by the last reading of a workspace is no longer so: it is to be read again.</summary>
+    Outdated,
 }
 
 /// <summary>A refusal in a server's own words: its exception's name (<see cref="Code"/>), which tells one from another
@@ -73,6 +76,9 @@ public sealed class TfvcFailure(TfvcFailureKind kind, Words why, Exception? inne
 
     /// <summary>The server's own refusal, where it gave one.</summary>
     public TfvcFault? Fault { get; init; }
+
+    /// <summary>Whether the server has no such workspace: renamed or deleted since it was found.</summary>
+    public bool NoWorkspace => Fault?.Code == "WorkspaceNotFoundException";
 
     /// <summary>How long the server asks to be left alone.</summary>
     public TimeSpan? Wait { get; init; }

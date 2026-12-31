@@ -76,6 +76,31 @@ public sealed class UsedCache(string folder, UsedEntries entries, UsedLimits lim
         }
     }
 
+    /// <summary>The same for a file whose bytes are awaited as they are written (a download's), so none is held whole.</summary>
+    public async Task WriteAsync(string path, Func<Stream, Task> fill)
+    {
+        bool filled = false;
+        while (!filled)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            try
+            {
+                await AtomicFile.WriteAsync(path, stream =>
+                {
+                    filled = true;
+                    return fill(stream);
+                }, null, AtomicFile.Temporary, Replace, (_, put) =>
+                {
+                    put();
+                    return Task.CompletedTask;
+                });
+            }
+            catch (DirectoryNotFoundException) when (!filled)
+            {
+            }
+        }
+    }
+
     /// <summary>Writes a file of the cache whole, as <see cref="Write(string, Action{Stream})"/> does.</summary>
     public void Write(string path, byte[] bytes) => Write(path, stream => stream.Write(bytes));
 
