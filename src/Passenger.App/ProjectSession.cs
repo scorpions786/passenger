@@ -1829,15 +1829,44 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>Every repository of the folder with Git to show: its own, where it is in one, then the others.</summary>
     public IReadOnlyList<VcsController> Repositories => [.. Vcs.Repository is null ? [] : new[] { Vcs }, .. others.Where(o => o.Repository is not null)];
 
-    /// <summary>The other repositories found, or the folder's own taken in or let go.</summary>
+    /// <summary>The other repositories found, or one of them gone or back.</summary>
     public event EventHandler? RepositoriesChanged;
 
     /// <summary>The Git of the repository holding a path: the innermost of the others holding it, else the folder's own.</summary>
     public VcsController VcsFor(string path) =>
         others.Where(o => o.Repository is { } other && PathNames.Within(path, other.Root)).MaxBy(o => o.Repository!.Root.Length) ?? Vcs;
 
+    /// <summary>The Git an open file follows, which its change bars are of.</summary>
+    public VcsController VcsFor(OpenDocument document) => following.GetValueOrDefault(document) ?? VcsFor(document.Path);
+
     /// <summary>Which Git each open file follows, its change bars and blame, by the repository holding it.</summary>
     private readonly Dictionary<OpenDocument, VcsController> following = [];
+
+    /// <summary>An open file follows the Git of another repository than it did, which came to hold it.</summary>
+    public event EventHandler<OpenDocument>? HolderChanged;
+
+    /// <summary>Has an open file follow the Git of the repository holding it now, where that is another than it followed: its
+    /// annotations, the other's, close.</summary>
+    private void FollowHolder(OpenDocument document)
+    {
+        if (!following.TryGetValue(document, out VcsController? was) || VcsFor(document.Path) is not { } now || now == was)
+        {
+            return;
+        }
+        was.CloseAnnotations(document);
+        was.Detach(document);
+        now.Attach(document);
+        following[document] = now;
+        HolderChanged?.Invoke(this, document);
+    }
+
+    /// <summary>The Git whose repository lists a path among its files: the innermost of the others it lies under, else the
+    /// folder's own, which another's top folder is still a folder of.</summary>
+    private VcsController ListerOf(string path) =>
+        others.Where(o => o.Repository is { } other && PathNames.IsUnder(path, other.Root)).MaxBy(o => o.Repository!.Root.Length) ?? Vcs;
+
+    /// <summary>Ends once every move heard so far is in its repository's index (<see cref="VcsController.MovesIndexed"/>).</summary>
+    public Task MovesIndexed => Task.WhenAll([Vcs.MovesIndexed, .. others.Select(o => o.MovesIndexed)]);
 
     /// <summary>Finds the folder's other repositories once its own lookup has ended, each opened with Git of its own, and
     /// moves the open files under one to it.</summary>
@@ -1856,21 +1885,23 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         foreach (Passenger.Vcs.Git tree in found)
         {
-            VcsController other = new() { Work = setup.Work, Watching = setup.Watching };
+            VcsController other = new() { Work = setup.Work, Watching = setup.Watching, OnlyTop = tree.Root };
             other.Activity = name => LocalHistory?.During(name.Shown);
             other.LookFirst = paths => LookFirstAsync(other, paths);
             other.Changed += (_, _) => HeldBack.Follow(other);
+            other.CameOrWent += (_, _) => FollowRepositories();
             others.Add(other);
             await other.OpenAsync(tree.Root);
         }
-        foreach ((OpenDocument document, VcsController was) in following.ToList())
+        FollowRepositories();
+    }
+
+    /// <summary>The others were found, or one is gone or back: each open file follows the repository holding it now.</summary>
+    private void FollowRepositories()
+    {
+        foreach (OpenDocument document in following.Keys.ToList())
         {
-            if (VcsFor(document.Path) is { } now && now != was)
-            {
-                was.Detach(document);
-                now.Attach(document);
-                following[document] = now;
-            }
+            FollowHolder(document);
         }
         RepositoriesChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -2536,15 +2567,19 @@ public sealed class ProjectSession : IAsyncDisposable
         {
             NamedSolution = PathNames.Moved(named, move.From, move.To);
         }
-        Vcs.Moved(move.From, move.To);
+        // A move from one repository to another is a rename in neither: one lost the file and the other has a new one.
+        if (ListerOf(move.From) is { } lister && lister == ListerOf(move.To))
+        {
+            lister.Moved(move.From, move.To);
+        }
         LocalHistory?.Moved(move.From, move.To);
         Followed(move);
     }
 
     /// <summary>A folder another program moved, which open files followed: its bookmarks and breakpoints, the recent
     /// files and the places follow it too, and the language servers know the open files at their new paths, a C# file
-    /// held back from its server until its project's load takes it in. Git and Local History read that move from the disk
-    /// themselves.</summary>
+    /// held back from its server until its project's load takes it in, each following the Git of the repository it came to.
+    /// Git and Local History read that move from the disk themselves.</summary>
     public void Followed(FileMove move)
     {
         Bookmarks.Move(move.From, move.To);
@@ -2563,6 +2598,7 @@ public sealed class ProjectSession : IAsyncDisposable
                 detach(document);
                 attach(document);
             }
+            FollowHolder(document);
         }
     }
 

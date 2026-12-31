@@ -42,7 +42,7 @@ public static class IgnoredFolders
     public static readonly string? OwnTrash = OperatingSystem.IsLinux() ? string.Create(CultureInfo.InvariantCulture, $".Trash-{Libc.EffectiveUserId()}") : null;
 
     /// <summary>The names passed over as written, beside a project's build output and dependencies.</summary>
-    private static readonly HashSet<string> Written = [".git", ".hg", ".svn", "artifacts", ".vs", ".idea", "TestResults", GodotCache, GdUnit4Runner,
+    private static readonly HashSet<string> Written = [".git", ".hg", ".svn", .. TfvcStore.Names, "artifacts", ".vs", ".idea", "TestResults", GodotCache, GdUnit4Runner,
         .. OwnTrash is null ? Array.Empty<string>() : [SharedTrash, OwnTrash]];
 
     /// <summary><see cref="Written"/> asked of a name inside a path, which takes no string of it.</summary>
@@ -54,13 +54,13 @@ public static class IgnoredFolders
 
     /// <summary>Whether a search of the folder's files (Find in Files, Go to File, Search Everywhere, the Explorer's filter)
     /// takes a file a project holds that the walk from <paramref name="root"/> passes over (<see cref="FolderWalk.HeldBeside"/>):
-    /// never one in a package manager's dependencies, whatever a project holds there; in a build's output (obj, bin) only the
+    /// never one in a package manager's dependencies or TFVC's own store (<see cref="TfvcStore"/>), which an SDK's globs take in; in a build's output (obj, bin) only the
     /// code a generator or a build step wrote (<see cref="IsGeneratedCode"/>), never what else a build leaves; any other
     /// wherever it lies (a file linked in from elsewhere, a package's own). The folders read from the root, or the disk's.</summary>
     public static bool Searched(EvaluatedItem item, string root) => FoldersOf(item.Path, root) switch
     {
-        (Dependencies: true, _) => false,
-        (_, Built: true) => IsGeneratedCode(item),
+        { Dependencies: true } or { Stored: true } => false,
+        { Built: true } => IsGeneratedCode(item),
         _ => true,
     };
 
@@ -69,15 +69,16 @@ public static class IgnoredFolders
     public static bool InBuildOutput(string path, string root) => FoldersOf(path, root).Built;
 
     /// <summary>Whether a folder between a file and <paramref name="root"/> (the disk's root for one outside it) is a
-    /// project's dependencies (<see cref="ProjectFolders.Dependencies"/>) or a build's output (obj, bin), each name read as its
-    /// folder reads names.</summary>
-    private static (bool Dependencies, bool Built) FoldersOf(string path, string root)
+    /// project's dependencies (<see cref="ProjectFolders.Dependencies"/>), a build's output (obj, bin), each name read as its
+    /// folder reads names, or TFVC's own store.</summary>
+    private static (bool Dependencies, bool Built, bool Stored) FoldersOf(string path, string root)
     {
         ReadOnlySpan<char> folder = Path.GetDirectoryName(path.AsSpan());
         string from = PathNames.IsUnder(path, root) ? root : Path.GetPathRoot(path) ?? string.Empty;
         ReadOnlySpan<char> folders = PathNames.Below(folder, from);
         bool dependencies = false;
         bool built = false;
+        bool stored = false;
         for (int start = 0; start < folders.Length;)
         {
             int end = folders[start..].IndexOfAny(PathNames.Separators) is >= 0 and int at ? start + at : folders.Length;
@@ -85,9 +86,10 @@ public static class IgnoredFolders
             ReadOnlySpan<char> above = start == 0 ? [] : folders[..(start - 1)];
             dependencies = dependencies || ProjectFolders.Dependencies.Holds(name, from, above);
             built = built || ProjectFolders.Built.Holds(name, from, above);
+            stored = stored || TfvcStore.Is(name);
             start = end + 1;
         }
-        return (dependencies, built);
+        return (dependencies, built, stored);
     }
 
     /// <summary>Whether a file a project holds in a build's output is code a generator or a build step wrote there: code the

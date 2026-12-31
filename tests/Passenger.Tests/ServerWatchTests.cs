@@ -113,8 +113,11 @@ public sealed class ServerWatchTests : IClassFixture<ServerWatchTests.Project>
     /// after the burst finds it gone, and the server is told it went.</summary>
     private void A_source_told_come_then_deleted_unheard_in_obj_reaches_the_server_as_gone()
     {
+        // TFVC's own store at the project's top, a copy of every file there, is no build's output.
+        string store = Path.GetDirectoryName(TestFolders.Write(project.PathOf("$tf"), "Order.cs", "static class Kept;\n"))!;
         MainWindow window = project.Open("Program.cs");
         WatchedFiles watched = Watched(window);
+        Assert.DoesNotContain(window.CSharpService!.Watching!.Watching, w => PathNames.Within(w.Folder, PathNames.Canonical(store)));
         string obj = PathNames.Canonical(project.PathOf("obj"));
         WatchedTree tree = window.CSharpService!.Watching!.Of(obj)!;
         Ui.WaitFor(() => tree.Ready.IsCompleted, "obj's watcher to have recorded what is in it");

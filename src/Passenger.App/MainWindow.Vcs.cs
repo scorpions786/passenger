@@ -212,6 +212,7 @@ public partial class MainWindow
         // A worktree made or removed: a recent one in it is kept with its repository, or forgotten.
         vcs.HistoryChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(LookAtRecentAsync()));
         next.RepositoriesChanged += (_, _) => WhileBound(next, () => FollowOthers(next));
+        next.HolderChanged += (_, document) => WhileBound(next, () => signposts?.HolderChanged(document));
         OnVcsChanged();
     }
 
@@ -222,15 +223,7 @@ public partial class MainWindow
         BranchButton[ShownWords.TipProperty] = vcs.Repository is null ? vcs.Refused ?? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
         BranchButton[ShownWords.NameProperty] = vcs.Repository is null ? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
         // Every repository's files take their colours, each file's from the innermost holding it.
-        Dictionary<string, ChangeKind> changed = new(PathNames.Comparer);
-        foreach (VcsController each in (VcsController[])[vcs, .. session.Others])
-        {
-            foreach (FileChange change in each.Changes.Where(c => c.Kind is not ChangeKind.Deleted))
-            {
-                changed[change.Path] = change.Kind;
-            }
-        }
-        Explorer.Tree.SetChanges(changed);
+        Explorer.Tree.SetChanges([vcs.Changes, .. session.Others.Select(o => o.Changes)]);
         Explorer.ShowSubmodules(vcs.Submodules);
         ShowGitStatus();
         FollowConflicts();
@@ -900,7 +893,7 @@ public partial class MainWindow
         FileDiff? diff;
         using (BackgroundWork.Scope())
         {
-            diff = await session.Vcs.DiffAsync(document);
+            diff = await session.VcsFor(document).DiffAsync(document);
         }
         if (diff is null || Editors.Active != document)
         {
@@ -1403,7 +1396,7 @@ public partial class MainWindow
             // A comparison of a text edited while it ran says nothing of where the change is now: the newer is compared.
             do
             {
-                diff = await session.Vcs.DiffAsync(document);
+                diff = await session.VcsFor(document).DiffAsync(document);
             }
             while (diff is not null && !ReferenceEquals(diff.Text, document.Text.Snapshot) && Editors.Active == document);
         }
