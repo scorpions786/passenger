@@ -1580,7 +1580,8 @@ public partial class MainWindow
         {
             return;
         }
-        if (session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { } change)
+        VcsController vcs = session.VcsFor(path);
+        if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { } change)
         {
             Words none = stage ? VcsWords.FileNoChangeToStage(Path.GetFileName(path)) : VcsWords.FileNoChangeToUnstage(Path.GetFileName(path));
             status.Text = none;
@@ -1591,7 +1592,7 @@ public partial class MainWindow
         string[] paths = change.From is { } from ? [path, from] : [path];
         Words said = VcsController.Said(diff, changes);
         VcsOutcome outcome = await IndexChangedAsync(stage ? VcsWords.StageChangesOf(said, Words.Verbatim(change.Name)) : VcsWords.UnstageChangesOf(said, Words.Verbatim(change.Name)), paths,
-            () => stage ? session.Vcs.StageChangesAsync(path, new PartialCommit(diff, changes, change.From)) : session.Vcs.UnstageChangesAsync(change, diff, changes));
+            () => stage ? vcs.StageChangesAsync(path, new PartialCommit(diff, changes, change.From)) : vcs.UnstageChangesAsync(change, diff, changes));
         work.Tell(outcome.Succeeded, outcome.Message);
         view.RefreshStaged();
     }
@@ -1606,7 +1607,7 @@ public partial class MainWindow
         VcsOutcome outcome = await change();
         IReadOnlyList<(string Path, (string Mode, string Blob)? Entry)> after = await vcs.IndexEntriesAsync(paths);
         status.Text = outcome.Message;
-        if (outcome.Succeeded && !before.SequenceEqual(after) && vcs == session.Vcs)
+        if (outcome.Succeeded && !before.SequenceEqual(after) && (vcs == session.Vcs || session.Others.Contains(vcs)))
         {
             using CommandHistory.Recording made = Editors.Commands.Record(command);
             made.Also(new CommandHistory.Part(VcsWords.GitIndexOf(Plural.Listed(Words.Names(paths.Select(Path.GetFileName).OfType<string>().Distinct()))), _ => null,

@@ -189,6 +189,7 @@ public sealed class GitCommandsTests : IDisposable
         Flow.Step("Get from Branch takes the version of the file's own repository and trashes no file another holds", () => Get_from_Branch_takes_the_files_own_repositorys_version(window));
         Flow.Step("Compare with Branch compares with the branch of the file's own repository", () => Compare_with_Branch_compares_with_the_files_own_repositorys_branch(window));
         Flow.Step("Compare with Revision lists the commits of the file's own repository", () => Compare_with_Revision_lists_the_files_own_repositorys_commits(window));
+        Flow.Step("Stage and Unstage in a file's diff are of the index of its own repository, each one command of Undo", () => Staging_in_a_diff_is_in_the_files_own_repositorys_index(window, inner));
         Flow.Step("Show History and for Selection say which repository a file is in where the Git window has none of it", () => Show_History_says_which_repository_a_file_is_in(window));
         Flow.Step("Add to .gitignore and Go to Ignoring Line are of the .gitignore of the file's own repository", () => Ignoring_is_of_the_files_own_repositorys_gitignore(window, inner));
         Flow.Step("Annotate, its menu item and a blamed line's commit are of the file's own repository", () => Annotations_are_of_the_files_own_repository(window, inner));
@@ -445,6 +446,38 @@ public sealed class GitCommandsTests : IDisposable
         Assert.True(view.Left.Document.Snapshot.ToString() == Code("Lib") && view.Hunks.Count == 1, "Lib.cs was compared with other than its commit's text");
         diff.Close();
         UndoInLib(window, "what was typed");
+    }
+
+    private void Staging_in_a_diff_is_in_the_files_own_repositorys_index(MainWindow window, VcsController inner)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        (string outer, string held) before = (Index(folder), Index(Lib));
+        window.OpenFile(path);
+        TypeOnLineFive(window);
+        window.EditorArea.SaveAll();
+        Ui.WaitFor(() => inner.Changes is [{ Staged: StagedState.None }], () => $"Lib.cs listed as changed, where lib lists {Listed(inner)}");
+        Assert.True(window.Perform(AppActions.ShowDiff), window.Status);
+        IDiffHost diff = OpenDiffs.Landed(window, "Lib.cs's diff");
+        DiffView view = OpenDiffs.ViewOf(diff);
+        Ui.WaitFor(() => view.HeldAt(0) == false, "the diff to know lib's index holds none of its change");
+        view.Right.Focus();
+        view.Right.GoTo(new TextPosition(4, 5));
+        Ui.Landed(() => view.Right.IsKeyboardFocusWithin, "the diff's side of the file to have the keys");
+        Ui.Press(OpenDiffs.KeysOf(diff), Ui.Shortcut(AppActions.Stage));
+        Ui.WaitFor(() => view.HeldAt(0) == true, () => $"the change held by lib's index once Stage's keys staged it, where the status bar says '{window.Status}'");
+        string staged = Index(Lib);
+        Assert.True(staged != before.held && Index(folder) == before.outer, "Stage in Lib.cs's diff left lib's index as it was, or wrote the folder's own");
+        Ui.Press(OpenDiffs.KeysOf(diff), Ui.Shortcut(AppActions.Stage));
+        Ui.WaitFor(() => view.HeldAt(0) == false, () => $"the change taken out of lib's index by the same keys, where the status bar says '{window.Status}'");
+        Assert.Equal(before.held, Index(Lib));
+        diff.Close();
+
+        TakeBack(window, "the unstage", from: path, () => inner.Changes is [{ Staged: StagedState.Whole }]);
+        Assert.Equal(staged, Index(Lib));
+        TakeBack(window, "the stage", from: path, () => inner.Changes is [{ Staged: StagedState.None }]);
+        Assert.True((Index(folder), Index(Lib)) == before, "Undo of a stage in Lib.cs's diff left an index changed");
+        UndoInLib(window, "what was typed");
+        Ui.WaitFor(() => inner.Changes.Count == 0, () => $"lib unchanged again, where it lists {Listed(inner)}");
     }
 
     private void Show_History_says_which_repository_a_file_is_in(MainWindow window)
