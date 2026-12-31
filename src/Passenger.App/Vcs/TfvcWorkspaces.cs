@@ -66,16 +66,25 @@ public sealed class TfvcWorkspaces
     public Task LookAgainAsync(bool signedIn = false)
     {
         UiThread.Check();
-        return ended ? Task.CompletedTask : Opened = LookAsync(Opened, signedIn);
+        if (ended)
+        {
+            return Task.CompletedTask;
+        }
+        if (signedIn)
+        {
+            // Before looking, which takes a while: what the sign-in before is still told is heard no more.
+            vanished.Clear();
+            foreach (TfvcController workspace in Open)
+            {
+                workspace.SignInAgain();
+            }
+        }
+        return Opened = LookAsync(Opened, signedIn);
     }
 
     private async Task LookAsync(Task before, bool signedIn)
     {
         await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-        if (signedIn)
-        {
-            vanished.Clear();
-        }
         IReadOnlyList<KnownWorkspace> found = ended || folder is null || !on() ? [] : await FindAsync(folder);
         List<TfvcController> come = [.. found.Where(one => !Open.Any(workspace => workspace.Is(one))).Select(one => Made(one, folder!))];
         foreach (TfvcController one in come)
@@ -97,10 +106,6 @@ public sealed class TfvcWorkspaces
         EndAll(gone);
         foreach (TfvcController workspace in Open)
         {
-            if (signedIn && !come.Contains(workspace))
-            {
-                workspace.SignInAgain();
-            }
             if (come.Contains(workspace) || workspace.AsksOtherwise)
             {
                 IdeErrors.Observe(workspace.AskAsync());

@@ -107,6 +107,17 @@ public sealed class TfvcMeanwhileTests : IDisposable
     public void Signed_in_again_while_the_server_is_asked_it_is_asked_by_the_new_sign_in()
     {
         using TfvcRig rig = new(new StandInTfvcOptions { SignIn = StandInSignIn.Token("stand-in-token-1") }, StandInChange.Put(A, "a\n"), StandInChange.Put(B, "b\n"));
+        StandInHeldAnswer? before = null;
+        // Told before the window is, so that this answer is the first thing its thread comes to after the new sign-in.
+        void SignedIn(object? sender, EventArgs e)
+        {
+            if (before is { } held)
+            {
+                held.Dispose();
+                Ui.Stall(TimeSpan.FromMilliseconds(200), "the answer to the sign-in before comes in while the window's thread is busy");
+            }
+        }
+        TfvcAccounts.Changed += SignedIn;
         MainWindow window = Opened(rig);
         try
         {
@@ -128,19 +139,25 @@ public sealed class TfvcMeanwhileTests : IDisposable
             Ui.Landed(() => TfvcWindowTests.Workspace(window).Standing is TfvcStanding.Current, "the workspace read by the new sign-in");
             Assert.Single(TfvcWindowTests.Workspace(window).Changes);
 
-            // Nor is the workspace taken for gone as the sign-in before was told.
-            using (StandInHeldAnswer held = rig.Server.Hold("QueryWorkspaces"))
+            // Nor is it taken for gone by what the sign-in before is told, tried more than once as either may land first.
+            foreach (bool asTaken in (bool[])[false, true, true, true, true])
             {
-                rig.Server.FaultOnce("QueryPendingSets", "WorkspaceNotFoundException", "TF14061: The workspace WORK does not exist.");
-                Assert.True(window.Perform(AppActions.CommitRefresh), Ui.Said(window));
-                Ui.AwaitPumped(held.Reached, "the server asked which workspaces it has");
-                Ui.AwaitPumped(SignIn(window, rig), "the sign-in made again");
+                using (StandInHeldAnswer held = rig.Server.Hold("QueryWorkspaces"))
+                {
+                    rig.Server.FaultOnce("QueryPendingSets", "WorkspaceNotFoundException", "TF14061: The workspace WORK does not exist.");
+                    Assert.True(window.Perform(AppActions.CommitRefresh), Ui.Said(window));
+                    Ui.AwaitPumped(held.Reached, "the server asked which workspaces it has");
+                    before = asTaken ? held : null;
+                    Ui.AwaitPumped(SignIn(window, rig), "the sign-in made again");
+                    before = null;
+                }
+                Ui.Settle();
+                Assert.Equal(TfvcStanding.Current, TfvcWindowTests.Workspace(window).Standing);
             }
-            Ui.Settle();
-            Assert.Equal(TfvcStanding.Current, TfvcWindowTests.Workspace(window).Standing);
         }
         finally
         {
+            TfvcAccounts.Changed -= SignedIn;
             window.Close();
         }
     }
