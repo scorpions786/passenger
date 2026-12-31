@@ -68,8 +68,10 @@ public class TfvcServerTests
         Assert.Equal(changed, tfvc.Content("$/Shop/a.cs"));
         Assert.Empty(await PendingAsync(server));
         ChangesetInfo newest = (await server.HistoryAsync(null, new HistoryQuery(new ItemSpec("$/Shop/a.cs")) { Changes = true }, Cancel))[0];
-        // XML makes one line break of a "\r\n" on the way back.
-        Assert.Equal((tfvc.Latest, "Adds two\nlines"), (newest.Number, newest.Comment.ReplaceLineEndings("\n")));
+        // XML makes one line break of a "\r\n" on the way back, which the stand-in sends as it is on every system.
+        byte[] sent = tfvc.Asked[^1].Answer!.Body;
+        Assert.Contains("Adds two\r\nlines", Encoding.UTF8.GetString(options.Gzip ? StandInTfvc.Unpacked(sent) : sent), StringComparison.Ordinal);
+        Assert.Equal((tfvc.Latest, "Adds two\nlines"), (newest.Number, newest.Comment));
         Assert.Equal("Adds two\r\nlines", tfvc.Changesets[^1].Comment);
         ChangesetInfo whole = await server.ChangesetAsync(newest.Number, changes: true, downloads: false, Cancel);
         Assert.Equal(("$/Shop/a.cs", ("Code Reviewer", "Sam")), (Assert.Single(whole.Changes).Item.ServerItem, Assert.Single(whole.Notes)));
