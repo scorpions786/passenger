@@ -2121,10 +2121,12 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
             settings = null;
             Ui.Settle();
             int dialogs = 0;
+            window.ApplySettings(window.Settings with { Tfvc = true });
             foreach (string action in PseudoDialogs)
             {
                 HashSet<Window> before = [.. window.OwnedWindows];
                 Assert.True(window.Perform(action), $"{action} did not run: {Ui.Said(window)}");
+                Ui.WaitFor(() => window.OwnedWindows.Any(w => !before.Contains(w)), $"{action}'s dialog");
                 Ui.Settle();
                 foreach (Window dialog in window.OwnedWindows.Where(w => !before.Contains(w)).ToList())
                 {
@@ -2241,7 +2243,7 @@ public sealed class UiRulesTests : IClassFixture<UiRulesTests.Project>, IAsyncLi
     private static readonly string[] PseudoDialogs =
     [
         AppActions.About, AppActions.EditConfigurations, AppActions.DatabaseAdd, AppActions.CloneRepository, AppActions.NewTag,
-        AppActions.NewWorktree, AppActions.ManageRemotes, AppActions.CommitSigning, AppActions.NewItem,
+        AppActions.NewWorktree, AppActions.ManageRemotes, AppActions.CommitSigning, AppActions.NewItem, AppActions.SignInToTfvc,
     ];
 
     /// <summary>Names a window shows as their makers write them, no words of Passenger's: products, the agents' names and

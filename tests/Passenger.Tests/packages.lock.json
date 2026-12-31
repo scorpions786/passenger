@@ -868,6 +868,7 @@
           "Passenger.Profiler": "[0.5.12, )",
           "Passenger.Terminal": "[0.5.12, )",
           "Passenger.Text": "[0.5.12, )",
+          "Passenger.Tfvc": "[0.5.12, )",
           "Passenger.Vcs": "[0.5.12, )",
           "Passenger.Workspace": "[0.5.12, )",
           "Passenger.Xaml": "[0.5.12, )",

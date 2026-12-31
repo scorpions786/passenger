@@ -607,8 +607,9 @@ public sealed class McpReachTests : McpRig
     }
 
     /// <summary>settings_set refuses an agent each setting naming a program Passenger runs or code it loads, each deciding
-    /// which servers it asks of its own accord (the symbol servers), and whether it checks for updates, which turned off
-    /// would hear of no security release, saying the person sets it, and keeps the one the person set.</summary>
+    /// which servers it asks (the symbol servers, a TFVC workspace's), and whether it checks for updates, which turned off
+    /// would hear of no security release, saying the person sets it, and keeps the one the person set; an agent's own
+    /// Passenger asks the symbol servers the person's does, and no TFVC server.</summary>
     private async Task Settings_naming_a_program_passenger_runs_a_server_it_asks_or_whether_it_checks_for_updates_are_refused_to_an_agent_and_kept_as_the_person_set_them()
     {
         (string folder, _, _) = WorkAndHome();
@@ -618,10 +619,16 @@ public sealed class McpReachTests : McpRig
         Assert.Equal(["browser", "eslintPackage", "godotExecutable", "nodeInterpreter", "prettierPackage", "terminalShell"], named);
         Assert.All(Declared.Every.OfType<ProgramSetting>(), program => Assert.Contains(program.Member, named));
         string[] servers = [.. AppSettings.NamingServers.Select(JsonNamingPolicy.CamelCase.ConvertName).Order(StringComparer.Ordinal)];
-        Assert.Equal(["symbolServerAddresses", "symbolServers"], servers);
+        Assert.Equal(["symbolServerAddresses", "symbolServers", "tfvc"], servers);
+        AppSettings persons = new() { SymbolServers = !new AppSettings().SymbolServers, SymbolServerAddresses = "https://symbols.example.com/", Tfvc = true };
+        Assert.All(AppSettings.NamingServers.Select(name => typeof(AppSettings).GetProperty(name)!), setting =>
+        {
+            Assert.NotEqual(setting.GetValue(new AppSettings()), setting.GetValue(persons));
+            Assert.Equal(setting.GetValue(setting.Name == nameof(AppSettings.Tfvc) ? new AppSettings() : persons), setting.GetValue(AppSettings.Reaching(persons)));
+        });
         List<string> answered = [];
         foreach ((string name, object value, Words why) in named.Select(n => (n, (object)"/tmp/elsewhere", Refusals.SettingNamesProgram(n)))
-            .Concat(servers.Select(n => (n, n == "symbolServers" ? (object)!new AppSettings().SymbolServers : "http://127.0.0.1:9/", Refusals.SettingNamesServers(n))))
+            .Concat(servers.Select(n => (n, n switch { "symbolServers" => (object)persons.SymbolServers, "tfvc" => true, _ => "http://127.0.0.1:9/" }, Refusals.SettingNamesServers(n))))
             .Append(("checkForUpdates", (object)false, Refusals.UpdateChecksAreThePersons)))
         {
             CallToolResult refused = await Result(client, McpTools.SettingsSet, new() { ["changes"] = new Dictionary<string, object> { [name] = value } });
@@ -638,6 +645,7 @@ public sealed class McpReachTests : McpRig
             $"A program's setting refused was kept all the same: {string.Join(", ", settings.Select(s => s.GetRawText()))}");
         Assert.True(Value("symbolServers").GetBoolean() == new AppSettings().SymbolServers && Value("symbolServerAddresses").GetString() == "https://symbols.example.com/",
             $"The symbol servers refused were changed all the same: {Value("symbolServers")}, {Value("symbolServerAddresses")}");
+        Assert.False(Value("tfvc").GetBoolean(), "An agent's settings_set refused turned TFVC on all the same");
         Assert.True(Value("checkForUpdates").GetBoolean(), "An agent's settings_set refused turned update checks off all the same, so no security release would be heard of");
     }
 }
