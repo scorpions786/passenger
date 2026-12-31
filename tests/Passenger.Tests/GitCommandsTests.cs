@@ -136,6 +136,7 @@ public sealed class GitCommandsTests : IDisposable
         Flow.Step("a file moved inside the second repository moves in that ones index alone", () => A_file_moved_inside_the_second_repository_moves_in_that_ones_index_alone(window, inner));
         Flow.Step("a file moved to another repository is in neither index and its bars are of the one it came to", () => A_file_moved_to_another_repository_is_in_neither_index_and_its_bars_are_of_the_one_it_came_to(window, inner));
         Flow.Step("the second repository's Git taken away leaves every file to the folder's own until it is back", () => The_second_repositorys_Git_taken_away_leaves_every_file_to_the_folders_own_until_it_is_back(window, inner));
+        Flow.Step("the second repository's Git kept elsewhere is let go and found by the file naming it", () => The_second_repositorys_Git_kept_elsewhere_is_let_go_and_found_by_the_file_naming_it(window, inner));
         Flow.Step("the second repository's folder renamed and put back has its files' bars again", () => The_second_repositorys_folder_renamed_and_put_back_has_its_files_bars_again(window, inner));
         window.Close();
     }
@@ -188,7 +189,7 @@ public sealed class GitCommandsTests : IDisposable
         (string outer, string held) before = (Index(folder), Index(Lib));
         string[] writes = Started(null, "update-index", () =>
         {
-            string go = HoldIndexWrites();
+            (string hook, string go) = HoldIndexWrites();
             Task<Words?> renaming = window.RenameAsync(at, "Book.cs");
             PassengerTools agents = new(window);
             Task<string> saving = agents.SaveAll();
@@ -204,6 +205,7 @@ public sealed class GitCommandsTests : IDisposable
             }
             Ui.Await(saving, "an agent's Save All");
             Assert.Null(Ui.Await(renaming, "the rename"));
+            File.Delete(hook);
             Assert.Equal("R  Lib.cs -> Book.cs", TestGit.Run(Lib, "status", "--porcelain").Trim());
         });
         Assert.True(writes.Length == 1 && writes[0].StartsWith("lib:", StringComparison.Ordinal), $"A move inside lib wrote the index by git {Said(writes)}, where lib's own is written once");
@@ -258,6 +260,7 @@ public sealed class GitCommandsTests : IDisposable
         string held = Path.Combine(Lib, "Lib.cs");
         string at = Path.Combine(folder, "Shop.cs");
         string to = Path.Combine(folder, "Store.cs");
+        string git = Path.Combine(Lib, ".git");
         string aside = Path.Combine(folder, ".git", "lib");
         window.OpenFile(held);
         OpenDocument left = window.EditorArea.Active!;
@@ -267,7 +270,7 @@ public sealed class GitCommandsTests : IDisposable
         // The folder's own lists lib's files once they are its to list.
         string ignore = Path.Combine(folder, ".gitignore");
         File.WriteAllText(ignore, Ignored.Replace("/lib/\n", string.Empty, StringComparison.Ordinal));
-        Directory.Move(Path.Combine(Lib, ".git"), aside);
+        Directory.Move(git, aside);
         Ui.WaitFor(() => inner.Repository is null && window.Vcs.Changes.Any(c => c.Path == held), () => $"Lib.cs listed by the folder's own, where that lists {Listed(window.Vcs)} and lib is {(inner.Repository is null ? "gone" : "still found")}");
         Assert.True(window.Session.VcsFor(left) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
 
@@ -280,11 +283,45 @@ public sealed class GitCommandsTests : IDisposable
             $"Shop.cs, renamed in the folder's own repository, lost its annotations or follows the one gone, its index written by git {Said(writes)}");
         TakeBack(window, "the rename", from: to, () => File.Exists(at));
 
-        Directory.Move(aside, Path.Combine(Lib, ".git"));
-        Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once its Git is back");
+        // Back a part at a time, as one copied is, and looked at too early: a save in lib has it looked for again.
+        string late = Path.Combine(folder, ".git", "lib-HEAD");
+        File.Move(Path.Combine(aside, "HEAD"), late);
+        bool heard = false;
+        window.FolderWatcher!.Changed += (_, changes) => heard |= changes.Paths.Contains(git);
+        Directory.Move(aside, git);
+        Ui.WaitFor(() => heard, "lib's Git heard to be back");
+        Ui.Await(inner.RefreshAsync(), "the second repository looked for");
+        Assert.True(inner.Repository is null, "A second repository was found with its Git half there");
+        File.Move(late, Path.Combine(git, "HEAD"));
+        window.OpenFile(held);
+        TypeOnLineFive(window);
+        window.EditorArea.SaveAll();
+        Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once a file in it is saved");
+        Ui.Run(window, EditorActions.Undo);
+        window.EditorArea.SaveAll();
         Assert.True(window.Session.VcsFor(left) == inner && window.Session.VcsFor(document) == window.Vcs, "An open file follows another repository than the one holding it");
         Ui.WaitFor(() => !window.Vcs.Changes.Any(c => c.Path == held), () => $"Lib.cs listed by lib alone again, where the folder's own lists {Listed(window.Vcs)}");
         File.WriteAllText(ignore, Ignored);
+    }
+
+    private void The_second_repositorys_Git_kept_elsewhere_is_let_go_and_found_by_the_file_naming_it(MainWindow window, VcsController inner)
+    {
+        window.OpenFile(Path.Combine(Lib, "Lib.cs"));
+        OpenDocument document = window.EditorArea.Active!;
+        string named = Path.Combine(Lib, ".git");
+        string elsewhere = Path.Combine(folder, ".git", "lib");
+        string aside = Path.Combine(folder, ".git", "lib-named");
+        TestGit.Run(Lib, "init", "-q", "--separate-git-dir", elsewhere);
+        Ui.WaitFor(() => inner.Repository is { } its && PathNames.Same(its.GitDir, elsewhere), () => $"lib's Git found elsewhere, where it is at {inner.Repository?.GitDir ?? "no place"}");
+        File.Move(named, aside);
+        Ui.WaitFor(() => inner.Repository is null, "the second repository let go with the file naming its Git gone");
+        Assert.True(window.Session.VcsFor(document) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
+        File.Move(aside, named);
+        Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once the file naming its Git is back");
+        Assert.True(window.Session.VcsFor(document) == inner, "Lib.cs, lib's again, follows another repository");
+        File.Delete(named);
+        Directory.Move(elsewhere, named);
+        Ui.WaitFor(() => inner.Repository is { } its && PathNames.Same(its.GitDir, named), () => $"lib's Git found in lib again, where it is at {inner.Repository?.GitDir ?? "no place"}");
     }
 
     private void The_second_repositorys_folder_renamed_and_put_back_has_its_files_bars_again(MainWindow window, VcsController inner)
@@ -325,9 +362,9 @@ public sealed class GitCommandsTests : IDisposable
         Ui.WaitFor(back, () => $"Undo to take {what} back, where the status bar says '{window.Status}'");
     }
 
-    /// <summary>Has lib's git, its index written, wait for a file, a minute at most, which is given: the write is surely
-    /// under way while a test acts.</summary>
-    private string HoldIndexWrites()
+    /// <summary>Has lib's git, its index written, wait for a file, a minute at most: the write is surely under way while a
+    /// test acts. The hook that waits is given too, to take away once it has, as every later write would wait.</summary>
+    private (string Hook, string Go) HoldIndexWrites()
     {
         // Git runs a hook in the working tree's top folder.
         string hook = TestFolders.Write(Lib, ".git/hooks/post-index-change", "#!/bin/sh\ni=0\nwhile [ ! -f .git/go ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done\n");
@@ -335,7 +372,7 @@ public sealed class GitCommandsTests : IDisposable
         {
             File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        return Path.Combine(Lib, ".git", "go");
+        return (hook, Path.Combine(Lib, ".git", "go"));
     }
 
     /// <summary>What a repository's index holds.</summary>
