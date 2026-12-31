@@ -30,20 +30,19 @@ public sealed partial class PassengerTools
         "branches yours and theirs are (in a rebase yours is the branch being rebased) and whether each side modified or " +
         "deleted each file in conflict; vcs_resolve resolves them. underWay names a merge, rebase, cherry-pick or revert still " +
         "in progress, its conflicts resolved or not, or a rebase stopped at an edit, break or exec, where vcs_commit commits " +
-        "and amends. staged and held say how much of a change git's index holds (what vcs_commit takes of it) and the Commit window holds back (left out): part or whole. With path, a folder's changes alone, or a file's since the last commit as a unified diff: the editor's " +
+        "and amends. staged and held say how much of a change git's index holds (what vcs_commit takes of it) and the Commit window holds back (left out): part or whole. With path, a folder's changes alone, or a file's since the last commit as a unified diff (its own repository's, named where another): the editor's " +
         "text when it is open (unsaved changes included), else the file on disk, then what the index holds apart.")]
     public Task<object> VcsStatus(string? path = null, CancellationToken cancel = default) => OnUi<object>(cancel, async () =>
     {
-        VcsController vcs = Session.Vcs;
-        await vcs.Opened;
+        string? full = path is null ? null : Resolve(path);
+        using FoundRepository found = await GitOfAsync(full);
+        (VcsController vcs, Git repository) = Holding(found, full);
         // Read now, so a rename made a moment ago is measured from where the file was.
         await vcs.RefreshAsync();
-        Git repository = vcs.Repository ?? throw new InvalidOperationException(vcs.NoRepository.English);
-        if (path is null)
+        if (full is null)
         {
             return await VcsChangesAsync(vcs, repository, repository.Root);
         }
-        string full = Resolve(path);
         bool named = vcs.Changes.Any(c => PathNames.Same(c.Path, full) || c.From is { } from && PathNames.Same(from, full));
         // A folder whose every file was deleted is one still, as its changes name it.
         bool folder = Directory.Exists(full) || !File.Exists(full) && !named
@@ -54,9 +53,39 @@ public sealed partial class PassengerTools
                 : PathNames.Within(full, repository.Root) ? full
                 : throw new ArgumentException($"{Relative(full)} is not in the repository, which is {repository.Root}"));
         }
-        return File.Exists(full) || named ? await VcsDiffAsync(full, cancel)
+        return File.Exists(full) || named ? await VcsDiffAsync(vcs, repository, full, cancel)
             : throw new ArgumentException($"No file or folder {Relative(full)} is here, and no change names it");
     });
+
+    /// <summary>The Git of the repository a path lies in, the open folder's own given none.</summary>
+    private async Task<FoundRepository> GitOfAsync(string? full)
+    {
+        await Session.Vcs.Opened;
+        return full is null ? new FoundRepository(Session.Vcs, null) : await Session.RepositoryAtAsync(full);
+    }
+
+    /// <summary>The Git found for a path and its repository; refused, saying why, where the path lies in none.</summary>
+    private (VcsController Vcs, Git Repository) Holding(FoundRepository found, string? full) =>
+        found.Vcs is { Repository: { } repository } vcs ? (vcs, repository)
+            : throw new RefusedException(found.Refused ?? (full is null || Session.Repositories.Count == 0 ? Session.Vcs.NoRepository : VcsWords.NotInRepository(Relative(full))));
+
+    /// <summary>The Git a tool changes for the paths given, the open folder's own given none: the one repository holding them
+    /// all, where the window follows it. Refused, saying why, where one lies elsewhere.</summary>
+    private async Task<VcsController> ChangedForAsync(IReadOnlyList<string> paths)
+    {
+        await Session.Vcs.Opened;
+        VcsController? vcs = null;
+        foreach (string path in paths)
+        {
+            string full = Path.TrimEndingDirectorySeparator(Resolve(path));
+            vcs ??= (await Session.FollowedAtAsync(full)).Vcs ?? Session.Vcs;
+            if (await Session.WhyNotInAsync(vcs, full) is { } elsewhere)
+            {
+                throw new RefusedException(elsewhere);
+            }
+        }
+        return vcs ?? Session.Vcs;
+    }
 
     /// <summary>vcs_status's changes in a folder of the repository: a folder of untracked files as one entry, at most
     /// <see cref="AgentAnswers.MostFiles"/>, then how many more there are.</summary>
@@ -80,6 +109,7 @@ public sealed partial class PassengerTools
         }
         return new VcsStatus(vcs.Branch, [.. listed.Select(Listed)], conflicts, vcs.Merge.UnderWay?.English)
         {
+            Repository = vcs == Session.Vcs ? null : repository.Root,
             More = more,
             Upstream = vcs.Upstream,
             Ahead = vcs.Divergence?.Ahead,
@@ -107,8 +137,7 @@ public sealed partial class PassengerTools
         "rebase.")]
     public Task<string> VcsResolve(string path, string? take = null, string? text = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
-        VcsController vcs = Session.Vcs;
-        await vcs.Opened;
+        VcsController vcs = await ChangedForAsync([path]);
         await vcs.RefreshAsync();
         string full = Resolve(path);
         GitConflict conflict = vcs.Conflicts.FirstOrDefault(c => c.Path == full)
@@ -127,23 +156,24 @@ public sealed partial class PassengerTools
         return left == 0 ? $"{Relative(full)} resolved; no conflicts are left" : $"{Relative(full)} resolved; {Plural.Of(left, "file")} {Plural.Agreeing(left, "is", "are")} still in conflict";
     });
 
-    /// <summary>vcs_status of a file: its changes since the last commit, as the repository was read just before.</summary>
-    private async Task<string> VcsDiffAsync(string full, CancellationToken cancel)
+    /// <summary>vcs_status of a file: its changes since its repository's last commit, as that was read just before, the
+    /// repository named where it is not the open folder's.</summary>
+    private async Task<string> VcsDiffAsync(VcsController vcs, Git repository, string full, CancellationToken cancel)
     {
-        FileChange? change = Session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, full));
+        FileChange? change = vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, full));
         string name = Named(full);
         // A renamed file's diff names where it was as well as where it is.
         string? from = change?.From is { } origin ? Named(origin) : null;
         // Git's own words for a change of mode come first, as its diff says it.
         string? mode = change?.Mode?.Unified;
-        if (await Session.Vcs.BinaryChangeAsync(full) is { } binary)
+        if (await vcs.BinaryChangeAsync(full) is { } binary)
         {
             return Joined(mode, binary.Same ? null : binary.Unified(name, from));
         }
         // A side with no file (one new since the last commit, or one deleted) is /dev/null, as git names it.
-        string? head = await Session.Vcs.HeadTextAsync(full);
-        string? encoding = (await Session.Vcs.EncodingChangeAsync(full))?.English;
-        bool breaksAlike = await Session.Vcs.BreaksStoredAlikeAsync(full);
+        string? head = await vcs.HeadTextAsync(full);
+        string? encoding = (await vcs.EncodingChangeAsync(full))?.English;
+        bool breaksAlike = await vcs.BreaksStoredAlikeAsync(full);
         Passenger.App.Editors.OpenTexts texts = Editors.Texts();
         // Reading and comparing a large file would hold the person's window: the thread pool does both.
         (string diff, string? separators) = await BackgroundWork.Run(() =>
@@ -152,10 +182,10 @@ public sealed partial class PassengerTools
             return (LineDiff.Unified(head, mine, name, from, carriageReturns: !breaksAlike), LineDiff.SeparatorChanges(head ?? string.Empty, mine ?? string.Empty, breaksAlike)?.English);
         }, cancel);
         // What git's index holds of it, where it holds a change the person or a tool staged.
-        string? staged = change is { HoldsStaged: true } && await Session.Vcs.IndexTextAsync(full) is { } index
+        string? staged = change is { HoldsStaged: true } && await vcs.IndexTextAsync(full) is { } index
             ? await BackgroundWork.Run(() => LineDiff.Unified(head, index, name, from, carriageReturns: !breaksAlike), cancel) : null;
         await Session.HeldBack.ReadAgainAsync();
-        string? held = (change is null ? null : await HeldNowAsync(Session.Vcs, change)) switch
+        string? held = (change is null ? null : await HeldNowAsync(vcs, change)) switch
         {
             null => null,
             { Diff: { } whole, Hunks: { } part } when part.Count < whole.Hunks.Count =>
@@ -166,7 +196,11 @@ public sealed partial class PassengerTools
 
         string Named(string path) => Session.Folder is { } folder && PathNames.Relative(path, folder) is { } below ? below : path;
 
-        static string Joined(params string?[] parts) => parts.OfType<string>().ToArray() is { Length: > 0 } said ? string.Join('\n', said) : "No changes";
+        string Joined(params string?[] parts)
+        {
+            string said = parts.OfType<string>().ToArray() is { Length: > 0 } changes ? string.Join('\n', changes) : "No changes";
+            return vcs == Session.Vcs ? said : $"In its own repository, {repository.Root}:\n{said}";
+        }
     }
 
     [McpServerTool(Name = McpTools.VcsCommit, Title = "Commit", Destructive = true), Description(
@@ -183,8 +217,7 @@ public sealed partial class PassengerTools
         {
             throw new ArgumentException("movesFirst is empty: it is the message of the moves' own commit", nameof(movesFirst));
         }
-        VcsController vcs = Session.Vcs;
-        await vcs.Opened;
+        VcsController vcs = await ChangedForAsync([.. paths ?? [], .. lines?.Keys ?? Enumerable.Empty<string>()]);
         await vcs.RefreshAsync();
         // Every changed file by default, but those no commit takes here, each said with why.
         List<FileChange> passed = paths is null && lines is not { Count: > 0 } ? [.. vcs.Changes.Where(c => c.Kind is not ChangeKind.Unversioned && c.Uncommittable is not null)] : [];
@@ -337,14 +370,15 @@ public sealed partial class PassengerTools
 
     [McpServerTool(Name = McpTools.VcsLog, Title = "The history", ReadOnly = true), Description(
         "The newest commits (count of them, at most 500) of every branch, with their branches and tags and a signed one's signature (good, unverified, bad or " +
-        "expired, by whom and with which key). With a path, Show History's: the commits from HEAD " +
+        "expired, by whom and with which key). With a path, the commits from HEAD " +
         "that changed that file (followed through renames) or folder, each with what it did there; with startLine and endLine " +
         "too, those that changed those lines. before, a commit an answer listed, reads on: the commits after it, in the same order.")]
     public Task<ModelContextProtocol.Protocol.CallToolResult> VcsLog(int count = 20, string? path = null, int? startLine = null, int? endLine = null,
         string? before = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
-        await Session.Vcs.Opened;
-        Git repository = Session.Vcs.Repository ?? throw new InvalidOperationException(Session.Vcs.NoRepository.English);
+        string? full = path is null ? null : Resolve(path);
+        using FoundRepository found = await GitOfAsync(full);
+        (VcsController vcs, Git repository) = Holding(found, full);
         if (count < 1)
         {
             throw new ArgumentException($"count is {Numbers.Said(count)}: vcs_log lists 1 or more", nameof(count));
@@ -359,13 +393,12 @@ public sealed partial class PassengerTools
         string? after = before is null ? null : await repository.CommitNamedAsync(before)
             ?? throw new ArgumentException($"before names {before}, which is no commit here: it takes the hash of a commit vcs_log listed", nameof(before));
         IReadOnlyDictionary<string, CommitSignature?> signatures;
-        if (path is null)
+        if (full is null)
         {
             IReadOnlyList<CommitInfo> commits = After(await repository.LogAsync(await ReadingAsync(null)), c => c.Hash);
-            signatures = await Session.Vcs.Signatures.ReadAsync(repository, [.. commits.Select(c => c.Hash)]);
+            signatures = await vcs.Signatures.ReadAsync(repository, [.. commits.Select(c => c.Hash)]);
             return Held([.. commits.Select(c => Commit(c, null))], "commit", "a path narrows them to a file's or folder's", readOn: ReadOn);
         }
-        string full = Resolve(path);
         // Lines past the file's end are no lines at all, never ones not committed yet.
         if (lines is (_, int lastAsked) && !Directory.Exists(full)
             && (Editors.Find(full) is { HoldsText: true } open ? open.Text.Snapshot : Passenger.App.Editors.EditorArea.Read(full)) is { } text
@@ -374,10 +407,10 @@ public sealed partial class PassengerTools
             throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{Relative(full)} has {Plural.Of(text.LineCount, "line")}, as editor_text numbers them: endLine {lastAsked + 1} is past its end"), nameof(endLine));
         }
         // Read now, so a rename made a moment ago is followed to where the last commit has the file.
-        await Session.Vcs.RefreshAsync();
-        HistoryScope scope = await window.HistoryScopeAsync(full, lines);
+        await vcs.RefreshAsync();
+        HistoryScope scope = await window.HistoryScopeAsync(vcs, full, lines);
         IReadOnlyList<HistoryCommit> history = After(await repository.HistoryAsync(scope, await ReadingAsync(["HEAD"])), h => h.Commit.Hash);
-        signatures = await Session.Vcs.Signatures.ReadAsync(repository, [.. history.Select(h => h.Commit.Hash)]);
+        signatures = await vcs.Signatures.ReadAsync(repository, [.. history.Select(h => h.Commit.Hash)]);
         return Held([.. history.Select(h => Commit(h.Commit, h.Changes))], "commit", "a path within narrows them to its own", readOn: ReadOn);
 
         // How many commits to read: count's, and with before every one that may come before it in the log of those revisions.
@@ -1261,6 +1294,9 @@ public sealed partial class PassengerTools
 /// <summary>The branch, the changed files, what stopped for conflicts and what is under way, conflicts or none.</summary>
 public sealed record VcsStatus(string? Branch, IReadOnlyList<VcsChange> Changes, VcsConflicts? Conflicts = null, string? UnderWay = null)
 {
+    /// <summary>The repository's top, where it is another than the open folder's.</summary>
+    public string? Repository { get; init; }
+
     /// <summary>How many changes past the first ones listed were left out, and how to read them.</summary>
     public string? More { get; init; }
 

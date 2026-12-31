@@ -18,7 +18,8 @@ namespace Passenger.Tests;
 /// <summary>The git commands Passenger starts for the open files and the files moved, and which repository each is asked of
 /// where the open folder's holds another: every open file's committed text read by one git however many are open, a move
 /// told to the repository holding both its ends and to no other, a file blamed only where it was to be, and a file's bars,
-/// their popup and Rollback Lines those of the repository it lies in, also once it moved to another or that one went.</summary>
+/// their popup, Rollback Lines and every command on it, an agent's too, those of the repository it lies in, also once it
+/// moved to another or that one went.</summary>
 public sealed class GitCommandsTests : IDisposable
 {
     private readonly string folder = PathNames.Canonical(TestFolders.Create("git-commands-"));
@@ -112,6 +113,47 @@ public sealed class GitCommandsTests : IDisposable
         }
     }
 
+    /// <summary>With one repository, the commands that ask which one holds a file start no git to find it: the folders
+    /// between the file and the repository's top answer.</summary>
+    [AvaloniaFact]
+    public void With_one_repository_no_command_asks_git_which_one_holds_a_file()
+    {
+        string path = TestFolders.Write(folder, Path.Combine("deep", "er", "Shop.cs"), Code("Shop"));
+        string named = Path.Combine("deep", "er", "Shop.cs");
+        TestGit.Init(folder);
+        TestGit.Run(folder, "branch", Side);
+        string notes = TestFolders.Write(folder, Path.Combine("deep", "Notes.txt"), "notes\n");
+        MainWindow window = Ui.OpenFolder(folder, languageServer: false);
+        window.Confirm = (_, _, _) => Task.FromResult(true);
+        PassengerTools agents = new(window);
+        window.OpenFile(path);
+        TypeOnLineFive(window);
+        window.EditorArea.SaveAll();
+        Ui.Settle();
+        string[] asked = Started(folder, string.Empty, () =>
+        {
+            window.Perform(AppActions.CompareWithBranch);
+            ChooseSide(window);
+            OpenDiffs.Landed(window, $"Shop.cs beside {Side}'s").Close();
+            Assert.NotNull(Ui.Await(window.ShowHistoryAsync(path), "Shop.cs's history"));
+            Ui.Await(Waited(window.ToggleAnnotationsAsync(window.EditorArea.Active!)), "Shop.cs's annotations");
+            window.Activate();
+            Ui.Await(agents.VcsStatus(named), "vcs_status of Shop.cs");
+            Ui.Await(agents.VcsLog(path: named), "vcs_log of Shop.cs");
+            Ui.Await(agents.VcsCommit("Changed", paths: [named]), "a commit of Shop.cs");
+            Assert.True(Ui.Await(window.GetFromAsync(Side, Side, [(path, path, null)]), $"Shop.cs taken from {Side}").Succeeded, $"Get from Branch said '{window.Status}'");
+            window.OpenFile(notes);
+            Ui.Settle();
+            window.Perform(AppActions.AddToGitIgnore);
+            Ui.WaitFor(() => File.Exists(Path.Combine(folder, ".gitignore")), () => $"Notes.txt ignored, where the status bar says '{window.Status}'");
+            Ui.Await(window.Vcs.RefreshAsync(), "the status with Notes.txt ignored");
+            Ui.Await(Waited(window.GoToIgnoringLineAsync(notes)), "the line ignoring Notes.txt");
+        });
+        Assert.True(asked.Any(c => c.Contains("check-ignore", StringComparison.Ordinal)) && !asked.Any(c => c.Contains("--show-toplevel", StringComparison.Ordinal)),
+            $"Commands on files of the one repository there is asked which holds them, by git {Said(asked)}");
+        window.Close();
+    }
+
     /// <summary>A folder holding a repository below its own, in one window: each step leaves the files as it found them.
     /// Another in TFVC's own store is none of the person's.</summary>
     [AvaloniaFact]
@@ -137,6 +179,23 @@ public sealed class GitCommandsTests : IDisposable
         Flow.Step("a file moved to another repository is in neither index and its bars are of the one it came to", () => A_file_moved_to_another_repository_is_in_neither_index_and_its_bars_are_of_the_one_it_came_to(window, inner));
         Flow.Step("the second repository's Git taken away leaves every file to the folder's own until it is back", () => The_second_repositorys_Git_taken_away_leaves_every_file_to_the_folders_own_until_it_is_back(window, inner));
         Flow.Step("the second repository's folder renamed and put back has its files' bars again", () => The_second_repositorys_folder_renamed_and_put_back_has_its_files_bars_again(window, inner));
+
+        // A branch of one name in each, whose commit in the folder's own has nothing of lib.
+        TestGit.Run(folder, "branch", Side);
+        string blob = TestGit.Feed(Lib, SideCode, "hash-object", "-w", "--stdin").Trim();
+        string tree = TestGit.Feed(Lib, $"100644 blob {blob}\tLib.cs\n", "mktree").Trim();
+        TestGit.Run(Lib, "branch", Side, TestGit.Run(Lib, "commit-tree", tree, "-p", "HEAD", "-m", "Side").Trim());
+        Flow.Step("Get from Branch takes the version of the file's own repository and trashes no file another holds", () => Get_from_Branch_takes_the_files_own_repositorys_version(window));
+        Flow.Step("Compare with Branch compares with the branch of the file's own repository", () => Compare_with_Branch_compares_with_the_files_own_repositorys_branch(window));
+        Flow.Step("Compare with Revision lists the commits of the file's own repository", () => Compare_with_Revision_lists_the_files_own_repositorys_commits(window));
+        Flow.Step("Show History and for Selection say which repository a file is in where the Git window has none of it", () => Show_History_says_which_repository_a_file_is_in(window));
+        Flow.Step("Add to .gitignore and Go to Ignoring Line are of the .gitignore of the file's own repository", () => Ignoring_is_of_the_files_own_repositorys_gitignore(window, inner));
+        Flow.Step("Annotate, its menu item and a blamed line's commit are of the file's own repository", () => Annotations_are_of_the_files_own_repository(window, inner));
+        Flow.Step("coming back in front reads every repository and its open files again", () => Coming_back_in_front_reads_every_repository_again(window, inner));
+        Flow.Step("an agent's vcs_status and vcs_log answer of the file's own repository, naming it", () => An_agents_status_and_log_are_of_the_files_own_repository(window));
+        Flow.Step("an agent's vcs_commit commits in the file's own repository, and refuses files of two", () => An_agents_commit_is_in_the_files_own_repository_and_of_one_alone(window, inner));
+        Flow.Step("an agent's vcs_resolve resolves a conflict of the file's own repository", () => An_agents_resolve_is_of_the_files_own_repository(window, inner));
+        Flow.Step("a file of a repository the window does not follow is read of it and changed by no command", () => A_file_of_a_repository_not_followed_is_read_of_it_and_changed_by_no_command(window));
         window.Close();
     }
 
@@ -307,6 +366,239 @@ public sealed class GitCommandsTests : IDisposable
         window.EditorArea.SaveAll();
     }
 
+    private void Get_from_Branch_takes_the_files_own_repositorys_version(MainWindow window)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        window.OpenFile(path);
+        Assert.True(window.Perform(AppActions.GetFromBranch), window.Status);
+        ChooseSide(window);
+        Ui.WaitFor(() => !File.Exists(path) || File.ReadAllText(path) != Code("Lib"), () => $"Lib.cs taken from {Side}, where the status bar says '{window.Status}'");
+        Assert.True(File.Exists(path), $"Get from Branch sent Lib.cs to the Trash, as the folder's own {Side} has no such file");
+        Assert.Equal(SideCode, File.ReadAllText(path));
+        UndoInLib(window, "Get from Branch");
+
+        // From the Git window, whose revisions are the folder's own.
+        VcsOutcome other = Ui.Await(window.GetFromAsync(Side, Side, [(path, path, null)]), "Lib.cs asked of the folder's own branch");
+        Assert.True(!other.Succeeded && File.Exists(path), $"A revision of the folder's own repository, which has nothing of lib, sent Lib.cs to the Trash: {other.Message}");
+        Assert.Equal(InLib, other.Message);
+    }
+
+    private void Compare_with_Branch_compares_with_the_files_own_repositorys_branch(MainWindow window)
+    {
+        window.OpenFile(Path.Combine(Lib, "Lib.cs"));
+        Assert.True(window.Perform(AppActions.CompareWithBranch), window.Status);
+        ChooseSide(window);
+        IDiffHost diff = OpenDiffs.Landed(window, $"Lib.cs beside {Side}'s");
+        Assert.Equal(SideCode, OpenDiffs.ViewOf(diff).Left.Document.Snapshot.ToString());
+        diff.Close();
+    }
+
+    private void Compare_with_Revision_lists_the_files_own_repositorys_commits(MainWindow window)
+    {
+        window.OpenFile(Path.Combine(Lib, "Lib.cs"));
+        TypeOnLineFive(window);
+        Assert.True(window.Perform(AppActions.CompareWithRevision), window.Status);
+        Ui.Settle();
+        ChoicePopup popup = Assert.IsType<ChoicePopup>(window.Popup);
+        Assert.True(popup.Rows.Count == 1, $"Compare with Revision of Lib.cs, which one commit of lib made, lists {popup.Rows.Count}");
+        Ui.Press(window, "ENTER");
+        IDiffHost diff = OpenDiffs.Landed(window, "Lib.cs beside its commit's");
+        DiffView view = OpenDiffs.ViewOf(diff);
+        Assert.True(view.Left.Document.Snapshot.ToString() == Code("Lib") && view.Hunks.Count == 1, "Lib.cs was compared with other than its commit's text");
+        diff.Close();
+        UndoInLib(window, "what was typed");
+    }
+
+    private void Show_History_says_which_repository_a_file_is_in(MainWindow window)
+    {
+        string shop = Path.Combine(folder, "Shop.cs");
+        string said = VcsWords.InAnotherRepository("Lib.cs", "lib").Shown;
+        foreach (string action in (string[])[AppActions.ShowHistory, AppActions.ShowHistoryForSelection])
+        {
+            window.OpenFile(shop);
+            Assert.NotNull(Ui.Await(window.ShowHistoryAsync(shop), "Shop.cs's history"));
+            window.OpenFile(Path.Combine(Lib, "Lib.cs"));
+            Assert.NotEqual(said, window.Status);
+            Assert.True(window.Perform(action), window.Status);
+            Ui.WaitFor(() => window.Status == said, () => $"{action} of Lib.cs, none of the Git window's repository, refused saying so, where the status bar says '{window.Status}'");
+        }
+        Assert.Null(Ui.Await(window.ShowHistoryAsync(Path.Combine(Lib, "Lib.cs")), "Lib.cs's history"));
+    }
+
+    private void Ignoring_is_of_the_files_own_repositorys_gitignore(MainWindow window, VcsController inner)
+    {
+        string notes = TestFolders.Write(Lib, "Notes.txt", "notes\n");
+        string ignore = Path.Combine(Lib, ".gitignore");
+        Ui.Await(inner.RefreshAsync(), "lib's status");
+        window.OpenFile(notes);
+        Assert.True(window.Perform(AppActions.AddToGitIgnore), $"Add to .gitignore is greyed on a file lib does not track: {window.Status}");
+        Ui.WaitFor(() => File.Exists(ignore), () => $"a line of lib's own .gitignore, where the status bar says '{window.Status}'");
+        Assert.Equal("/Notes.txt\n", File.ReadAllText(ignore));
+        Assert.Equal(Ignored, File.ReadAllText(Path.Combine(folder, ".gitignore")));
+        Ui.WaitFor(() => inner.Changes is [{ Name: ".gitignore" }], () => $"Notes.txt ignored by lib, where it lists {Listed(inner)}");
+
+        window.OpenFile(notes);
+        Assert.True(window.Perform(AppActions.GoToIgnoringLine), window.Status);
+        Ui.WaitFor(() => window.EditorArea.Active?.Name == ".gitignore", () => $"the line ignoring Notes.txt opened, where the status bar says '{window.Status}'");
+        Assert.True(window.EditorArea.Active!.Path == ignore, $"Go to Ignoring Line went to {window.EditorArea.Active.Path}, which decides nothing in lib");
+        // lib's top is a folder of the folder's own, whose .gitignore leaves it out.
+        Ui.Await(Waited(window.GoToIgnoringLineAsync(Lib)), "the line ignoring lib");
+        Assert.Equal(Path.Combine(folder, ".gitignore"), window.EditorArea.Active!.Path);
+
+        TakeBack(window, "the line added", from: notes, () => !File.Exists(ignore));
+        File.Delete(notes);
+        Ui.Await(inner.RefreshAsync(), "lib's status again");
+        Ui.WaitFor(() => inner.Changes.Count == 0, () => $"lib unchanged again, where it lists {Listed(inner)}");
+    }
+
+    private void Annotations_are_of_the_files_own_repository(MainWindow window, VcsController inner)
+    {
+        window.OpenFile(Path.Combine(Lib, "Lib.cs"));
+        Ui.Settle();
+        CodeEditor editor = window.EditorArea.CodeEditor;
+        OpenDocument document = window.EditorArea.Active!;
+        Assert.True(window.Perform(AppActions.Annotate), window.Status);
+        Ui.Landed(() => inner.IsAnnotated(document) && document.GutterAnnotations.Count > 0, $"Lib.cs's annotations, where the status bar says '{window.Status}'");
+        string commit = TestGit.Run(Lib, "rev-parse", "HEAD").Trim();
+        Assert.Equal(commit, inner.BlameOf(document)![0].Hash);
+
+        Ui.Click(editor, new Avalonia.Point(10, editor.PointOf(0).Y + (editor.LineHeight / 2)), settle: false);
+        Ui.WaitFor(() => window.Status?.Contains(GitHashes.Short(commit)!, StringComparison.Ordinal) == true, () => $"the commit of Lib.cs's first line said, where the status bar says '{window.Status}'");
+        Assert.True(window.GitLog.Selected?.Hash != commit, "The Git window's log, the folder's own repository's, chose a commit of lib's");
+
+        // The gutter's menu, whose last item closes them, as they are open in lib.
+        Ui.RightClick(editor, editor.GutterColumnPoint(editor.Gutter!.Changes, 1));
+        ContextMenu menu = window.OpenContextMenu ?? throw new Xunit.Sdk.XunitException("A right-click on the gutter opened no menu");
+        Ui.Choose(menu, VcsWords.CloseAnnotations.Shown);
+        Ui.WaitFor(() => !inner.IsAnnotated(document) && document.GutterAnnotations.Count == 0, "Lib.cs's annotations closed from the gutter's menu");
+    }
+
+    private void Coming_back_in_front_reads_every_repository_again(MainWindow window, VcsController inner)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        window.OpenFile(path);
+        OpenDocument document = window.EditorArea.Active!;
+        window.Hide();
+        using (window.FolderWatcher!.Deaf())
+        {
+            File.WriteAllText(path, SideCode);
+            window.Show();
+            window.Activate();
+            Ui.WaitFor(() => document.Text.Snapshot.ToString() == SideCode && inner.Changes is [{ Kind: ChangeKind.Modified }],
+                () => $"Lib.cs, written while the window was behind and unheard, taken from disk and listed as changed as the window came back, where lib lists {Listed(inner)}");
+            File.WriteAllText(path, Code("Lib"));
+        }
+        window.Activate();
+        Ui.WaitFor(() => document.Text.Snapshot.ToString() == Code("Lib") && inner.Changes.Count == 0, () => $"Lib.cs as committed again, where lib lists {Listed(inner)}");
+    }
+
+    private void An_agents_status_and_log_are_of_the_files_own_repository(MainWindow window)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        string named = Path.Combine("lib", "Lib.cs");
+        PassengerTools agents = new(window);
+        // Open, its text would be the editor's, which follows the disk in a while.
+        window.EditorArea.CloseAll();
+        File.WriteAllText(path, SideCode);
+        string diff = Assert.IsType<string>(Ui.Await(agents.VcsStatus(named), "vcs_status of Lib.cs"));
+        Assert.True(diff.Contains(Lib, StringComparison.Ordinal) && diff.Contains("-    void Add() { count++; }", StringComparison.Ordinal),
+            $"vcs_status of a file of lib is not its change since lib's last commit, or names no other repository:\n{diff}");
+        Passenger.App.Mcp.VcsStatus held = Assert.IsType<Passenger.App.Mcp.VcsStatus>(Ui.Await(agents.VcsStatus("lib"), "vcs_status of lib"));
+        Assert.True(held.Repository == Lib && held.Changes is [{ Kind: "modified" }], $"vcs_status of lib is of {held.Repository ?? "the folder's own"}, with {held.Changes.Count} changes");
+        Assert.Null(Assert.IsType<Passenger.App.Mcp.VcsStatus>(Ui.Await(agents.VcsStatus(), "the folder's own status")).Repository);
+        File.WriteAllText(path, Code("Lib"));
+
+        ModelContextProtocol.Protocol.CallToolResult log = Ui.Await(agents.VcsLog(path: named), "vcs_log of Lib.cs");
+        string said = string.Join('\n', log.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(c => c.Text));
+        Assert.True(said.Contains(TestGit.Run(Lib, "rev-parse", "HEAD").Trim()[..7], StringComparison.Ordinal), $"vcs_log of a file of lib lists no commit of lib's: {said}");
+    }
+
+    private void An_agents_commit_is_in_the_files_own_repository_and_of_one_alone(MainWindow window, VcsController inner)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        string named = Path.Combine("lib", "Lib.cs");
+        string own = TestGit.Run(folder, "rev-parse", "HEAD");
+        string first = TestGit.Run(Lib, "rev-parse", "HEAD");
+        PassengerTools agents = new(window);
+        // Open, its text would be the editor's, which follows the disk in a while.
+        window.EditorArea.CloseAll();
+        File.WriteAllText(path, SideCode);
+        Assert.Equal(VcsWords.InAnotherRepository("Shop.cs", Path.GetFileName(folder)).English,
+            Refused(() => Ui.Await(agents.VcsCommit("Both", paths: [named, "Shop.cs"]), "a commit of two repositories' files")));
+        Assert.True(TestGit.Run(Lib, "rev-parse", "HEAD") == first, "A commit refused was made in lib");
+        Ui.Await(agents.VcsCommit(paths: [named], stage: true), "Lib.cs staged");
+        Assert.Equal("M  Lib.cs", TestGit.Run(Lib, "status", "--porcelain").Trim());
+        Ui.Await(agents.VcsCommit("The agent's", paths: [named]), "the agent's commit");
+        Assert.Equal("The agent's", TestGit.Run(Lib, "log", "-1", "--format=%s").Trim());
+        Assert.True(TestGit.Run(folder, "rev-parse", "HEAD") == own, "A commit of lib's file moved the folder's own HEAD");
+        TestGit.Run(Lib, "reset", "-q", "--hard", first.Trim());
+        Ui.Await(inner.RefreshAsync(), "lib's status again");
+        Assert.True(inner.Changes.Count == 0 && File.ReadAllText(path) == Code("Lib"), $"lib is not as it was, listing {Listed(inner)}");
+    }
+
+    private void An_agents_resolve_is_of_the_files_own_repository(MainWindow window, VcsController inner)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        string mine = TestGit.Run(Lib, "rev-parse", "HEAD:Lib.cs").Trim();
+        string theirs = TestGit.Run(Lib, "rev-parse", $"{Side}:Lib.cs").Trim();
+        TestGit.Feed(Lib, $"0 {new string('0', mine.Length)}\tLib.cs\n100644 {mine} 1\tLib.cs\n100644 {mine} 2\tLib.cs\n100644 {theirs} 3\tLib.cs\n", "update-index", "--index-info");
+        PassengerTools agents = new(window);
+        window.EditorArea.CloseAll();
+        Ui.Await(agents.VcsResolve(Path.Combine("lib", "Lib.cs"), take: "theirs"), "Lib.cs resolved");
+        Assert.True(File.ReadAllText(path) == SideCode && inner.Conflicts.Count == 0, "vcs_resolve left Lib.cs in conflict, or as it was");
+        TestGit.Run(Lib, "reset", "-q", "--hard");
+        Ui.Await(inner.RefreshAsync(), "lib's status again");
+        Assert.True(inner.Changes.Count == 0, $"lib is not as it was, listing {Listed(inner)}");
+    }
+
+    private void A_file_of_a_repository_not_followed_is_read_of_it_and_changed_by_no_command(MainWindow window)
+    {
+        string late = Path.Combine(folder, "late");
+        string path = TestFolders.Write(late, "Late.cs", Code("Late"));
+        string named = Path.Combine("late", "Late.cs");
+        TestGit.Init(late);
+        TestFolders.Write(late, "Late.cs", Code("Later"));
+        string elsewhere = VcsWords.InAnotherRepository("Late.cs", "late").English;
+        window.OpenFile(path);
+        Assert.True(window.Perform(AppActions.GetFromBranch), window.Status);
+        Ui.WaitFor(() => window.Popup is ChoicePopup || window.Status == VcsWords.InAnotherRepository("Late.cs", "late").Shown, () => $"Get from Branch answered, where the status bar says '{window.Status}'");
+        Assert.True(window.Popup is null, "Get from Branch offers the folder's own branches for a file that repository has nothing of");
+        VcsOutcome taken = Ui.Await(window.GetFromAsync(Side, Side, [(path, path, null)]), "Late.cs asked of the folder's own branch");
+        Assert.True(!taken.Succeeded && taken.Message == elsewhere && File.Exists(path), $"Get from Branch of a file the folder's own repository has nothing of: {taken.Message}");
+        PassengerTools agents = new(window);
+        Assert.Contains("class Later", Assert.IsType<string>(Ui.Await(agents.VcsStatus(named), "vcs_status of Late.cs")), StringComparison.Ordinal);
+        Assert.Equal(elsewhere, Refused(() => Ui.Await(agents.VcsCommit("Late", paths: [named]), "a commit of Late.cs")));
+        Assert.Equal(elsewhere, Refused(() => Ui.Await(agents.VcsResolve(named, take: "yours"), "Late.cs resolved")));
+        window.EditorArea.CloseAll();
+        TestFolders.Delete(late);
+    }
+
+    /// <summary>The branch both repositories have, and lib's text of Lib.cs there.</summary>
+    private const string Side = "side";
+    private static readonly string SideCode = Code("Lib").Replace("count++", "count += 3", StringComparison.Ordinal);
+
+    /// <summary>What a command of the folder's own repository says of lib's file.</summary>
+    private static string InLib => VcsWords.InAnotherRepository("Lib.cs", "lib").English;
+
+    /// <summary>What an agent's call was refused with.</summary>
+    private static string Refused(Action call) => Assert.Throws<ModelContextProtocol.McpException>(call).Message;
+
+    private static async Task<bool> Waited(Task work)
+    {
+        await work;
+        return true;
+    }
+
+    /// <summary>Chooses <see cref="Side"/> in the popup of branches and tags just asked for.</summary>
+    private static void ChooseSide(MainWindow window)
+    {
+        Ui.Settle();
+        Assert.IsType<ChoicePopup>(window.Popup);
+        window.KeyTextInput(Side);
+        Ui.Settle();
+        Ui.Press(window, "ENTER");
+    }
+
     /// <summary>Types into the open file, whichever part of the window had the keys.</summary>
     private static void TypeOnLineFive(MainWindow window)
     {
@@ -323,6 +615,17 @@ public sealed class GitCommandsTests : IDisposable
         Ui.ClickRow(window, window.ExplorerView.Tree.Rows.Single(r => r.Path == from));
         Ui.Run(window, EditorActions.Undo);
         Ui.WaitFor(back, () => $"Undo to take {what} back, where the status bar says '{window.Status}'");
+    }
+
+    /// <summary>Undo in the editor of Lib.cs, whose own step a change of it alone is, saved as it was.</summary>
+    private void UndoInLib(MainWindow window, string what)
+    {
+        string path = Path.Combine(Lib, "Lib.cs");
+        window.OpenFile(path);
+        window.Perform(AppActions.FocusEditor);
+        Ui.Run(window, EditorActions.Undo);
+        window.EditorArea.SaveAll();
+        Ui.WaitFor(() => File.ReadAllText(path) == Code("Lib"), () => $"Undo to take {what} back in Lib.cs, where the status bar says '{window.Status}'");
     }
 
     /// <summary>Has lib's git, its index written, wait for a file, a minute at most, which is given: the write is surely

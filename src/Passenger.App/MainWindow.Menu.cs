@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using Passenger.App.Settings;
+using Passenger.App.Vcs;
 using Passenger.Core;
 using Passenger.Editor;
 
@@ -47,7 +48,10 @@ public partial class MainWindow
             BuildMenuBar();
         }
         signposts?.FollowLanguage();
-        session.Vcs.FollowLanguage();
+        foreach (VcsController vcs in (VcsController[])[session.Vcs, .. session.Others])
+        {
+            vcs.FollowLanguage();
+        }
         foreach (Visual within in (Visual[])[this, .. OwnedWindows])
         {
             ActionTips.Follow(within);

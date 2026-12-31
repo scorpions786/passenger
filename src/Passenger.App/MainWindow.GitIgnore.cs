@@ -13,27 +13,35 @@ public partial class MainWindow
     {
         actions!.Add(new IdeAction(AppActions.AddToGitIgnore, ActionTitles.AddToGitIgnore, ActionGroups.Git, context => IdeErrors.Observe(IgnoreAsync(Target(context, fileOnly: false)!)))
         {
-            WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : WhyNoTarget(context, fileOnly: false))
+            WhyNot = context => NeedsFolder(context) ?? WhyNoLister(Target(context, fileOnly: false)) ?? WhyNoTarget(context, fileOnly: false)
                 ?? (Unversioned(Target(context, fileOnly: false)!) ? null : Refusals.NotUnversioned),
             Menus = [new MenuPlace("Git", 2, 10)],
         });
         actions!.Add(new IdeAction(AppActions.GoToIgnoringLine, ActionTitles.GoToIgnoringLine, ActionGroups.Git, context => IdeErrors.Observe(GoToIgnoringLineAsync(Target(context, fileOnly: false)!)))
         {
-            WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : WhyNoTarget(context, fileOnly: false)),
+            WhyNot = context => NeedsFolder(context) ?? WhyNoLister(Target(context, fileOnly: false)) ?? WhyNoTarget(context, fileOnly: false),
             Menus = [new MenuPlace("Git", 2, 11)],
             Words = ["Why ignored", "check-ignore", ".gitignore"],
         });
 
+        // The .gitignore files that decide a path are those of the repository listing it.
+        Words? WhyNoLister(string? path) => (path is null ? session.Vcs : session.ListerOf(path)) is { Repository: null } none ? none.NoRepository : null;
+
         // Unversioned as the Commit window lists it: the path itself, or a file under the folder.
-        bool Unversioned(string path) => session.Vcs.Changes.Any(c => c.Kind == ChangeKind.Unversioned && (PathNames.Same(c.Path, path) || PathNames.IsUnder(c.Path, path)));
+        bool Unversioned(string path) => session.ListerOf(path).Changes.Any(c => c.Kind == ChangeKind.Unversioned && (PathNames.Same(c.Path, path) || PathNames.IsUnder(c.Path, path)));
     }
 
     /// <summary>Go to Ignoring Line: the ignore file's line git says decides a path opened at that line, and what it decides
-    /// said: ignored, kept by a <c>!</c> line, matched though tracked, or matched by no line.</summary>
+    /// said: ignored, kept by a <c>!</c> line, matched though tracked, or matched by no line. Git is asked in the repository
+    /// listing the path; why is said where the session follows none.</summary>
     public async Task GoToIgnoringLineAsync(string path)
     {
-        if (session.Vcs.Repository is not { } git)
+        // Another repository's top is a folder of the one above it, which alone may ignore it.
+        VcsController lister = session.ListerOf(path);
+        (VcsController? vcs, Words? why) = lister == session.VcsFor(path) ? await session.FollowedAtAsync(path) : (lister, null);
+        if (vcs?.Repository is not { } git)
         {
+            status.Text = why ?? lister.NoRepository;
             return;
         }
         string name = PathNames.Shown(path, Folder);

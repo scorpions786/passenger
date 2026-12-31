@@ -363,8 +363,10 @@ pointer's "never" is a rule.
   file nor box, and a box never stages: a staged file is tagged (`ChangedFileRow.ShowStaged`) and goes in as staged
   (`VcsController.GoesInAsStaged`, through `Git.CommitApartAsync`'s private index), for `vcs_commit` too; moves reach
   the index through `ProjectSession.Moved`, which tells the repository holding both ends, never one git per file; the
-  Git an open file follows `ProjectSession.VcsFor`, its bars, comparison and blame `TrackedFiles` over what is stored
-  of it (`IBaseTexts`); an agent's commit lines `PartialCommit`; what the Commit window holds back
+  Git an open file follows `ProjectSession.VcsFor`, a command's on a path `RepositoryAtAsync` to read of it,
+  `FollowedAtAsync` to change it, a revision's asked `WhyNotInAsync` first, never `session.Vcs` alone; its bars,
+  comparison and blame `TrackedFiles` over what is stored of it (`IBaseTexts`); an agent's commit lines `PartialCommit`;
+  what the Commit window holds back
   `HeldBack` (a change by its hash, never its text; through a stash until `KeptUnchanged`; one check, `NowAsync`, for
   the window, `vcs_commit` and `vcs_status`; a window keeping no state reads the person's unwritten, `ReadFrom`); a merge with
   changes in its way `MainWindow.MergeWithChangesAsync`; a project holding a package of a family

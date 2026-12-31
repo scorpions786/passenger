@@ -1836,6 +1836,78 @@ public sealed class ProjectSession : IAsyncDisposable
     public VcsController VcsFor(string path) =>
         others.Where(o => o.Repository is { } other && PathNames.Within(path, other.Root)).MaxBy(o => o.Repository!.Root.Length) ?? Vcs;
 
+    /// <summary>The Git of the repository a file or folder lies in, as git finds it there: the folder's own, another the
+    /// folder holds, or, for one of neither (a repository beside the folder, a submodule's file), one opened for the asker
+    /// alone, which ends with the answer. None where git finds none there, with why where it refused the one it found.</summary>
+    public async Task<FoundRepository> RepositoryAtAsync(string path)
+    {
+        (VcsController? followed, Passenger.Vcs.GitLookup? found) = await LookedForAsync(path);
+        if (followed is not null || found?.Tree is not { } tree)
+        {
+            return new FoundRepository(followed, found?.Refused);
+        }
+        VcsController own = new() { Work = setup.Work, Watching = setup.Watching };
+        await own.OpenAsync(tree.Root);
+        return new FoundRepository(own.Repository is null ? null : own, own.Refused, own);
+    }
+
+    /// <summary>The Git of the repository a file or folder lies in, where the session follows it (the folder's own, or another
+    /// the folder holds); else null, with why: in another repository, in none, or git's words where it refused one.</summary>
+    public async Task<(VcsController? Vcs, Words? Why)> FollowedAtAsync(string path)
+    {
+        (VcsController? followed, Passenger.Vcs.GitLookup? found) = await LookedForAsync(path);
+        return followed is not null ? (followed, null)
+            : (null, found?.Tree is { } tree ? VcsWords.InAnotherRepository(Path.GetFileName(path), PathNames.Shown(tree.Root, Folder))
+                : found?.Refused ?? (Repositories.Count == 0 ? Vcs.NoRepository : VcsWords.NotInRepository(Path.GetFileName(path))));
+    }
+
+    /// <summary>Why a file or folder is not of a repository the session follows: it lies in another, in none, or in that one
+    /// by a link's path, which its git knows nothing of; null where it is that one's.</summary>
+    public async Task<Words?> WhyNotInAsync(VcsController vcs, string path)
+    {
+        (VcsController? followed, Words? why) = await FollowedAtAsync(path);
+        return followed?.Repository is not { } holding ? why ?? vcs.NoRepository
+            : followed != vcs ? VcsWords.InAnotherRepository(Path.GetFileName(path), PathNames.Shown(holding.Root, Folder))
+            : holding.IsInside(path) ? null : VcsWords.NotInRepository(Path.GetFileName(path));
+    }
+
+    /// <summary>The followed Git holding a file or folder, else what git finds where it lies (where it lay, deleted), asked
+    /// only where a <c>.git</c> lies on the way up to it: a submodule's top is its repository's, one of its files.</summary>
+    private async Task<(VcsController? Followed, Passenger.Vcs.GitLookup? Found)> LookedForAsync(string path)
+    {
+        UiThread.Check();
+        await Vcs.Opened;
+        if (Repositories.FirstOrDefault(r => r.Submodules.Contains(path, PathNames.Comparer)) is { } above)
+        {
+            return (above, null);
+        }
+        VcsController nearest = VcsFor(path);
+        string? top = nearest.Repository is { } repository && PathNames.Within(path, repository.Root) ? repository.Root : null;
+        // At once within a known top, a few folders, so with one repository a command answers as soon as it is asked.
+        if ((top is null ? await BackgroundWork.Run(() => LooksIn(path, null)) : LooksIn(path, top)) is not { } there)
+        {
+            return (top is null ? null : nearest, null);
+        }
+        Passenger.Vcs.GitLookup found = await Passenger.Vcs.Git.OpenAsync(there);
+        return (found.Tree is { } tree ? Repositories.FirstOrDefault(r => PathNames.Same(r.Repository!.Root, tree.Root)) : null, found);
+    }
+
+    /// <summary>The nearest folder of a path that is there, for git to look from, where a <c>.git</c> lies between the path
+    /// and <paramref name="top"/>, the top of the repository known to hold it, or anywhere over it with none; else null.</summary>
+    private static string? LooksIn(string path, string? top)
+    {
+        string? there = null;
+        for (string? at = path; at is not null && !(top is not null && PathNames.Same(at, top)); at = Path.GetDirectoryName(at))
+        {
+            there ??= Directory.Exists(at) ? at : null;
+            if (there is not null && Path.Exists(Path.Join(at, ".git")))
+            {
+                return there;
+            }
+        }
+        return null;
+    }
+
     /// <summary>The Git an open file follows, which its change bars are of.</summary>
     public VcsController VcsFor(OpenDocument document) => following.GetValueOrDefault(document) ?? VcsFor(document.Path);
 
@@ -1862,7 +1934,7 @@ public sealed class ProjectSession : IAsyncDisposable
 
     /// <summary>The Git whose repository lists a path among its files: the innermost of the others it lies under, else the
     /// folder's own, which another's top folder is still a folder of.</summary>
-    private VcsController ListerOf(string path) =>
+    public VcsController ListerOf(string path) =>
         others.Where(o => o.Repository is { } other && PathNames.IsUnder(path, other.Root)).MaxBy(o => o.Repository!.Root.Length) ?? Vcs;
 
     /// <summary>Ends once every move heard so far is in its repository's index (<see cref="VcsController.MovesIndexed"/>).</summary>
@@ -3123,4 +3195,11 @@ public sealed class ProjectSession : IAsyncDisposable
             }
         });
     }
+}
+
+/// <summary>The Git of the repository a path lies in (<see cref="ProjectSession.RepositoryAtAsync"/>), none where it lies in
+/// none, with why where git refused the one it found; one opened for the asker alone ends with this.</summary>
+public sealed record FoundRepository(VcsController? Vcs, Words? Refused, VcsController? Lent = null) : IDisposable
+{
+    public void Dispose() => Lent?.Dispose();
 }

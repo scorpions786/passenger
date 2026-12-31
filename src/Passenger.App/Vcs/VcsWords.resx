@@ -2046,6 +2046,10 @@ Undo brings it back while git keeps its commit.</value>
     <value>{file} is not in the Git repository</value>
     <comment>Why Git has no history to show of a file or folder: it is outside the folder's repository.</comment>
   </data>
+  <data name="InAnotherRepository" xml:space="preserve">
+    <value>{file} is in another Git repository, {folder}</value>
+    <comment>Why a Git command does nothing with a file or folder (its name): it is in another repository than the one the command works in, named by its top folder, as a path.</comment>
+  </data>
   <data name="SelectionHistoryNeedsFile" xml:space="preserve">
     <value>Show History for Selection needs a file, not a folder</value>
     <comment>Why Show History for Selection has nothing to show: it was asked of a folder.</comment>
