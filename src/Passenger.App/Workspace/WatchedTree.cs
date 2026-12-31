@@ -67,9 +67,9 @@ public abstract class WatchedTree : IDisposable
     /// made before then was made is one it kept from before.</summary>
     private DateTime began;
 
-    /// <summary>The paths found changed by listing a folder again in the last moments, each with its last write then (none
-    /// for one gone), so its own change heard late is not handed over twice.</summary>
-    private readonly Dictionary<string, (DateTime Written, DateTime At)> handed = new(StringComparer.Ordinal);
+    /// <summary>The paths found changed by listing a folder again in the last moments, each as it stood then, so its own
+    /// change heard late is not handed over twice; one gone only until a walk finds it there again (<see cref="StandAgain"/>).</summary>
+    private readonly Dictionary<string, (Standing As, DateTime At)> handed = new(StringComparer.Ordinal);
 
     /// <summary>The changes heard in each batch handed over in the last <see cref="Burst"/>, and in the one gathering, each by
     /// when it was handed over, a timestamp of <see cref="Stopwatch.GetTimestamp"/>'s.</summary>
@@ -1096,6 +1096,7 @@ public abstract class WatchedTree : IDisposable
                 continue;
             }
             string[] paths = Paths(at, entries.Entries);
+            StandAgain(paths);
             Keep(at, entries.Stamp, Recorded(at, entries.Entries, paths));
             for (int i = 0; i < paths.Length; i++)
             {
@@ -1544,7 +1545,7 @@ public abstract class WatchedTree : IDisposable
     {
         lock (gate)
         {
-            handed[canonical] = (Written(path), DateTime.UtcNow);
+            handed[canonical] = (Standing.Now(path), DateTime.UtcNow);
         }
         Note(path, created, heard: false);
     }
@@ -1776,7 +1777,7 @@ public abstract class WatchedTree : IDisposable
                 Prune(heardAt, since);
             }
             Prune(touched, since);
-            foreach ((string path, (DateTime _, DateTime at)) in handed)
+            foreach ((string path, (Standing _, DateTime at)) in handed)
             {
                 if (at < since)
                 {
@@ -1803,11 +1804,11 @@ public abstract class WatchedTree : IDisposable
         }
     }
 
-    /// <summary>Whether a path's change heard now was handed over already, found by listing its folder again: the file as
-    /// it was then, or still gone. Asked once, as the change it was found for is heard once.</summary>
+    /// <summary>Whether a path's change heard now was handed over already, found by listing its folder again: the path stands
+    /// as it did then. Asked once, as the change it was found for is heard once.</summary>
     private bool WasHanded(string canonical, string path)
     {
-        (DateTime Written, DateTime At) found;
+        (Standing As, DateTime At) found;
         lock (gate)
         {
             if (handed.Count == 0 || !handed.Remove(canonical, out found))
@@ -1815,11 +1816,37 @@ public abstract class WatchedTree : IDisposable
                 return false;
             }
         }
-        return found.Written == Written(path);
+        return found.As == Standing.Now(path);
     }
 
-    /// <summary>A file's last write, or none for a path that is not a file.</summary>
-    protected static DateTime Written(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+    /// <summary>Lets go of each of a folder's entries kept as found gone, a walk having listed it there: a walk hands over
+    /// files alone, so a folder come back within one would keep that word, and its going next be taken for handed over.</summary>
+    private void StandAgain(string[] listed)
+    {
+        lock (gate)
+        {
+            if (handed.Count == 0)
+            {
+                return;
+            }
+            foreach (string path in listed)
+            {
+                if (handed.TryGetValue(path, out (Standing As, DateTime At) found) && !found.As.There)
+                {
+                    handed.Remove(path);
+                }
+            }
+        }
+    }
+
+    /// <summary>What stands at a path: a folder, a file by its last write, or nothing, each told from the others.</summary>
+    protected readonly record struct Standing(bool Folder, DateTime? Written)
+    {
+        public bool There => Folder || Written is not null;
+
+        public static Standing Now(string path) =>
+            File.Exists(path) ? new(Folder: false, File.GetLastWriteTimeUtc(path)) : new(Directory.Exists(path), Written: null);
+    }
 
     private static void Prune(Dictionary<string, DateTime> times, DateTime before)
     {

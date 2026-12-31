@@ -69,9 +69,9 @@ public sealed class FolderWatcher : WatchedTree
     /// <summary>Until when each file's events are taken for a save's own, by its canonical path.</summary>
     private readonly Dictionary<string, Deadline> ownWrites = new(StringComparer.Ordinal);
 
-    /// <summary>Each file a save wrote, taken in as it landed, by its canonical path: its last write then, and until when a
+    /// <summary>Each file a save wrote, taken in as it landed, by its canonical path: how it stood then, and until when a
     /// change of it seen is passed over while the file still stands as written.</summary>
-    private readonly Dictionary<string, (DateTime Written, Deadline Until)> landed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Standing As, Deadline Until)> landed = new(StringComparer.Ordinal);
     private bool projects;
     private bool launchProfiles;
     private bool git;
@@ -119,34 +119,34 @@ public sealed class FolderWatcher : WatchedTree
             return;
         }
         TakeWritten(canonical);
-        DateTime written = Written(canonical);
+        Standing standing = Standing.Now(canonical);
         lock (Gate)
         {
             long now = Stopwatch.GetTimestamp();
-            foreach ((string saved, (DateTime _, Deadline until)) in landed)
+            foreach ((string saved, (Standing _, Deadline until)) in landed)
             {
                 if (until.PassedAt(now))
                 {
                     landed.Remove(saved);
                 }
             }
-            landed[canonical] = (written, Deadline.In(OwnEchoes, now));
+            landed[canonical] = (standing, Deadline.In(OwnEchoes, now));
         }
     }
 
     /// <summary>Whether a change seen of a file is a save's taken in already, the file standing as the save left it.</summary>
     private bool Echoes(string canonical)
     {
-        DateTime written;
+        Standing left;
         lock (Gate)
         {
-            if (!landed.TryGetValue(canonical, out (DateTime Written, Deadline Until) save) || save.Until.Passed)
+            if (!landed.TryGetValue(canonical, out (Standing As, Deadline Until) save) || save.Until.Passed)
             {
                 return false;
             }
-            written = save.Written;
+            left = save.As;
         }
-        return Written(canonical) == written;
+        return Standing.Now(canonical) == left;
     }
 
     /// <summary>Raised on the UI thread with what changed since the last time.</summary>

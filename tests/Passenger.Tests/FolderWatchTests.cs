@@ -96,6 +96,8 @@ public sealed class FolderWatchTests : IDisposable
         scope.Step("a file deleted and written again at once keeps its tab with the new text and one deleted for good closes", t => t.A_file_deleted_and_written_again_at_once_keeps_its_tab_with_the_new_text_and_one_deleted_for_good_closes(scope));
         scope.Step("lines changed on disk leave breakpoints bookmarks and the caret with their own lines", t => t.Lines_changed_on_disk_leave_breakpoints_bookmarks_and_the_caret_with_their_own_lines(scope));
         scope.Step("a folder moved in or out hands over each of its files in the batch it comes or goes in", t => t.A_folder_moved_in_or_out_hands_over_each_of_its_files_in_the_batch_it_comes_or_goes_in(scope, OperatingSystem.IsLinux()));
+        scope.Step("folders moved out of one renamed and back are handed over as gone", t => t.Folders_moved_out_of_one_renamed_and_back_are_handed_over_as_gone(scope, OperatingSystem.IsLinux()));
+        scope.Step("a folder found by a look is handed over once and again only as it is deleted", t => t.A_folder_found_by_a_look_is_handed_over_once_and_again_only_as_it_is_deleted(scope, OperatingSystem.IsLinux()));
         scope.Step("Go to File follows files and folders come and gone to list what a walk of the folder lists", t => t.Go_to_file_follows_files_and_folders_come_and_gone_to_list_what_a_walk_of_the_folder_lists(scope));
         scope.Step("Go to File, Local History and the folder's projects see its files alike through links and hidden folders", t => t.Go_to_file_local_history_and_the_folders_projects_see_its_files_alike_through_links_and_hidden_folders(scope));
     }
@@ -1108,6 +1110,70 @@ public sealed class FolderWatchTests : IDisposable
         {
             deaf.Dispose();
         }
+    }
+
+    /// <summary>A folder renamed and back, as a person undoes a rename, then a repository's folder and a plain one moved out
+    /// of it in the next moments: each is handed over as gone, though it was found gone with the folder as that was renamed,
+    /// and the folder's coming back names its files alone.</summary>
+    private void Folders_moved_out_of_one_renamed_and_back_are_handed_over_as_gone(SharedScope scope, bool eachFolder)
+    {
+        Write("lib/.git/HEAD", "ref: refs/heads/main\n");
+        Write("lib/Inner/Inner.cs", "class Inner { }\n");
+        MainWindow window = OpenOrSwitch(scope, eachFolder ? FolderWatching.Inotify : FolderWatching.WholeTree);
+        string lib = Path.Combine(folder, "lib");
+        string renamed = Path.Combine(folder, "lib2");
+        List<FolderChanges> batches = [];
+        window.FolderWatcher!.Changed += (_, changes) => batches.Add(changes);
+        Directory.Move(lib, renamed);
+        Ui.PumpUntil(() => batches.Any(b => b.ComeOrGone.Contains(renamed)), "the folder renamed handed over");
+        batches.Clear();
+        Directory.Move(renamed, lib);
+        Ui.PumpUntil(() => batches.Any(b => b.ComeOrGone.Contains(lib)), "the folder renamed back handed over");
+
+        string elsewhere = TestFolders.Create("elsewhere-");
+        foreach (string name in (string[])[".git", "Inner"])
+        {
+            string inside = Path.Combine(lib, name);
+            batches.Clear();
+            Directory.Move(inside, Path.Combine(elsewhere, name));
+            Assert.True(Ui.Pumped(() => batches.Any(b => b.ComeOrGone.Contains(inside)), TimeSpan.FromSeconds(30)),
+                $"lib/{name}, moved out of lib just after lib was renamed and back, was never handed over as gone, so what is shown of it stays until the folder is read again");
+        }
+    }
+
+    /// <summary>A folder found by the watcher's look before the system says it was made is handed over once, not again as
+    /// that word comes; and one whose making the system never said is handed over again as it is deleted moments after.</summary>
+    private void A_folder_found_by_a_look_is_handed_over_once_and_again_only_as_it_is_deleted(SharedScope scope, bool eachFolder)
+    {
+        Write("One.cs", "class One { }\n");
+        MainWindow window = OpenOrSwitch(scope, eachFolder ? FolderWatching.Inotify : FolderWatching.WholeTree);
+        FolderWatcher watcher = window.FolderWatcher!;
+        List<FolderChanges> batches = [];
+        watcher.Changed += (_, changes) => batches.Add(changes);
+        string late = Path.Combine(folder, "Late");
+        using (watcher.HoldBack())
+        {
+            Directory.CreateDirectory(late);
+            Ui.PumpUntil(() => watcher.HeldBack > 0, "the system's word of the folder made, held back");
+            Ui.AwaitPumped(watcher.LookAgainAsync(), "the watcher's look");
+            Ui.PumpUntil(() => Times(late) > 0, "the folder found by the look handed over");
+        }
+        Ui.Settle();
+        Assert.True(Times(late) == 1, $"The folder a look found was handed over {Times(late)} times once the system's word of it came late, so all that follows the folder's changes ran again for nothing");
+
+        string unsaid = Path.Combine(folder, "Unsaid");
+        using (watcher.Deaf())
+        {
+            Directory.CreateDirectory(unsaid);
+            Ui.AwaitPumped(watcher.LookAgainAsync(), "the watcher's look");
+            Ui.PumpUntil(() => Times(unsaid) > 0, "the folder made unheard, found by the look, handed over");
+        }
+        batches.Clear();
+        Directory.Delete(unsaid);
+        Assert.True(Ui.Pumped(() => Times(unsaid) > 0, TimeSpan.FromSeconds(30)),
+            "A folder found by a look and deleted moments after was never handed over as gone, so the Explorer still shows it");
+
+        int Times(string path) => batches.Count(b => b.ComeOrGone.Contains(path));
     }
 
     /// <summary>A folder of fifty files moved into the folder from elsewhere, then out again, as a person's mv or file
