@@ -277,7 +277,8 @@ public class TfvcServerTests
     public async Task A_question_out_as_its_connection_closes_ends_with_it_and_not_with_a_sign_in_tried_beside_it()
     {
         await using StandInTfvc tfvc = Shop(StandInSignIn.Token(Token));
-        TfvcSignIns signIns = new(TestFolders.Create("signins"));
+        string kept = TestFolders.Create("signins");
+        TfvcSignIns signIns = new(kept);
         using TfvcConnection closing = Connection(tfvc, signIns: signIns);
         using TfvcConnection beside = Connection(tfvc, signIns: signIns);
         TfvcServer server = await TfvcServer.ConnectAsync(closing, Cancel);
@@ -297,9 +298,33 @@ public class TfvcServerTests
         Assert.Equal(TfvcFailureKind.Lost, (await Assert.ThrowsAsync<TfvcFailure>(() => tried)).Kind);
 
         // Had the question ended only with the attempt, that would have been given up by now, and nobody told of its refusal.
+        Task settled = closing.SettledAsync();
+        Assert.False(settled.IsCompleted, "A process that waits for its sign-ins ends before the server answered this one");
         held.Dispose();
+        await settled;
+        Assert.True(new TfvcSignIns(kept).Refused(closing.Collection, TfvcCredentials.Token(Token, Saved).Who), "The next start sends the refused sign-in again");
         Assert.Equal(TfvcFailureKind.SignInRefused, (await next).Kind);
         Assert.Equal(2, tfvc.FailedLogOns);
+    }
+
+    [Fact]
+    public async Task A_sign_in_that_waited_its_turn_is_not_sent_for_a_folder_trusted_no_longer()
+    {
+        await using StandInTfvc tfvc = Shop(StandInSignIn.Token(Token));
+        TfvcSignIns signIns = new(null);
+        bool trusted = true;
+        using TfvcConnection first = Connection(tfvc, signIns: signIns);
+        using TfvcConnection second = Connection(tfvc, TfvcCredentials.Token(Token, Saved.AddDays(1)), signIns, () => trusted);
+        StandInHeldAnswer held = tfvc.Hold("Connect");
+        Task<TfvcServer> signing = TfvcServer.ConnectAsync(first, Cancel);
+        await held.Reached;
+        Task<TfvcServer> waiting = TfvcServer.ConnectAsync(second, Cancel);
+        trusted = false;
+        held.Dispose();
+        await signing;
+        int asked = tfvc.Asked.Count;
+        Assert.Equal(TfvcFailureKind.Untrusted, (await Assert.ThrowsAsync<TfvcFailure>(() => waiting)).Kind);
+        Assert.Equal(asked, tfvc.Asked.Count);
     }
 
     [Fact]

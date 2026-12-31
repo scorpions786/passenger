@@ -76,6 +76,20 @@ public class HeldItemsTests
         Assert.True(now.Same(Read(Written(now))) && !now.Same(Items));
     }
 
+    /// <summary>A large project's files are held for as long as its folder is open.</summary>
+    [Fact]
+    public void A_hundred_thousand_files_take_about_a_hundred_bytes_each()
+    {
+        const int count = 100_000;
+        byte[] written = Written(Held([.. Enumerable.Range(0, count).Select(i => ($"$/Shop/Sources/Component{i / 50:0000}/Implementation{i:000000}.cs", (string?)null))]));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        HeldItems held = Read(written);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(count, held.Count);
+        Assert.True(allocated < 120L * count, $"{allocated / count} bytes for each file");
+    }
+
     internal static HeldItems Held(params (string Item, string? Committed)[] files)
     {
         HeldItems.Gathering gathering = new();
