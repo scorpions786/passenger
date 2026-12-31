@@ -1066,6 +1066,13 @@ classes at the same commit, and the tests' stand-in server (`StandInTfvc`) answe
 `tests/Passenger.Tests/Tfvc/MicrosoftExchanges.xml` is what its sources, compiled and run by hand against that server
 (`tools/tfvc-exchanges.py`), sent and were answered. None of its packaged programs is used, and nothing of it is carried.
 
+Ported from its sources, rewritten in C#: which server item a file on this machine is and back
+(`src/Passenger.Tfvc/Paths/Mappings.cs`, from `soapextensions/WorkingFolder.java`); the rules of a server's paths and names
+(`Paths/ServerPaths.cs`, from `path/ServerPath.java` and `source/com.microsoft.tfs.util/src/com/microsoft/tfs/util/FileHelpers.java`);
+and the list of this computer's workspaces it shares with Visual Studio (`Workspaces/KnownWorkspaces.cs`, from
+`workspacecache/WorkspaceInfo.java`, `workspacecache/internal/InternalCache.java`, `InternalCacheLoader.java` and where they
+are kept from `source/com.microsoft.tfs.core/src/com/microsoft/tfs/core/config/persistence/DefaultPersistenceStoreProvider.java`).
+
 ```
 Team Explorer Everywhere Plug-in for Eclipse
 

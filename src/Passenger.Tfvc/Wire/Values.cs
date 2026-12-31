@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Passenger.Core;
 
 namespace Passenger.Tfvc;
 
@@ -258,4 +259,9 @@ public static class LocalPaths
 
     public static string FromServer(string path) =>
         OperatingSystem.IsWindows() || !path.StartsWith(Drive, StringComparison.OrdinalIgnoreCase) ? path : path[Drive.Length..].Replace('\\', '/');
+
+    /// <summary>A folder a workspace maps, as the disk names it, which every path of Passenger's is; as written where asking
+    /// would reach another machine. Asks the disk, so never on the window's thread.</summary>
+    internal static string Real(string path) =>
+        Path.TrimEndingDirectorySeparator(FoundPaths.Askable(path) ? PathNames.Canonical(path) : Path.GetFullPath(path));
 }
