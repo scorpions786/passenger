@@ -289,13 +289,15 @@ public partial class MainWindow
             {
                 if (changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.Root)))
                 {
-                    IdeErrors.Observe(other.FolderChangedAsync(changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.GitDir)), changes.Paths, changes.Lost));
+                    // Its .git may be a file naming Git's folder elsewhere, as a linked worktree's is.
+                    bool moved = changes.Lost || changes.Paths.Any(p => PathNames.Within(p, its.GitDir) || PathNames.Same(p, Path.Join(its.Root, ".git")));
+                    IdeErrors.Observe(other.FolderChangedAsync(moved, changes.Paths, changes.Lost));
                 }
             }
-            // Gone from there, it is looked for again once its top, a folder over that or its .git comes.
-            else if (other.OnlyTop is { } top && (changes.Lost || changes.Paths.Any(p => PathNames.Within(top, p) || PathNames.Same(p, Path.Join(top, ".git")))))
+            // Gone from there, it is looked for again at each change there, as its folder or .git may be back and git let in.
+            else if (other.OnlyTop is { } top && (changes.Lost || changes.Paths.Any(p => PathNames.Within(top, p) || PathNames.Within(p, top))))
             {
-                IdeErrors.Observe(other.FolderChangedAsync(gitMoved: true));
+                IdeErrors.Observe(other.FolderChangedAsync(gitMoved: false));
             }
         }
     }
