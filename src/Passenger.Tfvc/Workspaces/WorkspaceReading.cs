@@ -69,6 +69,13 @@ public sealed class WorkspaceReading
     /// <summary>Where a file of the workspace is on this machine, there or not; null where it is nowhere here.</summary>
     public string? LocalOf(string item) => Items.PlaceOf(item) is not { } place ? Mappings.LocalOf(item) : place.Length > 0 ? place : null;
 
+    /// <summary>The item a file on this machine is, or would be once added; null where the workspace has none there.</summary>
+    public string? ItemOn(string path) => Mappings.ServerOf(path) is { } item && (Items.PlaceOf(item) is not { } place || PathNames.Same(place, path)) ? item : null;
+
+    /// <summary>The changeset an item here is of: the one a change pending on it is made on, else the one held; 0 where it is
+    /// of none, or that is not known.</summary>
+    public int VersionOn(string item) => PendingOn(item)?.Version ?? Items.Find(item)?.Version ?? 0;
+
     /// <summary>Asks a server how one of its workspaces stands: its folders, then its pending changes, then what it has under
     /// <paramref name="folder"/>: of that only the files whose changes came or went since <paramref name="last"/> and those
     /// <paramref name="doubted"/>, as the disk says otherwise of them, but all where there is no last, it mapped other
