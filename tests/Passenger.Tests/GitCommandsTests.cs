@@ -181,6 +181,9 @@ public sealed class GitCommandsTests : IDisposable
         Flow.Step("the second repository's Git kept elsewhere is let go and found by the file naming it", () => The_second_repositorys_Git_kept_elsewhere_is_let_go_and_found_by_the_file_naming_it(window, inner));
         Flow.Step("the second repository's folder renamed and put back has its files' bars again", () => The_second_repositorys_folder_renamed_and_put_back_has_its_files_bars_again(window, inner));
 
+        // The hook that held lib's index writes would look for its word in a folder .git, a file since, each time to its limit.
+        File.Delete(TestGit.Run(Lib, "rev-parse", "--path-format=absolute", "--git-path", "hooks/post-index-change").Trim());
+
         // A branch of one name in each, whose commit in the folder's own has nothing of lib.
         TestGit.Run(folder, "branch", Side);
         string blob = TestGit.Feed(Lib, SideCode, "hash-object", "-w", "--stdin").Trim();
