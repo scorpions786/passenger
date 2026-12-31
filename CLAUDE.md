@@ -362,18 +362,21 @@ pointer's "never" is a rule.
   hold, never a time or a length; a commit's own index `Git.PrivateIndexAsync`, never a plain `read-tree`; Git's index moves no Commit window
   file nor box, and a box never stages: a staged file is tagged (`ChangedFileRow.ShowStaged`) and goes in as staged
   (`VcsController.GoesInAsStaged`, through `Git.CommitApartAsync`'s private index), for `vcs_commit` too; moves reach
-  the index through `ProjectSession.Moved`, which tells the repository holding both ends, never one git per file; the
-  Git an open file follows `ProjectSession.VcsFor`, its bars, comparison and blame `TrackedFiles` over what is stored
-  of it (`IBaseTexts`); an agent's commit lines `PartialCommit`; what the Commit window holds back
+  the index through `ProjectSession.Moved`, which tells the repository holding both ends, never one git per file; what
+  an open file or a path is versioned by, a repository or a TFVC workspace, `ProjectSession.VersionedBy` (a
+  `VersionedFolder`), Git alone `VcsFor`, its bars, comparison and blame `TrackedFiles` over what is stored of it
+  (`IBaseTexts`); an agent's commit lines `PartialCommit`; what the Commit window holds back
   `HeldBack` (a change by its hash, never its text; through a stash until `KeptUnchanged`; one check, `NowAsync`, for
   the window, `vcs_commit` and `vcs_status`; a window keeping no state reads the person's unwritten, `ReadFrom`); a merge with
   changes in its way `MainWindow.MergeWithChangesAsync`; a project holding a package of a family
   `ProjectModel.InFamily`.
-- `Passenger.Tfvc` (UI-free; no window yet): TFVC over its SOAP services, written from Microsoft's MIT source alone,
-  never its closed packages (`docs/tfvc-protocol.md`, each thing no real server has confirmed with its test); every
-  request goes through `TfvcConnection`, a refused sign-in kept by `TfvcSignIns` and never sent again, a change whose
-  answer was lost never repeated (`TfvcFailure.MayHaveRun`). Its tests ask `StandInTfvc` alone, never a real server,
-  a new request held to Microsoft's client's (`TfvcRequestsTests`).
+- `Passenger.Tfvc` (UI-free; signed in to through the App's `TfvcAccounts` alone): TFVC over its SOAP services, written
+  from Microsoft's MIT source alone, never its closed packages (`docs/tfvc-protocol.md`, each thing no real server has
+  confirmed with its test); every request goes through `TfvcConnection`, a refused sign-in kept by `TfvcSignIns` and
+  never sent again, a change whose answer was lost never repeated (`TfvcFailure.MayHaveRun`). Its tests ask
+  `StandInTfvc` alone, never a real server, a new request held to Microsoft's client's (`TfvcRequestsTests`). A folder's
+  workspaces are `ProjectSession.Tfvc`, each a `TfvcController`: an edit, a save, a key or the watcher asks the server
+  nothing (`TfvcWindowTests`), what it last said staying shown, dated, while it can't be asked (`TfvcStanding`).
 - `Passenger.Dap`, `Passenger.Debugger`, `Passenger.DebugAdapter`: Passenger's own debugger behind its own DAP; a
   runtime's DBI or DAC that won't load said by `DebuggingLibraries`, never unloaded. On a device it runs through
   `Passenger.DebugRelay` (Rust), planned from the interop declarations in `Passenger.Debugger/Relay` (`RelaySession`);

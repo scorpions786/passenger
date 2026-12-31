@@ -603,6 +603,10 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     /// them. The question's Don't ask again sets it to the way chosen.</summary>
     public CheckoutChanges ChangesAtCheckout { get; init; } = CheckoutChanges.Ask;
 
+    /// <summary>Whether a folder of a TFVC server workspace shows its changes and history, off at first. While off, nothing
+    /// of TFVC is made: no file of it read, no server asked.</summary>
+    public bool Tfvc { get; init; }
+
     /// <summary>Highlight Words in a change bar's popup: the words that changed marked in what the lines were and in
     /// the file while the popup is open; the popup's toggle changes it.</summary>
     public bool ChangePopupWords { get; init; } = true;
@@ -688,11 +692,11 @@ public sealed record AppSettings : IStateDocument<AppSettings>
     };
 
     /// <summary>The settings deciding which servers this machine sends requests to of its own accord (the symbol servers a
-    /// library's symbols are downloaded from, and whether they are asked): the person's alone to change, which settings_set
-    /// refuses an agent.</summary>
+    /// library's symbols are downloaded from, whether they are asked, and whether TFVC's are, by the person's sign-in): the
+    /// person's alone to change, which settings_set refuses an agent.</summary>
     public static IReadOnlySet<string> NamingServers { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        nameof(SymbolServers), nameof(SymbolServerAddresses),
+        nameof(SymbolServers), nameof(SymbolServerAddresses), nameof(Tfvc),
     };
 
     /// <summary>Why a setting (a property's name) is the person's alone to change, in Refusals' words naming it as

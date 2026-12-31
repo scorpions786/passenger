@@ -83,6 +83,9 @@ public sealed class GitLogView : DockPanel, IOwnKeys
     private readonly TextBox filter;
     private readonly EmptyState placeholder;
 
+    /// <summary>Whether the log is empty for want of a repository, where one can be offered.</summary>
+    private bool none;
+
     /// <summary>The chosen commit's files and message, and what stands in their place while no commit is chosen.</summary>
     private readonly Grid chosen;
     private readonly EmptyState noCommit = new(ToolWindowWords.ChooseCommitToSee) { IsVisible = false };
@@ -509,8 +512,8 @@ public sealed class GitLogView : DockPanel, IOwnKeys
             : Scope is null ? ToolWindowWords.NoCommitsYet
             : Scope.IsLines ? ToolWindowWords.NoCommitChangedLines(name)
             : ToolWindowWords.NoHistoryOf(name));
-        bool creates = repository is null && Scope is null && Range is null && vcs.WhyNotCreate is null;
-        placeholder.Offer(creates ? AppActions.CreateRepository : null, ActionTitles.CreateRepository);
+        none = repository is null && Scope is null && Range is null;
+        OfferRepository();
         placeholder.IsVisible = rows.Count == 0;
         if (Scope is not null && list.SelectedIndex < 0 && rows.Count > 0)
         {
@@ -519,6 +522,11 @@ public sealed class GitLogView : DockPanel, IOwnKeys
         ChooseHead();
         SayWhyNoCommit();
     }
+
+    /// <summary>Offers Create Git Repository where the log is empty for want of one and one can be made: not in a TFVC
+    /// workspace.</summary>
+    public void OfferRepository() =>
+        placeholder.Offer(none && vcs.WhyNotCreate is null ? AppActions.CreateRepository : null, ActionTitles.CreateRepository);
 
     /// <summary>The Log chooses the commit HEAD names (the current branch's tip, or where a detached HEAD stands) as it is
     /// first read, so its files and message show where the working tree stands, and again as HEAD moves (a commit, a

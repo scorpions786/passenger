@@ -103,6 +103,17 @@ public sealed record StoredBytes(byte[]? Text, long Length)
 {
     public bool IsBinary => Text is null;
 
+    /// <summary>A stream's bytes read to its end, whole only where they are text.</summary>
+    public static Task<StoredBytes> ReadAsync(Stream stored) => StoredRead.ReadAsync(stored);
+
+    /// <summary>How the file at <paramref name="disk"/> differs from stored bytes (null where there are none) where either is
+    /// binary, both read as they come; null where neither is.</summary>
+    public static async Task<BinaryChange?> CompareAsync(Stream? stored, string disk)
+    {
+        await using Stream? now = File.Exists(disk) ? FileText.OpenRead(disk) : null;
+        return await StoredRead.CompareAsync(stored, now);
+    }
+
     /// <summary>Bytes read whole, kept only where they are text.</summary>
     public static StoredBytes Of(byte[] bytes) => new(FileText.LooksBinary(bytes) ? null : bytes, bytes.Length);
 }

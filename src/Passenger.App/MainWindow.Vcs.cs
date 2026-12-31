@@ -9,6 +9,7 @@ using Passenger.App.Workspace;
 using Passenger.Core;
 using Passenger.Editor;
 using Passenger.Text;
+using Passenger.Tfvc;
 using Passenger.Vcs;
 
 namespace Passenger.App;
@@ -114,9 +115,10 @@ public partial class MainWindow
         AddVcsActions();
         AddHistoryActions();
         AddMergeConflicts();
-        // Back from another program, the open files take what it changed on disk, and Git is read again.
+        // Back from another program: the open files take what it changed on disk, and Git is read again.
         Activated += (_, _) =>
         {
+            session.Tfvc.CameToFront();
             session.Vcs.TakeOpenFilesFromDisk();
             IdeErrors.Observe(session.Vcs.RefreshAsync());
         };
@@ -128,8 +130,8 @@ public partial class MainWindow
         ToolWindows.CommitView view = commitView = new ToolWindows.CommitView(session.Vcs) { Held = () => session.HeldBack };
         view.OpenRequested += (_, path) => OpenFile(path);
         view.ActionRequested += (_, action) => Request(action);
-        view.DiffRequested += (_, path) => IdeErrors.Observe(ShowChosenDiffAsync(path));
-        view.ChoiceMoved += (_, path) => FollowCommitChoice(path);
+        view.DiffRequested += (_, path) => IdeErrors.Observe(ShowChosenDiffAsync(path, session.VcsFor(path)));
+        view.ChoiceMoved += (_, path) => FollowCommitChoice(path, session.VcsFor(path));
         view.RollbackRequested += (_, changes) => IdeErrors.Observe(RollbackAsync(changes));
         view.RollbackRefused += (_, why) => status.Text = why;
         view.DeleteRequested += (_, path) => IdeErrors.Observe(DeleteAsync(path));
@@ -152,6 +154,7 @@ public partial class MainWindow
         view.StashDiffRequested += (_, asked) => IdeErrors.Observe(ShowStashDiffAsync(asked.Stash, asked.File));
         view.DropStash = AskDropStashAsync;
         view.Confirm = (title, text, yes) => Confirm(title.Shown, text.Shown, yes.Shown);
+        view.ShowWorkspaces(session.Tfvc.Open, FollowPending);
         return view;
     }
 
@@ -213,6 +216,7 @@ public partial class MainWindow
         vcs.HistoryChanged += (_, _) => WhileBound(next, () => IdeErrors.Observe(LookAtRecentAsync()));
         next.RepositoriesChanged += (_, _) => WhileBound(next, () => FollowOthers(next));
         next.HolderChanged += (_, document) => WhileBound(next, () => signposts?.HolderChanged(document));
+        BindTfvc(next);
         OnVcsChanged();
     }
 
@@ -222,12 +226,38 @@ public partial class MainWindow
         BranchName[ShownWords.TextProperty] = vcs.Repository is null ? VcsWords.VersionControl : BranchWords;
         BranchButton[ShownWords.TipProperty] = vcs.Repository is null ? vcs.Refused ?? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
         BranchButton[ShownWords.NameProperty] = vcs.Repository is null ? VcsWords.VersionControl : VcsWords.ToolbarBranchTip(BranchWords);
-        // Every repository's files take their colours, each file's from the innermost holding it.
-        Explorer.Tree.SetChanges([vcs.Changes, .. session.Others.Select(o => o.Changes)]);
+        ShowColours();
         Explorer.ShowSubmodules(vcs.Submodules);
         ShowGitStatus();
         FollowConflicts();
         commitView?.ShowRepositories(session.Repositories);
+    }
+
+    /// <summary>The files changed take their colours in the Explorer, each file's from the innermost of what holds it: a TFVC
+    /// workspace, the folder's repository, one within it.</summary>
+    private void ShowColours() =>
+        Explorer.Tree.SetChanges([.. session.Tfvc.Open.SelectMany(workspace => workspace.Coloured), GitsColoured(), .. session.Others.Select(o => o.Changes)]);
+
+    /// <summary>The changes Git colours last chosen from what it lists, and what the workspaces in it mapped then.</summary>
+    private (IReadOnlyList<IChangedFile> Listed, IReadOnlyList<Mappings> Within, IReadOnlyList<IChangedFile> Coloured)? gitsColoured;
+
+    /// <summary>The changes of the folder's repository but those of files that a TFVC workspace mapped within it holds; the same
+    /// list until either is another.</summary>
+    private IReadOnlyList<IChangedFile> GitsColoured()
+    {
+        IReadOnlyList<IChangedFile> listed = session.Vcs.Changes;
+        Mappings[] within = session.Vcs.Repository is not { } repository ? []
+            : [.. session.Tfvc.Open.Where(workspace => workspace.Workspace.Folders.Any(top => PathNames.IsUnder(top, repository.Root))).Select(workspace => workspace.Mapped).OfType<Mappings>()];
+        if (within.Length == 0)
+        {
+            gitsColoured = null;
+            return listed;
+        }
+        if (gitsColoured is not { } last || last.Listed != listed || !last.Within.SequenceEqual(within))
+        {
+            gitsColoured = last = (listed, within, [.. listed.Where(change => session.TfvcFor(change.Path) is null)]);
+        }
+        return last.Coloured;
     }
 
     /// <summary>What a working tree's branch is called where the window shows it (the toolbar's Git widget, the status bar):
@@ -565,51 +595,61 @@ public partial class MainWindow
     /// The right side is the file's own text, open in a tab or not (<see cref="WorkingFile"/>), so an edit or a change put
     /// back there is the file's, in the file's colours as they change; a change of the file's encoding, byte order mark or
     /// mode is said over them. A binary file has no lines to compare: the status bar says how it differs.</summary>
-    public Task<IDiffHost?> ShowDiffAsync(string path) => HeadDiffAsync(path, shown => ShowDiff(shown));
+    public Task<IDiffHost?> ShowDiffAsync(string path) => HeadDiffAsync(path, null, shown => ShowDiff(shown));
 
     /// <summary>Show Diff from the Commit window: the file's diff in the tab that follows the Commit window's choice, made
     /// where none does (<see cref="DiffTab.Follows"/>), unless a tab the person kept shows that diff already.</summary>
-    public Task<IDiffHost?> ShowChosenDiffAsync(string path) => HeadDiffAsync(path, shown => ShowDiff(shown, follows: true));
+    /// <param name="of">Whose list it was chosen in, whose version it is compared with; null for what keeps its versions.</param>
+    public Task<IDiffHost?> ShowChosenDiffAsync(string path, VersionedFolder? of = null) => HeadDiffAsync(path, of, shown => ShowDiff(shown, follows: true));
 
-    /// <summary>The last commit's text beside the file's, as Show Diff shows it, given to <paramref name="show"/> while the
-    /// file borrowed for it is still held; null, said in the status bar, where the folder is in no working tree or the file
-    /// is binary.</summary>
-    private async Task<IDiffHost?> HeadDiffAsync(string path, Func<DiffContent, IDiffHost?> show)
+    /// <summary>The text of the version a file is of (the last commit's, its workspace's) beside the file's, as Show Diff
+    /// shows it, given to <paramref name="show"/> while the file borrowed for it is still held; null, said in the status
+    /// bar, where nothing keeps its versions, the one it is of can't be read, or the file is binary.</summary>
+    /// <param name="of">Whose version it is; null, or gone since, for what keeps the file's (<see cref="ProjectSession.VersionedBy(string)"/>).</param>
+    private async Task<IDiffHost?> HeadDiffAsync(string path, VersionedFolder? of, Func<DiffContent, IDiffHost?> show)
     {
-        VcsController vcs = session.VcsFor(path);
-        if (vcs.Repository is null)
+        VersionedFolder versioned = of is VcsController { Repository: not null } || (of is TfvcController kept && session.Tfvc.Open.Contains(kept)) ? of : session.VersionedBy(path);
+        TfvcController? workspace = versioned as TfvcController;
+        if (versioned is VcsController { Repository: null } none)
         {
-            status.Text = vcs.NoRepository;
+            status.Text = none.NoRepository;
             return null;
         }
-        if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Moved is { } moved)
+        if (workspace is not null && await workspace.WhyNoVersionAsync(path) is { } unread)
         {
-            return show(SubmoduleDiff(path, moved, "HEAD", VcsWords.HeadAndYours(Path.GetFileName(path)), (Words.Verbatim("HEAD"), VcsWords.YourVersionReadOnly)));
+            status.Text = unread;
+            return null;
         }
-        ModeChange? mode = vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path))?.Mode;
-        if (await vcs.BinaryChangeAsync(path) is { } binary)
+        FileChange? change = (versioned as VcsController)?.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path));
+        if (change?.Moved is { } moved)
+        {
+            return show(SubmoduleDiff(path, moved, "HEAD", VcsWords.HeadAndYours(Path.GetFileName(path)), (Words.Verbatim("HEAD"), VcsWords.YourVersionReadOnly)) with { Of = versioned });
+        }
+        ModeChange? mode = change?.Mode;
+        if (await versioned.BinaryChangeAsync(path) is { } binary)
         {
             status.Text = (mode is null ? binary.Said(Path.GetFileName(path)) : Clauses.Then(binary.Said(Path.GetFileName(path)), mode.Said));
             return null;
         }
         (OpenDocument? open, IDisposable? lent) = WorkingFile(path);
         using IDisposable? lending = lent;
-        Task<Words?> encoding = vcs.EncodingChangeAsync(path);
-        Task<bool> breaksAlike = vcs.BreaksStoredAlikeAsync(path);
+        Task<Words?> encoding = versioned.EncodingChangeAsync(path);
+        Task<bool> breaksAlike = versioned.BreaksStoredAlikeAsync(path);
         TextDocument mine = open?.Text ?? new TextDocument(EditorArea.ReadText(path) ?? string.Empty);
         MergeSide? noFile = open is null && !File.Exists(path) ? MergeSide.Right : null;
         // An open file's differences are its change bars' own when they are of its text now.
-        if (open is null || await vcs.DiffAsync(open) is not { } diff)
+        if (open is null || await versioned.DiffAsync(open) is not { } diff)
         {
-            string? head = await vcs.HeadTextAsync(path);
+            string? head = await versioned.StoredTextAsync(path);
             noFile = head is null ? MergeSide.Left : noFile;
             TextSnapshot text = mine.Snapshot;
             diff = await BackgroundWork.Run(() => FileDiff.Compare(head ?? string.Empty, text));
         }
         diff = diff.StoringBreaksAlike(await breaksAlike);
         Words[] besides = [.. new[] { await encoding, mode?.Said }.OfType<Words>()];
-        return show(LocalDiff(path, open, mine, diff, "HEAD", note: besides.Length == 0 ? null : besides.Aggregate((first, then) => Clauses.Then(first, then)), again: () => ShowDiffAsync(path), noFile: noFile,
-            leftPlace: noFile == MergeSide.Left ? null : VersionPlace("HEAD", path)));
+        string version = workspace is null ? "HEAD" : workspace.VersionOf(path) ?? workspace.Workspace.Name.Name;
+        return show(LocalDiff(path, open, mine, diff, version, note: besides.Length == 0 ? null : besides.Aggregate((first, then) => Clauses.Then(first, then)), again: () => HeadDiffAsync(path, of, shown => ShowDiff(shown)), noFile: noFile,
+            leftPlace: noFile == MergeSide.Left || workspace is not null ? null : VersionPlace("HEAD", path)) with { Of = versioned });
     }
 
     /// <summary>The file a diff's right side shows as it is now, so that what is typed or put back there is the file's own
@@ -772,7 +812,7 @@ public partial class MainWindow
     public DiffTab? FollowingDiff => Editors.Diffs.Select(d => d.Diff!).FirstOrDefault(d => d.Follows);
 
     /// <summary>The file chosen in the Commit window that the following diff tab is to show next; null once it does.</summary>
-    private string? diffChosen;
+    private (string Path, VersionedFolder Of)? diffChosen;
 
     /// <summary>How long the Commit window's choice rests before the following diff tab takes its file, so keys held down
     /// through the list read the diff of the file they stop at alone.</summary>
@@ -782,27 +822,27 @@ public partial class MainWindow
 
     /// <summary>Another file chosen in the Commit window: the diff tab that follows it, while one shows, takes that file's
     /// diff once the choice rests, the keys left in the list.</summary>
-    private void FollowCommitChoice(string path)
+    private void FollowCommitChoice(string path, VersionedFolder of)
     {
-        if (FollowingDiff is not { View: not null } following || PathNames.Same(following.Shown.Path, path))
+        if (FollowingDiff is not { View: not null } following || (PathNames.Same(following.Shown.Path, path) && following.Shown.Of == of))
         {
             diffChosen = null;
             return;
         }
-        diffChosen = path;
+        diffChosen = (path, of);
         (diffFollowing ??= new Debounce(ChoiceRests, FollowChoiceAsync)).Restart();
     }
 
     private async Task FollowChoiceAsync()
     {
-        if (diffChosen is not { } path)
+        if (diffChosen is not { } chosen)
         {
             return;
         }
-        await HeadDiffAsync(path, shown =>
+        await HeadDiffAsync(chosen.Path, chosen.Of, shown =>
         {
             // Chosen again meanwhile, or the tab kept or closed: the later choice, or none, is followed.
-            if (diffChosen is { } now && PathNames.Same(now, path) && FollowingDiff is { } following)
+            if (diffChosen is { } now && PathNames.Same(now.Path, chosen.Path) && now.Of == chosen.Of && FollowingDiff is { } following)
             {
                 diffChosen = null;
                 following.Take(shown);
@@ -893,7 +933,7 @@ public partial class MainWindow
         FileDiff? diff;
         using (BackgroundWork.Scope())
         {
-            diff = await session.VcsFor(document).DiffAsync(document);
+            diff = await session.VersionedBy(document).DiffAsync(document);
         }
         if (diff is null || Editors.Active != document)
         {
@@ -1060,14 +1100,14 @@ public partial class MainWindow
         AddRemoteActions();
         Add(AppActions.Stash, ActionTitles.Stash, _ => ShowStash(), new("Git", 1, 0), whyNot: () => session.Vcs.WhyNotStash);
         Add(AppActions.Unstash, ActionTitles.Unstash, context => IdeErrors.Observe(ShowUnstashAsync()), new("Git", 1, 1));
-        Add(AppActions.ShowDiff, ActionTitles.ShowDiff, context => IdeErrors.Observe(ShowDiffAsync(context.File!.Path)), new("Git", 2, 0), onFile: true);
+        Add(AppActions.ShowDiff, ActionTitles.ShowDiff, context => IdeErrors.Observe(ShowDiffAsync(context.File!.Path)), new("Git", 2, 0), onFile: true, inTfvc: true);
         Add(AppActions.Annotate, ActionTitles.Annotate, context => IdeErrors.Observe(ToggleAnnotationsAsync(context.File!)), new("Git", 2, 1), onFile: true);
         // In a diff, the change at the caret of the side with the keys, as its band's arrow puts it back.
         actions!.Add(new IdeAction(AppActions.RollbackLines, ActionTitles.RollbackLines, ActionGroups.Git, context => IdeErrors.Observe(DiffWithKeys(context) is { } diff
             ? RollingBackAsync(diff.RollBackAtCaretAsync)
             : RollbackLinesAsync()))
         {
-            WhyNot = context => DiffWithKeys(context) is { } diff ? diff.WhyNotRollBack : NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : Refusals.NeedsFile(context)),
+            WhyNot = context => DiffWithKeys(context) is { } diff ? diff.WhyNotRollBack : NeedsFolder(context) ?? WhyNotVersioned(context.File?.Path, inTfvc: true) ?? Refusals.NeedsFile(context),
             Menus = [new MenuPlace("Git", 2, 2)],
         });
         // In a diff, the changes at its carets; in the Commit window, the files chosen there.
@@ -1082,8 +1122,8 @@ public partial class MainWindow
             Menus = [new MenuPlace("Git", 2, 4)],
             KeysOf = () => AppActions.Stage,
         });
-        Add(AppActions.NextChange, ActionTitles.NextChange, _ => GoToChange(1), new("Navigate", 3, 4), onFile: true);
-        Add(AppActions.PreviousChange, ActionTitles.PreviousChange, _ => GoToChange(-1), new("Navigate", 3, 5), onFile: true);
+        Add(AppActions.NextChange, ActionTitles.NextChange, _ => GoToChange(1), new("Navigate", 3, 4), onFile: true, inTfvc: true);
+        Add(AppActions.PreviousChange, ActionTitles.PreviousChange, _ => GoToChange(-1), new("Navigate", 3, 5), onFile: true, inTfvc: true);
         // A diff's own, whatever it compares, and a merge's: how its differences are highlighted, whether its lines wrap.
         actions!.Add(new IdeAction(AppActions.DiffSettings, ActionTitles.DiffSettings, ActionGroups.Git, context =>
         {
@@ -1114,8 +1154,12 @@ public partial class MainWindow
             WhyNot = NeedsRepository,
             Menus = [new MenuPlace("Git", 4, 2)],
         });
-        // The Commit and Git windows' Refresh: the working tree's changes, and the log shown, read again.
-        actions.Add(new IdeAction(AppActions.CommitRefresh, ActionTitles.CommitRefresh, ActionGroups.Git, _ => IdeErrors.Observe(session.Vcs.RefreshAsync())) { WhyNot = NeedsRepository });
+        // The Commit window's Refresh, and below it the Git window's, of the log shown.
+        actions.Add(new IdeAction(AppActions.CommitRefresh, ActionTitles.CommitRefresh, ActionGroups.Git, context =>
+            IdeErrors.Observe(RefreshChangesAsync(AskedByAgent(context))))
+        {
+            WhyNot = context => RefreshesPending ? null : NeedsRepository(context),
+        });
         // The Commit window's message history: a message committed from it put back in its box, to change and commit again.
         actions.Add(new IdeAction(AppActions.CommitMessageHistory, ActionTitles.CommitMessageHistory, ActionGroups.Git, _ => ShowCommitMessageHistory())
         {
@@ -1151,14 +1195,22 @@ public partial class MainWindow
 
         Words? NeedsRepository(ActionContext context) => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : null);
 
-        void Add(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool onFile = false, bool remote = false, Func<Words?>? whyNot = null) =>
+        void Add(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool onFile = false, bool inTfvc = false, bool remote = false, Func<Words?>? whyNot = null) =>
             actions!.Add(new IdeAction(id, title, ActionGroups.Git, run)
             {
-                WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository
-                    : onFile ? Refusals.NeedsFile(context) : remote ? session.Vcs.WhyNotRemote : whyNot?.Invoke()),
+                WhyNot = context => NeedsFolder(context) ?? WhyNotVersioned(onFile ? context.File?.Path : null, inTfvc)
+                    ?? (onFile ? Refusals.NeedsFile(context) : remote ? session.Vcs.WhyNotRemote : whyNot?.Invoke()),
                 Menus = [menu],
             });
     }
+
+    /// <summary>Why an action on a file's versions, or without one on the folder's repository, has none to act on: the folder
+    /// is no working tree, or a TFVC workspace has the file and the action is for one only <paramref name="inTfvc"/>. With no
+    /// file, one for both has that to say first.</summary>
+    private Words? WhyNotVersioned(string? path, bool inTfvc) =>
+        path is null && inTfvc && session.Tfvc.Open.Count > 0 ? null
+        : path is not null && session.TfvcFor(path) is { } workspace ? inTfvc ? null : Refusals.NotForTfvc(workspace.Workspace.Name.Name)
+        : session.Vcs.Repository is null ? session.Vcs.NoRepository : null;
 
     private static Words NoDiff => VcsWords.NoDiffHasKeys;
 
@@ -1359,6 +1411,11 @@ public partial class MainWindow
     {
         if (Editors.Active is not { } document || document.ChangeMarks.Count == 0)
         {
+            if (Editors.Active is { HoldsText: true } unmarked && session.VersionedBy(unmarked) is TfvcController workspace)
+            {
+                IdeErrors.Observe(SayUnmarkedAsync(workspace, unmarked));
+                return;
+            }
             status.Text = VcsWords.NoChangesInFile;
             return;
         }
@@ -1369,6 +1426,16 @@ public partial class MainWindow
             : marks.LastOrDefault(m => m.Line + Math.Max(1, m.Count) <= line, marks[^1]);
         int at = Math.Min(target.Line, document.Text.Snapshot.LineCount - 1);
         Editors.CodeEditor.GoTo(new TextPosition(at, 0));
+    }
+
+    /// <summary>Why a workspace's file shows no change: it has none, or what it is compared with is not known.</summary>
+    private async Task SayUnmarkedAsync(TfvcController workspace, OpenDocument document)
+    {
+        Words said = workspace.WhyUnknown ?? await workspace.WhyUnreadAsync(document.Path) ?? VcsWords.NoChangesInFile;
+        if (Editors.Active == document)
+        {
+            status.Text = said;
+        }
     }
 
     /// <summary>Rollback Lines: the change under the caret goes back to what the last commit has there, said once done.</summary>
@@ -1396,13 +1463,17 @@ public partial class MainWindow
             // A comparison of a text edited while it ran says nothing of where the change is now: the newer is compared.
             do
             {
-                diff = await session.VcsFor(document).DiffAsync(document);
+                diff = await session.VersionedBy(document).DiffAsync(document);
             }
             while (diff is not null && !ReferenceEquals(diff.Text, document.Text.Snapshot) && Editors.Active == document);
         }
         if (Editors.Active != document)
         {
             return (false, VcsWords.NoLongerShown(document.Name));
+        }
+        if (diff is null && session.VersionedBy(document) is TfvcController workspace && await workspace.WhyNoVersionAsync(document.Path) is { } unread)
+        {
+            return (false, unread);
         }
         if (diff?.HunkAt(Editors.CodeEditor.CaretPosition.Line) is not { } hunk)
         {
@@ -1430,15 +1501,15 @@ public partial class MainWindow
             return null;
         });
 
-    /// <summary>A diff whose file's side is a copy of a file not open takes the file's text again from disk whenever git's
-    /// status is read (after a rollback written there, its Undo, another program's write), read off the window's thread.</summary>
+    /// <summary>A diff whose file's side is a copy of a file not open takes the file's text again from disk whenever that is
+    /// looked at (after a rollback written there, its Undo, another program's write), read off the window's thread.</summary>
     private void FollowDisk(string path, DiffView view)
     {
-        VcsController vcs = session.VcsFor(path);
+        VersionedFolder versioned = session.VersionedBy(path);
         void Follow(object? sender, EventArgs e) => IdeErrors.Observe(FollowDiskAsync());
         async Task FollowDiskAsync() => view.FollowDisk(await BackgroundWork.Run(() => EditorArea.ReadText(path)));
-        view.AttachedToVisualTree += (_, _) => vcs.Changed += Follow;
-        view.DetachedFromVisualTree += (_, _) => vcs.Changed -= Follow;
+        view.AttachedToVisualTree += (_, _) => versioned.DiskLooked += Follow;
+        view.DetachedFromVisualTree += (_, _) => versioned.DiskLooked -= Follow;
     }
 
     /// <summary>A diff against the last commit takes the commit's text anew as HEAD moves (a commit of some of its changes,

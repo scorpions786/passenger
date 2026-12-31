@@ -598,6 +598,9 @@ public static class Declared
             SettingsWords.ChangesAtCheckoutWords,
             SettingsWords.ChangesAtCheckoutNote));
 
+    public static readonly ToggleSetting Tfvc = new(s => s.Tfvc, (s, v) => s with { Tfvc = v },
+        new(D.VersionControlPage, SettingsWords.TfvcLabel, SettingsWords.TfvcWords, SettingsWords.TfvcNote));
+
     public static readonly ChoiceSetting<BuildResultsMode> ShowBuildResults = new(s => s.ShowBuildResults, (s, v) => s with { ShowBuildResults = v },
         Named<BuildResultsMode>(D.BuildResultsChoices),
         new(D.BuildPage, SettingsWords.ShowBuildResultsLabel,

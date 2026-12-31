@@ -67,6 +67,12 @@ public sealed record SessionSetup(
     /// <summary>The opening of a folder begun as the process started, which the session that opens that folder takes up:
     /// the first of a windowless Passenger's window.</summary>
     public HeadStart? HeadStart { get; init; }
+
+    /// <summary>The TFVC servers the person signed in to, and what the time is where one is asked again after a while: the
+    /// window's.</summary>
+    public required TfvcAccounts TfvcAccounts { get; init; }
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>Projects whose evaluation landed, as the workspace now has them, and whether which projects hold tests (or the
@@ -279,6 +285,16 @@ public sealed class ProjectSession : IAsyncDisposable
         Vcs.Activity = name => LocalHistory?.During(name.Shown);
         Vcs.LookFirst = paths => LookFirstAsync(Vcs, paths);
         Vcs.Changed += (_, _) => HeldBack.Follow(Vcs);
+        Tfvc = new TfvcWorkspaces(folder, setup.StateFolder, setup.TfvcAccounts, () => setup.Settings().Tfvc, () => Trusted, Vcs, setup.Clock);
+        Tfvc.CameOrWent += (_, _) => FollowHolders();
+        // A repository made in the folder takes its files from a workspace with the same folder.
+        Vcs.CameOrWent += (_, _) =>
+        {
+            FollowHolders();
+            IdeErrors.Observe(Tfvc.LookAgainAsync());
+        };
+        Vcs.ElsewhereKnown = () => Tfvc.Opened;
+        Vcs.KeptElsewhere = () => folder is not null && Tfvc.For(folder) is { } workspace ? Refusals.InTfvcWorkspace(workspace.Workspace.Name.Name) : null;
         Models.Changed += (_, changed) => OnEvaluated(changed);
         Packages = new FolderPackages(() => Projects, () => Solution?.Path is { } solution ? Path.GetDirectoryName(solution) : Folder)
         {
@@ -607,6 +623,7 @@ public sealed class ProjectSession : IAsyncDisposable
         IdeErrors.Write($"Trusted {Folder}: its code runs from now on");
         // Git's reads take the repository's own configuration from now on.
         IdeErrors.Observe(Vcs.RefreshAsync());
+        IdeErrors.Observe(Tfvc.LookAgainAsync());
         ReadBuildChoices();
         opensOn = buildChoicesRead;
         StartCSharp();
@@ -635,6 +652,7 @@ public sealed class ProjectSession : IAsyncDisposable
         IdeErrors.Observe(EndAhead());
         IdeErrors.Observe(BackgroundWork.Run(() => ProjectHosts.EndServingAsync(folder, WorkspaceWords.TrustTakenBack(folder))));
         IdeErrors.Observe(Vcs.RefreshAsync());
+        IdeErrors.Observe(Tfvc.LookAgainAsync());
         Web?.Untrust();
         TrustChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1820,6 +1838,9 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>The folder's Git working tree, once its lookup (<see cref="Start"/>) has found one.</summary>
     public VcsController Vcs { get; } = new();
 
+    /// <summary>The folder's TFVC workspaces; none while Settings shows no TFVC.</summary>
+    public TfvcWorkspaces Tfvc { get; }
+
     /// <summary>The other repositories the folder holds (<see cref="Passenger.Vcs.GitRepositories"/>), each with Git of its own, found once
     /// the folder's own lookup has ended.</summary>
     public IReadOnlyList<VcsController> Others => others;
@@ -1836,20 +1857,31 @@ public sealed class ProjectSession : IAsyncDisposable
     public VcsController VcsFor(string path) =>
         others.Where(o => o.Repository is { } other && PathNames.Within(path, other.Root)).MaxBy(o => o.Repository!.Root.Length) ?? Vcs;
 
-    /// <summary>The Git an open file follows, which its change bars are of.</summary>
-    public VcsController VcsFor(OpenDocument document) => following.GetValueOrDefault(document) ?? VcsFor(document.Path);
+    /// <summary>What keeps the versions of a path: the TFVC workspace or the repository whose top folder over it is the
+    /// innermost, Git's where both have the same one, where nothing is known of the workspace, or where there is neither.</summary>
+    public VersionedFolder VersionedBy(string path)
+    {
+        VcsController git = VcsFor(path);
+        return Tfvc.For(path) is { } workspace && (git.RootOf(path) is not { } root || (workspace.ReadAt is not null && PathNames.IsUnder(workspace.RootOf(path)!, root))) ? workspace : git;
+    }
 
-    /// <summary>Which Git each open file follows, its change bars and blame, by the repository holding it.</summary>
-    private readonly Dictionary<OpenDocument, VcsController> following = [];
+    /// <summary>What an open file follows, which its change bars are of.</summary>
+    public VersionedFolder VersionedBy(OpenDocument document) => following.GetValueOrDefault(document) ?? VersionedBy(document.Path);
 
-    /// <summary>An open file follows the Git of another repository than it did, which came to hold it.</summary>
+    /// <summary>The TFVC workspace that keeps the versions of a path, or null where Git does, or nothing.</summary>
+    public TfvcController? TfvcFor(string path) => VersionedBy(path) as TfvcController;
+
+    /// <summary>What each open file follows, its change bars and blame, by what holds it.</summary>
+    private readonly Dictionary<OpenDocument, VersionedFolder> following = [];
+
+    /// <summary>An open file follows another repository or workspace than it did, which came to hold it.</summary>
     public event EventHandler<OpenDocument>? HolderChanged;
 
-    /// <summary>Has an open file follow the Git of the repository holding it now, where that is another than it followed: its
-    /// annotations, the other's, close.</summary>
+    /// <summary>Has an open file follow what holds it now, where that is another than it followed: its annotations, the
+    /// other's, close.</summary>
     private void FollowHolder(OpenDocument document)
     {
-        if (!following.TryGetValue(document, out VcsController? was) || VcsFor(document.Path) is not { } now || now == was)
+        if (!following.TryGetValue(document, out VersionedFolder? was) || VersionedBy(document.Path) is not { } now || now == was)
         {
             return;
         }
@@ -1899,11 +1931,16 @@ public sealed class ProjectSession : IAsyncDisposable
     /// <summary>The others were found, or one is gone or back: each open file follows the repository holding it now.</summary>
     private void FollowRepositories()
     {
+        FollowHolders();
+        RepositoriesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void FollowHolders()
+    {
         foreach (OpenDocument document in following.Keys.ToList())
         {
             FollowHolder(document);
         }
-        RepositoriesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public BookmarkStore Bookmarks { get; } = new();
@@ -2505,9 +2542,9 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         GodotScenes.Attach(document);
         Debug.Attach(document);
-        VcsController vcs = VcsFor(document.Path);
-        vcs.Attach(document);
-        following[document] = vcs;
+        VersionedFolder versioned = VersionedBy(document.Path);
+        versioned.Attach(document);
+        following[document] = versioned;
         Bookmarks.Attach(document.Path, document.Text);
         Navigation.Attach(document.Path, document.Text);
         // A JSON file opened may be one the code has come to add to its configuration since it was last read.
@@ -2554,7 +2591,7 @@ public sealed class ProjectSession : IAsyncDisposable
         }
         GodotScenes.Detach(document);
         Debug.Detach(document);
-        (following.Remove(document, out VcsController? followed) ? followed : Vcs).Detach(document);
+        (following.Remove(document, out VersionedFolder? followed) ? followed : Vcs).Detach(document);
         Bookmarks.Detach(document.Path);
         Navigation.Detach(document.Path);
     }
@@ -2722,6 +2759,7 @@ public sealed class ProjectSession : IAsyncDisposable
     {
         IdeErrors.Observe(Vcs.OpenAsync(Folder!));
         IdeErrors.Observe(FindOthersAsync());
+        IdeErrors.Observe(Tfvc.LookAgainAsync());
         StartCSharp();
         // The walk begun ahead is the first, and what the session has not taken of the opening once it lands is ended.
         WalkForProjects(ahead?.Read);
@@ -3025,6 +3063,7 @@ public sealed class ProjectSession : IAsyncDisposable
         Problems.Clear();
         parts.Add(("the Aspire applications", Aspire.DisposeAsync().AsTask()));
         parts.Add(("git", Vcs.EndGitAsync()));
+        parts.Add(("the TFVC sign-in", Tfvc.EndAsync()));
         RunProgram.End();
         foreach (PartRun part in OwnParts.ToList())
         {

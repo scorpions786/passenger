@@ -476,3 +476,7 @@ that needs none (`सहेजा नहीं जा सका: {file}`).
 | display (X's, which a window opens on); desktop session; X forwarding | डिस्प्ले; डेस्कटॉप सेशन; X फ़ॉरवर्डिंग | translit | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | क्लास डायग्राम |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | खंड |  | MapWords, KindCompartment |
+| personal access token | पर्सनल एक्सेस टोकन |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | सर्वर वर्कस्पेस; लंबित बदलाव |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | चेक-इन करें; चेकआउट करें; चेंजसेट |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | कलेक्शन |  | TfvcAppWords, NoAddress |

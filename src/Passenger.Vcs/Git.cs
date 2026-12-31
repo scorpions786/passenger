@@ -31,7 +31,7 @@ public enum StagedState
 /// <summary>A changed file of the working tree: its path (absolute), how it changed, where it came from if renamed, what
 /// changed in it where it is a submodule, and its mode where that changed since the last commit.</summary>
 public sealed record FileChange(string Path, ChangeKind Kind, string? From = null, SubmoduleChange Submodule = SubmoduleChange.None,
-    ModeChange? Mode = null)
+    ModeChange? Mode = null) : IChangedFile
 {
     public string Name => System.IO.Path.GetFileName(Path);
 
@@ -1981,18 +1981,12 @@ public sealed partial class Git
     /// come and never held whole: the revision's at the first of <paramref name="paths"/> it has, as checking it out would
     /// write it; null where neither is.</summary>
     public Task<BinaryChange?> BinaryChangeAsync(string revision, IReadOnlyList<string> paths, string disk) => BackgroundWork.Run(async () =>
-        await StoredAsync(revision, paths, stored => DiskChangeAsync(stored, disk)) is (true, var change) ? change : await DiskChangeAsync(null, disk));
+        await StoredAsync(revision, paths, stored => StoredBytes.CompareAsync(stored, disk)) is (true, var change) ? change : await StoredBytes.CompareAsync(null, disk));
 
     /// <summary>How the file at <paramref name="disk"/> differs from a revision's bytes read already (null where it has no
     /// such file) where either is binary, the disk's read as they come; null where neither is.</summary>
     public static Task<BinaryChange?> BinaryChangeAsync(byte[]? stored, string disk) =>
-        BackgroundWork.Run(() => DiskChangeAsync(stored is null ? null : new MemoryStream(stored, writable: false), disk));
-
-    private static async Task<BinaryChange?> DiskChangeAsync(Stream? stored, string disk)
-    {
-        await using Stream? now = File.Exists(disk) ? FileText.OpenRead(disk) : null;
-        return await StoredRead.CompareAsync(stored, now);
-    }
+        BackgroundWork.Run(() => StoredBytes.CompareAsync(stored is null ? null : new MemoryStream(stored, writable: false), disk));
 
     /// <summary>Hands <paramref name="read"/> a revision's file at the first of <paramref name="paths"/> it has, as git
     /// writes it checked out there (or as git keeps it where its filter cannot run here), with its answer; false where the

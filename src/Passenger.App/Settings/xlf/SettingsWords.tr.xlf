@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">Bir dalı veya commit’i kullanıma almanın henüz commit edilmemiş değişikliklerle ne yaptığı: size sorulur ya da birlikte getirilirler ya da stash’lenir, ardından bırakıldıkları dal yeniden kullanıma alındığında uygulanırlar ya da stash listesinde bırakılırlar. Kullanıma alınan dal onların da değiştirdiği bir dosyayı değiştiriyorsa git onları getiremez ve size sorulur. Sorunun Bir daha sorma seçeneği bunu ayarlar. Bir ajanın kullanıma alması, stash istemedikçe onları getirir.</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC sunucu çalışma alanlarını göster</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Önizleme: TFVC sunucu çalışma alanındaki bir klasör; bekleyen değişikliklerini, dosyalarında nelerin değiştiğini ve bunların geçmişini gösterir. Passenger orada hiçbir şeyi değiştirmez: hiçbir şeyi kullanıma almaz, iade etmez ve sunucudan getirmez. Yalnızca oturum açtığınız bir sunucuya, yalnızca güvendiğiniz bir klasör için sorar.</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">Ses ipuçlarını çal: Hiçbir zaman</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">kullanıma al checkout geç dal revizyon commit edilmemiş değişiklikler yerel değişiklikler stash rafa kaldır at getir taşı koru akıllı git vcs</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops sürüm denetimi çalışma alanı sunucu iade et kullanıma al bekleyen değişiklikler değişiklik kümesi</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

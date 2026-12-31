@@ -86,7 +86,7 @@ public sealed class ExplorerTree
     /// <summary>Colours the rows of what version control says changed, each repository's files in turn: a file's, and a
     /// project's or the solution's by its own file (<see cref="ChangeOf"/>), never by the files it holds. Only the rows of
     /// files it says something else of than before are marked again.</summary>
-    public void SetChanges(IReadOnlyList<IReadOnlyList<FileChange>> repositories)
+    public void SetChanges(IReadOnlyList<IReadOnlyList<IChangedFile>> repositories)
     {
         IReadOnlySet<string> differ = changes.Take(repositories);
         if (differ.Count == 0)

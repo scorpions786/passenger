@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="SignInTitle" xml:space="preserve">
+    <value>Sign In to TFVC Server</value>
+    <comment>The title of the dialog that signs in to a TFVC server (Team Foundation Version Control, of Azure DevOps and Team Foundation Server).</comment>
+  </data>
+  <data name="ServerLabel" xml:space="preserve">
+    <value>Server</value>
+    <comment>The sign-in's field, and the row of the question whether to sign in over http: the address of the TFVC server's collection.</comment>
+  </data>
+  <data name="AddressLike" xml:space="preserve">
+    <value>https://dev.azure.com/contoso</value>
+    <comment>The sign-in's server field while it is empty: an address like the one to type, of a made-up organization; kept as it is.</comment>
+  </data>
+  <data name="WayLabel" xml:space="preserve">
+    <value>Sign in with</value>
+    <comment>The sign-in's drop-down of what the server is given: a personal access token, a Windows account or this computer's account.</comment>
+  </data>
+  <data name="WayToken" xml:space="preserve">
+    <value>Personal access token</value>
+    <comment>A way to sign in to a TFVC server, in the drop-down: a token made on Azure DevOps' own page of that name.</comment>
+  </data>
+  <data name="WayAccount" xml:space="preserve">
+    <value>Windows account</value>
+    <comment>A way to sign in to a TFVC server, in the drop-down: a Windows account's user name and password.</comment>
+  </data>
+  <data name="WayOwn" xml:space="preserve">
+    <value>This computer's account</value>
+    <comment>A way to sign in to a TFVC server, in the drop-down: the account the person is signed in to this computer with, nothing typed.</comment>
+  </data>
+  <data name="UserLabel" xml:space="preserve">
+    <value>User name</value>
+    <comment>The sign-in's field for a Windows account's name.</comment>
+  </data>
+  <data name="UserLike" xml:space="preserve">
+    <value>CONTOSO\anna</value>
+    <comment>The sign-in's user name field while it is empty: a name like the one to type, a made-up domain and user; kept as it is.</comment>
+  </data>
+  <data name="PasswordLabel" xml:space="preserve">
+    <value>Password</value>
+    <comment>The sign-in's field for a Windows account's password.</comment>
+  </data>
+  <data name="TokenLabel" xml:space="preserve">
+    <value>Token</value>
+    <comment>The sign-in's field for a personal access token.</comment>
+  </data>
+  <data name="SignIn" xml:space="preserve">
+    <value>Sign In</value>
+    <comment>The sign-in's button.</comment>
+  </data>
+  <data name="TokenAbout" xml:space="preserve">
+    <value>Make the token on Azure DevOps' page Personal access tokens, with the scope Code (Full). Once the server takes it, it is kept {kept, select, store {in the system's credential store, never in a file} other {for this session alone, never in a file: this system has no credential store Passenger reaches}}.</value>
+    <comment>The sign-in's note where a personal access token is chosen; {kept} says whether the system has a store of passwords (store) or not. Personal access tokens is a page of Azure DevOps, and Code (Full) a scope there, kept as it is.</comment>
+  </data>
+  <data name="AccountAbout" xml:space="preserve">
+    <value>Once the server takes the password, it is kept {kept, select, store {in the system's credential store, never in a file} other {for this session alone, never in a file: this system has no credential store Passenger reaches}}.</value>
+    <comment>The sign-in's note where a Windows account is chosen; {kept} says whether the system has a store of passwords (store) or not.</comment>
+  </data>
+  <data name="OwnAbout" xml:space="preserve">
+    <value>The server is given the account you are signed in to this computer with. Passenger keeps no password of it.</value>
+    <comment>The sign-in's note where this computer's account is chosen.</comment>
+  </data>
+  <data name="NoAddress" xml:space="preserve">
+    <value>Type the collection's whole address, with its https:// or http://</value>
+    <comment>The sign-in without an address it can use; a collection is a TFVC server's set of projects, as https://dev.azure.com/contoso.</comment>
+  </data>
+  <data name="NoUser" xml:space="preserve">
+    <value>Type the account's user name</value>
+    <comment>The sign-in by a Windows account without a user name.</comment>
+  </data>
+  <data name="NoPassword" xml:space="preserve">
+    <value>Type the account's password</value>
+    <comment>The sign-in by a Windows account without a password.</comment>
+  </data>
+  <data name="NoToken" xml:space="preserve">
+    <value>Type the token</value>
+    <comment>The sign-in by a personal access token without one.</comment>
+  </data>
+  <data name="SigningIn" xml:space="preserve">
+    <value>Signing in to {server}…</value>
+    <comment>The sign-in's word while the server is asked; {server} the server's address (dev.azure.com).</comment>
+  </data>
+  <data name="OverHttpTitle" xml:space="preserve">
+    <value>Sign In over http?</value>
+    <comment>The title of the question whether a Windows sign-in goes to a TFVC server reached over plain http.</comment>
+  </data>
+  <data name="OverHttpSays" xml:space="preserve">
+    <value>This server is reached over http: anyone on the way there can read what is sent, use the sign-in themselves and work out the password from it. Sign in this way only over a network you trust, or use the https address where the server has one. You are asked once for each server.</value>
+    <comment>The question whether a Windows sign-in goes to a TFVC server reached over plain http; the server is named under it.</comment>
+  </data>
+  <data name="OverHttpAllow" xml:space="preserve">
+    <value>Sign In over http</value>
+    <comment>The button that agrees to a Windows sign-in going to a TFVC server over plain http.</comment>
+  </data>
+  <data name="SignedIn" xml:space="preserve">
+    <value>Signed in to {server} as {user}{kept, select, lasts {} other {, for this session alone}}: {count, plural, =0 {it has no workspace of yours on this computer} one {your workspace on this computer is {workspaces}} other {your workspaces on this computer are {workspaces}}}</value>
+    <comment>The status bar once a TFVC server took the sign-in; {server} its address, {user} who it says signed in, {workspaces} the workspaces' names, {kept} whether the password or token outlasts this session (lasts).</comment>
+  </data>
+  <data name="AskedAgain" xml:space="preserve">
+    <value>{count, plural, =0 {You are signed in to no TFVC server} one {The TFVC server you signed in to is asked again, though it refused the sign-in} other {The # TFVC servers you signed in to are asked again, though one refused the sign-in}}</value>
+    <comment>The status bar after Try TFVC Sign-in Again; {count} the servers signed in to.</comment>
+  </data>
+  <data name="NowhereHere" xml:space="preserve">
+    <value>This computer has no folder for it</value>
+    <comment>Why a pending change of a TFVC workspace has no diff, no history to open and no file to edit: the workspace maps no folder of this computer to where the item is on the server.</comment>
+  </data>
+  <data name="IsFolder" xml:space="preserve">
+    <value>Only files are compared, and this is a folder</value>
+    <comment>Why a pending change of a TFVC workspace has no diff: it is of a folder.</comment>
+  </data>
+  <data name="NotPendingGroup" xml:space="preserve">
+    <value>Not pending</value>
+    <comment>The group, in the list of a TFVC workspace's pending changes, of files that are changed or gone on this computer while the server was told of no change to them.</comment>
+  </data>
+  <data name="WorkspaceLooking" xml:space="preserve">
+    <value>Asking {server}…</value>
+    <comment>Beside a TFVC workspace's name in the list of its pending changes, while its server has not answered yet; {server} the server's address (dev.azure.com).</comment>
+  </data>
+  <data name="WorkspaceAsOf" xml:space="preserve">
+    <value>{count, plural, =0 {No changes} one {# change} other {# changes}} on {server} as of {when}</value>
+    <comment>Beside a TFVC workspace's name in the list of its pending changes: how many there were when its server last said; {server} the server's address (dev.azure.com); {when} when it last said so (Today 14:02).</comment>
+  </data>
+  <data name="TryAgain" xml:space="preserve">
+    <value>Try Again</value>
+    <comment>The link beside why a TFVC server did not answer: asks it again.</comment>
+  </data>
+  <data name="SignInLink" xml:space="preserve">
+    <value>Sign In…</value>
+    <comment>The link beside why a TFVC server must be signed in to: opens the sign-in.</comment>
+  </data>
+  <data name="BranchedFrom" xml:space="preserve">
+    <value>Branched from {was}</value>
+    <comment>A changed file's tip in a TFVC workspace: the file is a branch, a copy that remembers what it was made of; {was} is that file's path.</comment>
+  </data>
+  <data name="ChangeMerged" xml:space="preserve">
+    <value>Merged</value>
+    <comment>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Merged): a merge from another branch.</comment>
+  </data>
+  <data name="ChangeEncoding" xml:space="preserve">
+    <value>Encoding changed</value>
+    <comment>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Encoding changed): the encoding the server keeps for its text.</comment>
+  </data>
+  <data name="ChangeLocked" xml:space="preserve">
+    <value>Locked</value>
+    <comment>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Locked): a lock that keeps others from changing it.</comment>
+  </data>
+  <data name="ChangeNotPending" xml:space="preserve">
+    <value>Not pending</value>
+    <comment>What a changed file's row in a TFVC workspace says beside what is changed (Modified, Not pending): the server was told of no change to it.</comment>
+  </data>
+  <data name="ChangeElsewhere" xml:space="preserve">
+    <value>Not on this computer</value>
+    <comment>What a changed file's row in a TFVC workspace says beside what is changed (Deleted, Not on this computer): the workspace maps no folder here to it.</comment>
+  </data>
+  <data name="NotSignedIn" xml:space="preserve">
+    <value>You are not signed in to {server}</value>
+    <comment>Why a TFVC workspace's changes are not shown as they are now; {server} the server's address (dev.azure.com).</comment>
+  </data>
+  <data name="AnotherCollection" xml:space="preserve">
+    <value>{server} answers for another collection than the one the TFVC workspace {workspace} is in</value>
+    <comment>Why a TFVC workspace's changes are not shown; {server} the server's address; {workspace} the workspace's name; a collection is one of the databases of a server, each at an address of its own.</comment>
+  </data>
+  <data name="LocalWorkspace" xml:space="preserve">
+    <value>{workspace} is a local TFVC workspace: Passenger shows only server workspaces</value>
+    <comment>Why a TFVC workspace's changes are not shown; {workspace} its name; local and server are the two kinds of workspace, chosen in Visual Studio.</comment>
+  </data>
+  <data name="NotMapped" xml:space="preserve">
+    <value>{path} is not mapped in the TFVC workspace {workspace}</value>
+    <comment>Why a file or folder has no history or earlier version to show; {path} its path; {workspace} the workspace's name.</comment>
+  </data>
+  <data name="NeverRead" xml:space="preserve">
+    <value>{server} has not said yet how the TFVC workspace {workspace} stands</value>
+    <comment>Why nothing of a TFVC workspace can be shown yet; {server} the server's address; {workspace} the workspace's name.</comment>
+  </data>
+  <data name="StatusPending" xml:space="preserve">
+    <value>TFVC {count, number}</value>
+    <comment>The status bar's button for the folder's TFVC workspace, as short as it can be: how many changes are pending there.</comment>
+  </data>
+  <data name="PendingIn" xml:space="preserve">
+    <value>{workspace} on {server}: {count, plural, =0 {no pending changes} one {# pending change} other {# pending changes}} as of {when}</value>
+    <comment>The tip of the status bar's TFVC button, a line for each workspace: how many changes were pending when its server last said; {workspace} its name; {server} the server's address (dev.azure.com); {when} when it said so (Today 14:02).</comment>
+  </data>
+  <data name="WorkspaceOn" xml:space="preserve">
+    <value>{workspace} on {server}</value>
+    <comment>The tip of the status bar's TFVC button, of a workspace whose server has not answered yet; {workspace} its name; {server} the server's address (dev.azure.com).</comment>
+  </data>
+  <data name="ReadingPending" xml:space="preserve">
+    <value>Asking the TFVC server for the pending changes…</value>
+    <comment>The work of Refresh in the Commit window while its Pending Changes tab is shown.</comment>
+  </data>
+  <data name="PendingRead" xml:space="preserve">
+    <value>{count, plural, =0 {No pending changes} one {# pending change} other {# pending changes}}</value>
+    <comment>The status bar once Refresh asked the TFVC server: how many changes are pending in the folder's workspaces.</comment>
+  </data>
+  <data name="ChangesetsOf" xml:space="preserve">
+    <value>Changesets of {file}</value>
+    <comment>The title of the list Show History opens in a TFVC workspace; {file} is a file's or folder's name; a changeset is what a check-in made, as a commit is Git's.</comment>
+  </data>
+  <data name="OlderChangesets" xml:space="preserve">
+    <value>Older changesets…</value>
+    <comment>The last row of a list of a file's changesets: asks the TFVC server for those before the ones listed.</comment>
+  </data>
+  <data name="SearchChangesets" xml:space="preserve">
+    <value>Search by comment, author or number</value>
+    <comment>The search field of the list of a file's changesets.</comment>
+  </data>
+  <data name="NoChangesetsOf" xml:space="preserve">
+    <value>The server has no changesets of {file}</value>
+    <comment>The list of a file's changesets where the TFVC server has none, as for a file added and never checked in; {file} its name.</comment>
+  </data>
+  <data name="NoComment" xml:space="preserve">
+    <value>No comment</value>
+    <comment>In place of a changeset's comment, where it was checked in with none.</comment>
+  </data>
+  <data name="BeforeFirstChangeset" xml:space="preserve">
+    <value>Before the first changeset</value>
+    <comment>The left side's title in a diff of what a file's first changeset did.</comment>
+  </data>
+  <data name="ChangesetDiffTitle" xml:space="preserve">
+    <value>{file}: {changeset}</value>
+    <comment>The title of a diff of what a changeset did to a file, where it has no comment; {file} the file's name, {changeset} the changeset's (C1234).</comment>
+  </data>
+</root>

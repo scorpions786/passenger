@@ -134,6 +134,7 @@
     <ProjectReference Include="../Passenger.Packages/Passenger.Packages.csproj" />
     <ProjectReference Include="../Passenger.Text/Passenger.Text.csproj" />
     <ProjectReference Include="../Passenger.Terminal/Passenger.Terminal.csproj" />
+    <ProjectReference Include="../Passenger.Tfvc/Passenger.Tfvc.csproj" />
     <ProjectReference Include="../Passenger.Vcs/Passenger.Vcs.csproj" />
     <ProjectReference Include="../Passenger.Workspace/Passenger.Workspace.csproj" />
     <ProjectReference Include="../Passenger.Xaml/Passenger.Xaml.csproj" />

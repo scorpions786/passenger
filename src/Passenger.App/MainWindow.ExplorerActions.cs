@@ -536,15 +536,15 @@ public partial class MainWindow
             entries.AddRange([separator, Sub("Local History", [Item(A.ShowLocalHistory)])]);
         }
         if (node.Kind is NodeKind.File or NodeKind.Folder or NodeKind.Project or NodeKind.Solution && node.Path is { } versioned
-            && session.Vcs.Repository?.IsInside(versioned) == true)
+            && (session.TfvcFor(versioned) is not null, session.Vcs.Repository?.IsInside(versioned) == true) is (bool tfvc, bool git) && (tfvc || git))
         {
-            List<MenuEntry> git = node.Kind == NodeKind.File ? [Item(A.CompareWithRevision), Item(A.CompareWithBranch), Item(A.GetFromBranch)] : [];
-            git.AddRange([Item(A.ShowHistory), separator, Item(A.AddToGitIgnore), Item(A.GoToIgnoringLine)]);
+            List<MenuEntry> versions = node.Kind != NodeKind.File ? [] : tfvc ? [Item(A.CompareWithRevision)] : [Item(A.CompareWithRevision), Item(A.CompareWithBranch), Item(A.GetFromBranch)];
+            versions.AddRange(tfvc ? [Item(A.ShowHistory)] : [Item(A.ShowHistory), separator, Item(A.AddToGitIgnore), Item(A.GoToIgnoringLine)]);
             if (!histories)
             {
                 entries.Add(separator);
             }
-            entries.Add(Sub("Git", git));
+            entries.Add(Sub(tfvc ? "TFVC" : "Git", versions));
         }
         return Made(entries);
 

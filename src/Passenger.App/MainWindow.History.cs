@@ -17,10 +17,10 @@ public partial class MainWindow
 {
     private void AddHistoryActions()
     {
-        Add(AppActions.CompareWithRevision, ActionTitles.CompareWithRevision, context => IdeErrors.Observe(ShowCompareWithRevisionAsync(Target(context, fileOnly: true)!)), 5, fileOnly: true);
+        Add(AppActions.CompareWithRevision, ActionTitles.CompareWithRevision, context => IdeErrors.Observe(ShowCompareWithRevisionAsync(Target(context, fileOnly: true)!)), 5, fileOnly: true, inTfvc: true);
         Add(AppActions.CompareWithBranch, ActionTitles.CompareWithBranch, context => IdeErrors.Observe(ShowCompareWithBranchAsync(Target(context, fileOnly: true)!)), 6, fileOnly: true);
         Add(AppActions.GetFromBranch, ActionTitles.GetFromBranch, context => IdeErrors.Observe(ShowGetFromBranchAsync(Target(context, fileOnly: true)!)), 7, fileOnly: true);
-        Add(AppActions.ShowHistory, ActionTitles.ShowHistory, context => IdeErrors.Observe(ShowHistoryAsync(Target(context, fileOnly: false)!)), 8, fileOnly: false);
+        Add(AppActions.ShowHistory, ActionTitles.ShowHistory, context => IdeErrors.Observe(ShowHistoryAsync(Target(context, fileOnly: false)!)), 8, fileOnly: false, inTfvc: true);
         AddGitIgnoreActions();
         actions!.Add(new IdeAction(AppActions.ShowHistoryForSelection, ActionTitles.ShowHistoryForSelection, ActionGroups.Git, context =>
         {
@@ -28,14 +28,14 @@ public partial class MainWindow
             IdeErrors.Observe(ShowSelectionHistoryAsync(context.File!.Path, first, last));
         })
         {
-            WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : Refusals.NeedsFile(context)),
+            WhyNot = context => NeedsFolder(context) ?? WhyNotVersioned(context.File?.Path, inTfvc: false) ?? Refusals.NeedsFile(context),
             Menus = [new MenuPlace("Git", 2, 9)],
         });
 
-        void Add(string id, Words title, Action<ActionContext> run, int order, bool fileOnly) =>
+        void Add(string id, Words title, Action<ActionContext> run, int order, bool fileOnly, bool inTfvc = false) =>
             actions!.Add(new IdeAction(id, title, ActionGroups.Git, run)
             {
-                WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : WhyNoTarget(context, fileOnly)),
+                WhyNot = context => NeedsFolder(context) ?? WhyNotVersioned(Target(context, fileOnly), inTfvc) ?? WhyNoTarget(context, fileOnly),
                 Menus = [new MenuPlace("Git", 2, order)],
             });
     }
@@ -79,9 +79,14 @@ public partial class MainWindow
     }
 
     /// <summary>Show History: a file's commits from HEAD, followed through its renames, or a folder's, in a tab of the Git
-    /// window (the one already open for it, if any).</summary>
+    /// window (the one already open for it, if any); in a TFVC workspace its changesets (<see cref="ShowChangesetsAsync"/>).</summary>
     public async Task<ToolWindows.GitLogView?> ShowHistoryAsync(string path)
     {
+        if (session.TfvcFor(path) is { } workspace)
+        {
+            await ShowChangesetsAsync(workspace, path);
+            return null;
+        }
         if (await ScopeOrSayAsync(path, null) is not { } scope)
         {
             return null;
@@ -147,7 +152,7 @@ public partial class MainWindow
         // The editor's lines are the last commit's once the changes above them are taken back.
         OpenDocument? open = Editors.Find(path) is { HoldsText: true } held ? held : null;
         FileDiff? diff = open is not null ? await session.Vcs.DiffAsync(open) : null;
-        if (diff is null && open is null && await session.Vcs.HeadTextAsync(path) is { } head && EditorArea.ReadText(path) is { } saved)
+        if (diff is null && open is null && await session.Vcs.StoredTextAsync(path) is { } head && EditorArea.ReadText(path) is { } saved)
         {
             TextSnapshot text = new TextDocument(saved).Snapshot;
             diff = await BackgroundWork.Run(() => FileDiff.Compare(head, text));
@@ -212,6 +217,10 @@ public partial class MainWindow
     /// opens its text of the file, under the name it had then, beside the file's.</summary>
     public async Task<ChoicePopup?> ShowCompareWithRevisionAsync(string path)
     {
+        if (session.TfvcFor(path) is { } workspace)
+        {
+            return await ShowCompareWithChangesetAsync(workspace, path);
+        }
         using Working? reading = BeginWork(AppActions.CompareWithRevision, VcsWords.ReadingHistoryOf(Path.GetFileName(path)));
         if (reading is null || await ScopeOrSayAsync(path, null) is not { IsFolder: false } scope)
         {
@@ -248,6 +257,16 @@ public partial class MainWindow
             was = await session.Vcs.VersionAsync(revision, origin, path);
             then = origin;
         }
+        return await BesideVersionAsync(path, was, then, version, added, stored => session.Vcs.BreaksStoredAlikeAsync(revision, then, stored, path),
+            () => CompareWithAsync(path, revision, version, then, origin, added), VersionPlace(version, then));
+    }
+
+    /// <summary>A version of a file as it was read, null where it has none of the file, beside the file as it is now, or in
+    /// the status bar why it can't be; <paramref name="place"/> is where the version's lines are. What <paramref name="storedAlike"/>
+    /// asks of the version it is given: held by it, that would be held by <paramref name="again"/> too, which is kept.</summary>
+    private async Task<IDiffHost?> BesideVersionAsync(string path, FileVersion? was, string then, string version, bool added, Func<FileVersion, Task<bool>> storedAlike,
+        Func<Task<IDiffHost?>> again, string? place)
+    {
         if ((was is null && added ? string.Empty : was?.Text) is not { } theirs)
         {
             status.Text = (was is null ? VcsWords.NotInVersion(Path.GetFileName(then), version) : VcsWords.BinaryInVersion(Path.GetFileName(then), version));
@@ -257,10 +276,9 @@ public partial class MainWindow
         using IDisposable? lending = lent;
         TextDocument mine = open?.Text ?? new TextDocument(EditorArea.ReadText(path) ?? string.Empty);
         TextSnapshot text = mine.Snapshot;
-        Task<bool> breaksAlike = was is null ? Task.FromResult(false) : session.Vcs.BreaksStoredAlikeAsync(revision, then, was, path);
+        Task<bool> breaksAlike = was is null ? Task.FromResult(false) : storedAlike(was);
         FileDiff diff = (await ComparedAsync(theirs, text)).StoringBreaksAlike(await breaksAlike);
         MergeSide? noFile = was is null ? MergeSide.Left : open is null && !File.Exists(path) ? MergeSide.Right : null;
-        return OpenLocalDiff(path, open, mine, diff, version, again: () => CompareWithAsync(path, revision, version, then, origin, added), noFile: noFile,
-            leftPlace: was is null ? null : VersionPlace(version, then));
+        return OpenLocalDiff(path, open, mine, diff, version, again: again, noFile: noFile, leftPlace: was is null ? null : place);
     }
 }

@@ -980,6 +980,14 @@
     <value>What checking out a branch or a commit does with changes not yet committed: you are asked, or they are brought along, or stashed, then unstashed as the branch they were left on is checked out again, or left in the stash list. Where the branch checked out changes a file they change too, git cannot bring them, and you are asked. The question's Don't ask again sets this. An agent's checkout brings them unless it asks for a stash.</value>
     <comment>Settings row note: ChangesAtCheckout.</comment>
   </data>
+  <data name="TfvcLabel" xml:space="preserve">
+    <value>Show TFVC server workspaces</value>
+    <comment>Settings row label: Tfvc.</comment>
+  </data>
+  <data name="TfvcNote" xml:space="preserve">
+    <value>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</value>
+    <comment>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</comment>
+  </data>
   <data name="SoundCuesNever" xml:space="preserve">
     <value>Play sound cues is Never</value>
     <comment>Why a sound cue's row is greyed: the cues play never.</comment>
@@ -1683,6 +1691,10 @@
   <data name="ChangesAtCheckoutWords" xml:space="preserve">
     <value>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</value>
     <comment>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</comment>
+  </data>
+  <data name="TfvcWords" xml:space="preserve">
+    <value>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</value>
+    <comment>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</comment>
   </data>
   <data name="FoldFileHeaderWords" xml:space="preserve">
     <value>{pageWords} comments licence license copyright top</value>

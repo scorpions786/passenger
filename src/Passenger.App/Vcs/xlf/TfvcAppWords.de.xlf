@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xliff xmlns="urn:oasis:names:tc:xliff:document:1.2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="1.2" xsi:schemaLocation="urn:oasis:names:tc:xliff:document:1.2 xliff-core-1.2-transitional.xsd">
+  <file datatype="xml" source-language="en" target-language="de" original="../TfvcAppWords.resx">
+    <body>
+      <trans-unit id="SignInTitle">
+        <source>Sign In to TFVC Server</source>
+        <target state="translated" state-qualifier="leveraged-mt">Bei TFVC-Server anmelden</target>
+        <note>The title of the dialog that signs in to a TFVC server (Team Foundation Version Control, of Azure DevOps and Team Foundation Server).</note>
+      </trans-unit>
+      <trans-unit id="ServerLabel">
+        <source>Server</source>
+        <target state="translated" state-qualifier="leveraged-mt">Server</target>
+        <note>The sign-in's field, and the row of the question whether to sign in over http: the address of the TFVC server's collection.</note>
+      </trans-unit>
+      <trans-unit id="AddressLike">
+        <source>https://dev.azure.com/contoso</source>
+        <target state="translated" state-qualifier="leveraged-mt">https://dev.azure.com/contoso</target>
+        <note>The sign-in's server field while it is empty: an address like the one to type, of a made-up organization; kept as it is.</note>
+      </trans-unit>
+      <trans-unit id="WayLabel">
+        <source>Sign in with</source>
+        <target state="translated" state-qualifier="leveraged-mt">Anmelden mit</target>
+        <note>The sign-in's drop-down of what the server is given: a personal access token, a Windows account or this computer's account.</note>
+      </trans-unit>
+      <trans-unit id="WayToken">
+        <source>Personal access token</source>
+        <target state="translated" state-qualifier="leveraged-mt">Persönliches Zugriffstoken</target>
+        <note>A way to sign in to a TFVC server, in the drop-down: a token made on Azure DevOps' own page of that name.</note>
+      </trans-unit>
+      <trans-unit id="WayAccount">
+        <source>Windows account</source>
+        <target state="translated" state-qualifier="leveraged-mt">Windows-Konto</target>
+        <note>A way to sign in to a TFVC server, in the drop-down: a Windows account's user name and password.</note>
+      </trans-unit>
+      <trans-unit id="WayOwn">
+        <source>This computer's account</source>
+        <target state="translated" state-qualifier="leveraged-mt">Konto dieses Computers</target>
+        <note>A way to sign in to a TFVC server, in the drop-down: the account the person is signed in to this computer with, nothing typed.</note>
+      </trans-unit>
+      <trans-unit id="UserLabel">
+        <source>User name</source>
+        <target state="translated" state-qualifier="leveraged-mt">Benutzername</target>
+        <note>The sign-in's field for a Windows account's name.</note>
+      </trans-unit>
+      <trans-unit id="UserLike">
+        <source>CONTOSO\anna</source>
+        <target state="translated" state-qualifier="leveraged-mt">CONTOSO\anna</target>
+        <note>The sign-in's user name field while it is empty: a name like the one to type, a made-up domain and user; kept as it is.</note>
+      </trans-unit>
+      <trans-unit id="PasswordLabel">
+        <source>Password</source>
+        <target state="translated" state-qualifier="leveraged-mt">Kennwort</target>
+        <note>The sign-in's field for a Windows account's password.</note>
+      </trans-unit>
+      <trans-unit id="TokenLabel">
+        <source>Token</source>
+        <target state="translated" state-qualifier="leveraged-mt">Token</target>
+        <note>The sign-in's field for a personal access token.</note>
+      </trans-unit>
+      <trans-unit id="SignIn">
+        <source>Sign In</source>
+        <target state="translated" state-qualifier="leveraged-mt">Anmelden</target>
+        <note>The sign-in's button.</note>
+      </trans-unit>
+      <trans-unit id="TokenAbout">
+        <source>Make the token on Azure DevOps' page Personal access tokens, with the scope Code (Full). Once the server takes it, it is kept {kept, select, store {in the system's credential store, never in a file} other {for this session alone, never in a file: this system has no credential store Passenger reaches}}.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Erstelle das Token in Azure DevOps auf der Seite für persönliche Zugriffstokens, mit dem Bereich Code (Full). Sobald der Server es annimmt, wird es {kept, select, store {im Anmeldeinformationsspeicher des Systems gespeichert, nie in einer Datei} other {nur für diese Sitzung gespeichert, nie in einer Datei: Dieses System hat keinen Anmeldeinformationsspeicher, den Passenger erreicht}}.</target>
+        <note>The sign-in's note where a personal access token is chosen; {kept} says whether the system has a store of passwords (store) or not. Personal access tokens is a page of Azure DevOps, and Code (Full) a scope there, kept as it is.</note>
+      </trans-unit>
+      <trans-unit id="AccountAbout">
+        <source>Once the server takes the password, it is kept {kept, select, store {in the system's credential store, never in a file} other {for this session alone, never in a file: this system has no credential store Passenger reaches}}.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Sobald der Server das Kennwort annimmt, wird es {kept, select, store {im Anmeldeinformationsspeicher des Systems gespeichert, nie in einer Datei} other {nur für diese Sitzung gespeichert, nie in einer Datei: Dieses System hat keinen Anmeldeinformationsspeicher, den Passenger erreicht}}.</target>
+        <note>The sign-in's note where a Windows account is chosen; {kept} says whether the system has a store of passwords (store) or not.</note>
+      </trans-unit>
+      <trans-unit id="OwnAbout">
+        <source>The server is given the account you are signed in to this computer with. Passenger keeps no password of it.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Der Server erhält das Konto, mit dem du an diesem Computer angemeldet bist. Passenger speichert dafür kein Kennwort.</target>
+        <note>The sign-in's note where this computer's account is chosen.</note>
+      </trans-unit>
+      <trans-unit id="NoAddress">
+        <source>Type the collection's whole address, with its https:// or http://</source>
+        <target state="translated" state-qualifier="leveraged-mt">Gib die vollständige Adresse der Sammlung ein, mit https:// oder http://</target>
+        <note>The sign-in without an address it can use; a collection is a TFVC server's set of projects, as https://dev.azure.com/contoso.</note>
+      </trans-unit>
+      <trans-unit id="NoUser">
+        <source>Type the account's user name</source>
+        <target state="translated" state-qualifier="leveraged-mt">Gib den Benutzernamen des Kontos ein</target>
+        <note>The sign-in by a Windows account without a user name.</note>
+      </trans-unit>
+      <trans-unit id="NoPassword">
+        <source>Type the account's password</source>
+        <target state="translated" state-qualifier="leveraged-mt">Gib das Kennwort des Kontos ein</target>
+        <note>The sign-in by a Windows account without a password.</note>
+      </trans-unit>
+      <trans-unit id="NoToken">
+        <source>Type the token</source>
+        <target state="translated" state-qualifier="leveraged-mt">Gib das Token ein</target>
+        <note>The sign-in by a personal access token without one.</note>
+      </trans-unit>
+      <trans-unit id="SigningIn">
+        <source>Signing in to {server}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Anmeldung bei {server}…</target>
+        <note>The sign-in's word while the server is asked; {server} the server's address (dev.azure.com).</note>
+      </trans-unit>
+      <trans-unit id="OverHttpTitle">
+        <source>Sign In over http?</source>
+        <target state="translated" state-qualifier="leveraged-mt">Über http anmelden?</target>
+        <note>The title of the question whether a Windows sign-in goes to a TFVC server reached over plain http.</note>
+      </trans-unit>
+      <trans-unit id="OverHttpSays">
+        <source>This server is reached over http: anyone on the way there can read what is sent, use the sign-in themselves and work out the password from it. Sign in this way only over a network you trust, or use the https address where the server has one. You are asked once for each server.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Dieser Server wird über http erreicht: Auf dem Übertragungsweg kann jeder mitlesen, was gesendet wird, die Anmeldung selbst verwenden und das Kennwort daraus ermitteln. Melde dich so nur über ein Netzwerk an, dem du vertraust, oder verwende die https-Adresse, wenn der Server eine hat. Du wirst für jeden Server einmal gefragt.</target>
+        <note>The question whether a Windows sign-in goes to a TFVC server reached over plain http; the server is named under it.</note>
+      </trans-unit>
+      <trans-unit id="OverHttpAllow">
+        <source>Sign In over http</source>
+        <target state="translated" state-qualifier="leveraged-mt">Über http anmelden</target>
+        <note>The button that agrees to a Windows sign-in going to a TFVC server over plain http.</note>
+      </trans-unit>
+      <trans-unit id="SignedIn">
+        <source>Signed in to {server} as {user}{kept, select, lasts {} other {, for this session alone}}: {count, plural, =0 {it has no workspace of yours on this computer} one {your workspace on this computer is {workspaces}} other {your workspaces on this computer are {workspaces}}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Bei {server} als {user} angemeldet{kept, select, lasts {} other {, nur für diese Sitzung}}: {count, plural, =0 {Er hat keinen Arbeitsbereich von dir auf diesem Computer} one {Dein Arbeitsbereich auf diesem Computer ist {workspaces}} other {Deine Arbeitsbereiche auf diesem Computer sind {workspaces}}}</target>
+        <note>The status bar once a TFVC server took the sign-in; {server} its address, {user} who it says signed in, {workspaces} the workspaces' names, {kept} whether the password or token outlasts this session (lasts).</note>
+      </trans-unit>
+      <trans-unit id="AskedAgain">
+        <source>{count, plural, =0 {You are signed in to no TFVC server} one {The TFVC server you signed in to is asked again, though it refused the sign-in} other {The # TFVC servers you signed in to are asked again, though one refused the sign-in}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, =0 {Du bist bei keinem TFVC-Server angemeldet} one {Der TFVC-Server, bei dem du dich angemeldet hast, wird wieder gefragt, auch wenn er die Anmeldung abgelehnt hat} other {Die # TFVC-Server, bei denen du dich angemeldet hast, werden wieder gefragt, auch wenn einer die Anmeldung abgelehnt hat}}</target>
+        <note>The status bar after Try TFVC Sign-in Again; {count} the servers signed in to.</note>
+      </trans-unit>
+      <trans-unit id="NowhereHere">
+        <source>This computer has no folder for it</source>
+        <target state="translated" state-qualifier="leveraged-mt">Auf diesem Computer gibt es keinen Ordner dafür</target>
+        <note>Why a pending change of a TFVC workspace has no diff, no history to open and no file to edit: the workspace maps no folder of this computer to where the item is on the server.</note>
+      </trans-unit>
+      <trans-unit id="IsFolder">
+        <source>Only files are compared, and this is a folder</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nur Dateien werden verglichen, und dies ist ein Ordner</target>
+        <note>Why a pending change of a TFVC workspace has no diff: it is of a folder.</note>
+      </trans-unit>
+      <trans-unit id="NotPendingGroup">
+        <source>Not pending</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nicht ausstehend</target>
+        <note>The group, in the list of a TFVC workspace's pending changes, of files that are changed or gone on this computer while the server was told of no change to them.</note>
+      </trans-unit>
+      <trans-unit id="WorkspaceLooking">
+        <source>Asking {server}…</source>
+        <target state="translated" state-qualifier="leveraged-mt">{server} wird abgefragt…</target>
+        <note>Beside a TFVC workspace's name in the list of its pending changes, while its server has not answered yet; {server} the server's address (dev.azure.com).</note>
+      </trans-unit>
+      <trans-unit id="WorkspaceAsOf">
+        <source>{count, plural, =0 {No changes} one {# change} other {# changes}} on {server} as of {when}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, =0 {Keine Änderungen} one {# Änderung} other {# Änderungen}} auf {server} (Stand: {when})</target>
+        <note>Beside a TFVC workspace's name in the list of its pending changes: how many there were when its server last said; {server} the server's address (dev.azure.com); {when} when it last said so (Today 14:02).</note>
+      </trans-unit>
+      <trans-unit id="TryAgain">
+        <source>Try Again</source>
+        <target state="translated" state-qualifier="leveraged-mt">Erneut versuchen</target>
+        <note>The link beside why a TFVC server did not answer: asks it again.</note>
+      </trans-unit>
+      <trans-unit id="SignInLink">
+        <source>Sign In…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Anmelden…</target>
+        <note>The link beside why a TFVC server must be signed in to: opens the sign-in.</note>
+      </trans-unit>
+      <trans-unit id="BranchedFrom">
+        <source>Branched from {was}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Branch von {was}</target>
+        <note>A changed file's tip in a TFVC workspace: the file is a branch, a copy that remembers what it was made of; {was} is that file's path.</note>
+      </trans-unit>
+      <trans-unit id="ChangeMerged">
+        <source>Merged</source>
+        <target state="translated" state-qualifier="leveraged-mt">Zusammengeführt</target>
+        <note>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Merged): a merge from another branch.</note>
+      </trans-unit>
+      <trans-unit id="ChangeEncoding">
+        <source>Encoding changed</source>
+        <target state="translated" state-qualifier="leveraged-mt">Codierung geändert</target>
+        <note>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Encoding changed): the encoding the server keeps for its text.</note>
+      </trans-unit>
+      <trans-unit id="ChangeLocked">
+        <source>Locked</source>
+        <target state="translated" state-qualifier="leveraged-mt">Gesperrt</target>
+        <note>One of the things done to a file in a TFVC workspace, in a list of them (Modified, Renamed, Locked): a lock that keeps others from changing it.</note>
+      </trans-unit>
+      <trans-unit id="ChangeNotPending">
+        <source>Not pending</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nicht ausstehend</target>
+        <note>What a changed file's row in a TFVC workspace says beside what is changed (Modified, Not pending): the server was told of no change to it.</note>
+      </trans-unit>
+      <trans-unit id="ChangeElsewhere">
+        <source>Not on this computer</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nicht auf diesem Computer</target>
+        <note>What a changed file's row in a TFVC workspace says beside what is changed (Deleted, Not on this computer): the workspace maps no folder here to it.</note>
+      </trans-unit>
+      <trans-unit id="NotSignedIn">
+        <source>You are not signed in to {server}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Du bist nicht bei {server} angemeldet</target>
+        <note>Why a TFVC workspace's changes are not shown as they are now; {server} the server's address (dev.azure.com).</note>
+      </trans-unit>
+      <trans-unit id="AnotherCollection">
+        <source>{server} answers for another collection than the one the TFVC workspace {workspace} is in</source>
+        <target state="translated" state-qualifier="leveraged-mt">{server} antwortet für eine andere Sammlung als die, in der sich der TFVC-Arbeitsbereich {workspace} befindet</target>
+        <note>Why a TFVC workspace's changes are not shown; {server} the server's address; {workspace} the workspace's name; a collection is one of the databases of a server, each at an address of its own.</note>
+      </trans-unit>
+      <trans-unit id="LocalWorkspace">
+        <source>{workspace} is a local TFVC workspace: Passenger shows only server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">{workspace} ist ein lokaler TFVC-Arbeitsbereich: Passenger zeigt nur Serverarbeitsbereiche an</target>
+        <note>Why a TFVC workspace's changes are not shown; {workspace} its name; local and server are the two kinds of workspace, chosen in Visual Studio.</note>
+      </trans-unit>
+      <trans-unit id="NotMapped">
+        <source>{path} is not mapped in the TFVC workspace {workspace}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{path} ist im TFVC-Arbeitsbereich {workspace} nicht zugeordnet</target>
+        <note>Why a file or folder has no history or earlier version to show; {path} its path; {workspace} the workspace's name.</note>
+      </trans-unit>
+      <trans-unit id="NeverRead">
+        <source>{server} has not said yet how the TFVC workspace {workspace} stands</source>
+        <target state="translated" state-qualifier="leveraged-mt">{server} hat noch nicht mitgeteilt, in welchem Zustand der TFVC-Arbeitsbereich {workspace} ist</target>
+        <note>Why nothing of a TFVC workspace can be shown yet; {server} the server's address; {workspace} the workspace's name.</note>
+      </trans-unit>
+      <trans-unit id="StatusPending">
+        <source>TFVC {count, number}</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC {count, number}</target>
+        <note>The status bar's button for the folder's TFVC workspace, as short as it can be: how many changes are pending there.</note>
+      </trans-unit>
+      <trans-unit id="PendingIn">
+        <source>{workspace} on {server}: {count, plural, =0 {no pending changes} one {# pending change} other {# pending changes}} as of {when}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{workspace} auf {server}: {count, plural, =0 {keine ausstehenden Änderungen} one {# ausstehende Änderung} other {# ausstehende Änderungen}} (Stand: {when})</target>
+        <note>The tip of the status bar's TFVC button, a line for each workspace: how many changes were pending when its server last said; {workspace} its name; {server} the server's address (dev.azure.com); {when} when it said so (Today 14:02).</note>
+      </trans-unit>
+      <trans-unit id="WorkspaceOn">
+        <source>{workspace} on {server}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{workspace} auf {server}</target>
+        <note>The tip of the status bar's TFVC button, of a workspace whose server has not answered yet; {workspace} its name; {server} the server's address (dev.azure.com).</note>
+      </trans-unit>
+      <trans-unit id="ReadingPending">
+        <source>Asking the TFVC server for the pending changes…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ausstehende Änderungen werden vom TFVC-Server abgefragt…</target>
+        <note>The work of Refresh in the Commit window while its Pending Changes tab is shown.</note>
+      </trans-unit>
+      <trans-unit id="PendingRead">
+        <source>{count, plural, =0 {No pending changes} one {# pending change} other {# pending changes}}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{count, plural, =0 {Keine ausstehenden Änderungen} one {# ausstehende Änderung} other {# ausstehende Änderungen}}</target>
+        <note>The status bar once Refresh asked the TFVC server: how many changes are pending in the folder's workspaces.</note>
+      </trans-unit>
+      <trans-unit id="ChangesetsOf">
+        <source>Changesets of {file}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Changesets von {file}</target>
+        <note>The title of the list Show History opens in a TFVC workspace; {file} is a file's or folder's name; a changeset is what a check-in made, as a commit is Git's.</note>
+      </trans-unit>
+      <trans-unit id="OlderChangesets">
+        <source>Older changesets…</source>
+        <target state="translated" state-qualifier="leveraged-mt">Ältere Changesets…</target>
+        <note>The last row of a list of a file's changesets: asks the TFVC server for those before the ones listed.</note>
+      </trans-unit>
+      <trans-unit id="SearchChangesets">
+        <source>Search by comment, author or number</source>
+        <target state="translated" state-qualifier="leveraged-mt">Nach Kommentar, Autor oder Nummer suchen</target>
+        <note>The search field of the list of a file's changesets.</note>
+      </trans-unit>
+      <trans-unit id="NoChangesetsOf">
+        <source>The server has no changesets of {file}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Der Server hat keine Changesets von {file}</target>
+        <note>The list of a file's changesets where the TFVC server has none, as for a file added and never checked in; {file} its name.</note>
+      </trans-unit>
+      <trans-unit id="NoComment">
+        <source>No comment</source>
+        <target state="translated" state-qualifier="leveraged-mt">Kein Kommentar</target>
+        <note>In place of a changeset's comment, where it was checked in with none.</note>
+      </trans-unit>
+      <trans-unit id="BeforeFirstChangeset">
+        <source>Before the first changeset</source>
+        <target state="translated" state-qualifier="leveraged-mt">Vor dem ersten Changeset</target>
+        <note>The left side's title in a diff of what a file's first changeset did.</note>
+      </trans-unit>
+      <trans-unit id="ChangesetDiffTitle">
+        <source>{file}: {changeset}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{file}: {changeset}</target>
+        <note>The title of a diff of what a changeset did to a file, where it has no comment; {file} the file's name, {changeset} the changeset's (C1234).</note>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>

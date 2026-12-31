@@ -140,6 +140,16 @@ public sealed class TreeRows<T> : ObservableCollection<T>
     /// stay are the same rows, chosen if they were; rows that moved are shown again whole.</summary>
     public void Show(IReadOnlyList<T> wanted) => Show(0, Count, wanted);
 
+    /// <summary>Shows these rows as one change, in place of whatever was shown: for rows most of which are others, where a
+    /// change for each run of them would cost the list more than drawing what is in sight again.</summary>
+    public void ShowWhole(IEnumerable<T> wanted)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        ((List<T>)Items).AddRange(wanted);
+        Changed(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
     /// <summary>Shows these rows under a row, where it is shown, as <see cref="Show(IReadOnlyList{T})"/> shows them all:
     /// what the rest of the tree shows is left as it is, and costs nothing however many rows it holds.</summary>
     public void ShowUnder(T row, IReadOnlyList<T> wanted)
@@ -161,10 +171,7 @@ public sealed class TreeRows<T> : ObservableCollection<T>
         {
             if (from == 0 && to == Count)
             {
-                CheckReentrancy();
-                Items.Clear();
-                ((List<T>)Items).AddRange(wanted);
-                Changed(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+                ShowWhole(wanted);
                 return;
             }
             RemoveRange(from, to - from);

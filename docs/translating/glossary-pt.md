@@ -599,3 +599,7 @@ Push*, *Efetuar Pull*, *Efetuar Fetch*, *Efetuar Rebase*; *Mesclar* for merge.
 | display (X's, which a window opens on); desktop session; X forwarding | tela; sessão da área de trabalho; encaminhamento X |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | diagrama de classes |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | compartimento |  | MapWords, KindCompartment |
+| personal access token | token de acesso pessoal |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | espaço de trabalho do servidor; alterações pendentes |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | fazer check-in; fazer check-out; conjunto de alterações |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | coleção |  | TfvcAppWords, NoAddress |

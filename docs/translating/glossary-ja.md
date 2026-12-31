@@ -445,3 +445,7 @@ but keep each exact case the English has (`=0 {ファイルが見つかりませ
 | display (X's, which a window opens on); desktop session; X forwarding | ディスプレイ; デスクトップ セッション; X 転送 |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | クラス図 |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | コンパートメント |  | MapWords, KindCompartment |
+| personal access token | 個人用アクセス トークン |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | サーバー ワークスペース; 保留中の変更 |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | チェックイン; チェックアウト; 変更セット |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | コレクション |  | TfvcAppWords, NoAddress |

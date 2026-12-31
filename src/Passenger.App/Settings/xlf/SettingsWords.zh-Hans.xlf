@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">签出分支或提交时如何处理尚未提交的更改：询问你；或带上它们；或储藏它们，并在再次签出它们所在的分支时应用储藏；或留在储藏列表中。签出的分支也更改了它们所更改的文件时，git 无法带上它们，此时会询问你。问题中的“不再询问”会设置此项。智能体的签出会带上它们，除非智能体要求储藏。</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">显示 TFVC 服务器工作区</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">预览功能：TFVC 服务器工作区中的文件夹会显示其挂起的更改、文件的更改内容及其历史记录。Passenger 不会在其中更改任何内容：不签出、不签入，也不获取任何内容。它只查询你已登录的服务器，且只针对你信任的文件夹。</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">“播放声音提示”设为“从不”</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">签出 切换 分支 修订 未提交的更改 本地修改 储藏 搁置 放弃 带上 保留 智能 版本控制</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops 版本控制 工作区 服务器 签入 签出 挂起的更改 变更集</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

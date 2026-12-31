@@ -1,3 +1,4 @@
+using Passenger.Core;
 using Passenger.Text;
 using Passenger.Vcs;
 
@@ -32,4 +33,11 @@ internal interface IBaseTexts
 
 /// <summary>A file's stored text on its way: the version it is of, where that version has the file (its path, or the one it
 /// was moved from since), and its bytes, null where that version has none.</summary>
-internal sealed record BaseText(string Version, string Origin, Task<StoredBytes?> Bytes);
+internal sealed record BaseText(string Version, string Origin, Task<StoredBytes?> Bytes)
+{
+    private static readonly Task<Words?> Read = Task.FromResult<Words?>(null);
+
+    /// <summary>Why the bytes could not be read, where that version may have the file all the same; null where they were, or
+    /// it has none. A system that answers only from this machine leaves it be.</summary>
+    public Task<Words?> Unread { get; init; } = Read;
+}

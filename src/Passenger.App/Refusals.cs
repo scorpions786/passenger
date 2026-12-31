@@ -191,6 +191,9 @@ public static partial class Refusals
     /// <summary>The person's shell PATH is theirs: Add .NET to the Shell's PATH is the person's, in the banner or the Tools menu.</summary>
     public static Words AgentChangesPath => AgentChangesPathAt(MainMenu.PlaceOf("Tools", ActionTitles.AddDotnetToPath));
 
+    /// <summary>TFVC is off, which its row in Settings turns on.</summary>
+    public static Words TfvcIsOff => TfvcIsOffAt(SettingsDialog.PlaceOf(SettingsDialog.VersionControlPage, SettingsWords.TfvcLabel));
+
     /// <summary>A remote's branch, which Git's Fetch brings up to date where Update brings a local branch.</summary>
     public static Words FetchedNotUpdated(string branch) => FetchedNotUpdatedBy(branch, MainMenu.PlaceOf("Git", ActionTitles.Fetch));
 

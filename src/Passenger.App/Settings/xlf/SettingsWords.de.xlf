@@ -1212,6 +1212,16 @@
         <target state="translated">Was beim Auschecken eines Branches oder Commits mit noch nicht committeten Änderungen geschieht: Du wirst gefragt, sie werden mitgenommen, oder sie werden gestasht. Der Stash wird dann wieder angewendet, wenn du den Branch erneut auscheckst, auf dem sie entstanden sind, oder er bleibt in der Stash-Liste. Ändert der ausgecheckte Branch eine Datei, die auch du geändert hast, kann Git die Änderungen nicht mitnehmen, und du wirst gefragt. „Nicht mehr fragen“ in der Rückfrage legt diese Einstellung fest. Checkt ein Agent aus, werden sie mitgenommen, sofern er keinen Stash verlangt.</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC-Serverarbeitsbereiche anzeigen</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Eine Vorschau: Ein Ordner in einem TFVC-Serverarbeitsbereich zeigt seine ausstehenden Änderungen, was sich in seinen Dateien geändert hat und deren Verlauf. Passenger ändert dort nichts: Es checkt nichts aus oder ein und ruft nichts ab. Es fragt nur einen Server, bei dem du dich angemeldet hast, und nur für einen Ordner, dem du vertraust.</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated">„Audiohinweise abspielen“ steht auf „Nie“</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated">auschecken wechseln branch revision nicht committete änderungen lokale änderungen stash stashen verwerfen mitnehmen behalten versionskontrolle</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops versionskontrolle versionsverwaltung arbeitsbereich serverarbeitsbereich einchecken auschecken ausstehende änderungen changeset</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

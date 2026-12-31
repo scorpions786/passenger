@@ -398,10 +398,10 @@ public partial class MainWindow
     }
 
     /// <summary>Why an agent's input through the inspector (app_click, app_key, app_type and app_scroll on app ide) may not
-    /// reach one of Passenger's own top levels, else null: a question Passenger asks the person on an agent's behalf, the
-    /// question whether to trust a folder, one whose answer only the person gives (<see cref="ConfirmDialog.PersonsAlone"/>),
-    /// or Settings, where the person alone says what agents may do; a popup or dialog of any is it. The process's, as the
-    /// inspector loaded into it is (<see cref="LiveTree.LiveApp.Own"/>).</summary>
+    /// reach one of Passenger's own top levels, else null: a question Passenger asks the person on an agent's behalf, whether
+    /// to trust a folder, a sign-in to a TFVC server, one whose answer only the person gives
+    /// (<see cref="ConfirmDialog.PersonsAlone"/>), or Settings, where the person alone says what agents may do; a popup or
+    /// dialog of any is it. The process's, as the inspector loaded into it is (<see cref="LiveTree.LiveApp.Own"/>).</summary>
     internal static string? KeptFromAgents(object reached)
     {
         UiThread.Check();
@@ -414,6 +414,10 @@ public partial class MainWindow
             if (at is WorkspaceTrustDialog)
             {
                 return Refusals.TrustAnsweredByThePerson.English;
+            }
+            if (at is Vcs.TfvcSignInDialog)
+            {
+                return Refusals.TfvcSignInIsThePersons.English;
             }
             if (at is ConfirmDialog { PersonsAlone: { } persons })
             {

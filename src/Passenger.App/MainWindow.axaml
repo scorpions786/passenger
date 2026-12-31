@@ -161,6 +161,8 @@
             <app:Banner Name="NotReopenedBanner" Wraps="True" />
             <!-- The files left open with their changes as their folder went, with Save Elsewhere (MainWindow.FolderGone.cs). -->
             <app:Banner Name="GoneBanner" Wraps="True" />
+            <!-- A TFVC server that must be signed in to before it is asked again, with Sign In (MainWindow.PendingChanges.cs). -->
+            <app:Banner Name="TfvcBanner" Wraps="True" />
             <!-- That MSBuild reaches none of the processes it starts, and what goes without them (MainWindow.Nodes.cs). -->
             <app:Banner Name="NodesBanner" Wraps="True" />
             <!-- Tool windows round the editor: stripes of their buttons down both edges. -->
@@ -222,6 +224,14 @@
                         <StackPanel Orientation="Horizontal" Spacing="{x:Static app:Gaps.Tight}">
                             <PathIcon Data="{DynamicResource Icon.Edit}" Foreground="{DynamicResource Passenger.StatusBar.Icon}" Width="12" Height="12" />
                             <TextBlock Name="GitChangesText" Classes="status" />
+                        </StackPanel>
+                    </Button>
+                    <!-- The TFVC workspaces the folder is in: how many changes are pending, marked while that is not as the
+                         server says now, a click opening them in the Commit window (MainWindow.PendingChanges.cs). -->
+                    <Button Name="TfvcButton" Classes="statusItem" IsVisible="False" Click="OnTfvcClicked">
+                        <StackPanel Orientation="Horizontal" Spacing="{x:Static app:Gaps.Tight}">
+                            <PathIcon Name="TfvcIcon" Data="{DynamicResource Icon.Problems}" Foreground="{DynamicResource Passenger.StatusBar.Warning}" Width="12" Height="12" />
+                            <TextBlock Name="TfvcText" Classes="status" />
                         </StackPanel>
                     </Button>
                     <!-- A newer release: its download under way, Restart to Update once it is ready (greyed and turning from

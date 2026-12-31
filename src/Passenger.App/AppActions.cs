@@ -1018,6 +1018,7 @@ public static class AppActions
 
     // Version control: Git over the open folder's working tree.
     public const string ShowCommit = "app.vcs.showCommit";
+    public const string ShowPendingChanges = "app.vcs.showPendingChanges";
     public const string Commit = "app.vcs.commit";
     public const string Push = "app.vcs.push";
     public const string Branches = "app.vcs.branches";
@@ -1090,6 +1091,10 @@ public static class AppActions
     // no keys of Rider's.
     public const string AddToGitIgnore = "app.vcs.addToGitIgnore";
     public const string GoToIgnoringLine = "app.vcs.goToIgnoringLine";
+
+    // Signing in to a TFVC server, and letting one that refused a sign-in be asked again: no keys of Rider's.
+    public const string SignInToTfvc = "app.vcs.signInToTfvc";
+    public const string TryTfvcAgain = "app.vcs.tryTfvcAgain";
 
     // Rider's Local History (LocalHistory.ShowHistory, LocalHistory.ShowProjectHistory, RecentChanges and
     // LocalHistory.PutLabel): its Visual Studio keymaps give none of them keys, and take Recent Changes' Alt+Shift+C off.
