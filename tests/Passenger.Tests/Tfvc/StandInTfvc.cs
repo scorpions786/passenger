@@ -334,11 +334,20 @@ public sealed partial class StandInTfvc : IAsyncDisposable
         return new Reply(status, SoapType, body);
     }
 
-    private static byte[] Bytes(XElement content) => Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?>" + new XElement(Soap + "Envelope",
-        new XAttribute(XNamespace.Xmlns + "soap", Soap.NamespaceName),
-        new XAttribute(XNamespace.Xmlns + "xsi", TfvcTable.Instance.NamespaceName),
-        new XAttribute(XNamespace.Xmlns + "xsd", "http://www.w3.org/2001/XMLSchema"),
-        new XElement(Soap + "Body", content)).ToString(SaveOptions.DisableFormatting));
+    /// <summary>An answer's bytes, a text's line ends as they are: XElement.ToString makes them the system's.</summary>
+    private static byte[] Bytes(XElement content)
+    {
+        using MemoryStream bytes = new();
+        using (XmlTextWriter writer = new(bytes, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            new XDocument(new XElement(Soap + "Envelope",
+                new XAttribute(XNamespace.Xmlns + "soap", Soap.NamespaceName),
+                new XAttribute(XNamespace.Xmlns + "xsi", TfvcTable.Instance.NamespaceName),
+                new XAttribute(XNamespace.Xmlns + "xsd", "http://www.w3.org/2001/XMLSchema"),
+                new XElement(Soap + "Body", content))).Save(writer);
+        }
+        return bytes.ToArray();
+    }
 
     /// <summary>A fault as TEE reads one: SOAP 1.2, HTTP 500, the exception's name alone as the subcode, its message as the
     /// reason, its properties in the detail.</summary>
