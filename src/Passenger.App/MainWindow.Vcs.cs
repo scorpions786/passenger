@@ -114,11 +114,14 @@ public partial class MainWindow
         AddVcsActions();
         AddHistoryActions();
         AddMergeConflicts();
-        // Back from another program, the open files take what it changed on disk, and Git is read again.
+        // Back from another program, the open files take what it changed on disk, and every repository's Git is read again.
         Activated += (_, _) =>
         {
-            session.Vcs.TakeOpenFilesFromDisk();
-            IdeErrors.Observe(session.Vcs.RefreshAsync());
+            foreach (VcsController vcs in (VcsController[])[session.Vcs, .. session.Others])
+            {
+                vcs.TakeOpenFilesFromDisk();
+                IdeErrors.Observe(vcs.RefreshAsync());
+            }
         };
     }
 
@@ -609,7 +612,7 @@ public partial class MainWindow
         diff = diff.StoringBreaksAlike(await breaksAlike);
         Words[] besides = [.. new[] { await encoding, mode?.Said }.OfType<Words>()];
         return show(LocalDiff(path, open, mine, diff, "HEAD", note: besides.Length == 0 ? null : besides.Aggregate((first, then) => Clauses.Then(first, then)), again: () => ShowDiffAsync(path), noFile: noFile,
-            leftPlace: noFile == MergeSide.Left ? null : VersionPlace("HEAD", path)));
+            leftPlace: noFile == MergeSide.Left ? null : VersionPlace("HEAD", path, vcs)));
     }
 
     /// <summary>The file a diff's right side shows as it is now, so that what is typed or put back there is the file's own
@@ -695,8 +698,10 @@ public partial class MainWindow
     /// <summary>A file on disk as Copy Path with Line names its lines.</summary>
     private string FilePlace(string path) => LinePlaces.OfFile(path, session.Folder);
 
-    /// <summary>A version of a file as Copy Path with Line names its lines, as git writes it; none outside a repository.</summary>
-    private string? VersionPlace(string revision, string path) => session.Vcs.Repository is { } repository ? LinePlaces.OfVersion(revision, repository.Relative(path)) : null;
+    /// <summary>A version of a file as Copy Path with Line names its lines, as git writes it in the repository of <paramref
+    /// name="of"/>, the folder's own given none; none outside a repository.</summary>
+    private string? VersionPlace(string revision, string path, VcsController? of = null) =>
+        (of ?? session.Vcs).Repository is { } repository ? LinePlaces.OfVersion(revision, repository.Relative(path)) : null;
 
     /// <summary>What a commit did to a file: its first parent's text beside its own, both read-only.</summary>
     public async Task<IDiffHost?> ShowCommitDiffAsync(CommitInfo commit, FileChange file)
@@ -954,30 +959,37 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Annotate with Git Blame, or Close Annotations when the file shows them or is about to.</summary>
+    /// <summary>Annotate with Git Blame, or Close Annotations when the file shows them or is about to, by the repository
+    /// holding the file.</summary>
     public async Task ToggleAnnotationsAsync(OpenDocument document)
     {
-        if (session.Vcs.IsAnnotated(document))
+        VcsController vcs = session.VcsFor(document);
+        if (vcs.IsAnnotated(document))
         {
-            session.Vcs.CloseAnnotations(document);
+            vcs.CloseAnnotations(document);
             return;
         }
-        if (!await session.Vcs.AnnotateAsync(document))
+        if (!await vcs.AnnotateAsync(document))
         {
-            status.Text = VcsWords.NotTracked(document.Name);
+            status.Text = (await session.FollowedAtAsync(document.Path)).Why ?? VcsWords.NotTracked(document.Name);
         }
     }
 
-    /// <summary>A click on a line's annotation: its commit, chosen in the Git window's log.</summary>
+    /// <summary>A click on a line's annotation: its commit, said in the status bar and chosen in the Git window's log where it
+    /// is the folder's own repository's, whose log that is.</summary>
     private async Task ShowBlamedCommitAsync(OpenDocument document, int line)
     {
-        if (session.Vcs.BlameOf(document) is not { } lines || line >= lines.Count || !lines[line].IsCommitted)
+        VcsController vcs = session.VcsFor(document);
+        if (vcs.BlameOf(document) is not { } lines || line >= lines.Count || !lines[line].IsCommitted)
         {
             return;
         }
-        ShowToolWindow(ToolWindowIds.Git);
-        GitWindow.ShowLog();
-        await GitLog.SelectHashAsync(lines[line].Hash);
+        if (vcs == session.Vcs)
+        {
+            ShowToolWindow(ToolWindowIds.Git);
+            GitWindow.ShowLog();
+            await GitLog.SelectHashAsync(lines[line].Hash);
+        }
         status.Text = Clauses.Then(Words.Verbatim($"{lines[line].Short} {lines[line].Summary}"), Clauses.Beside(Words.Verbatim(lines[line].Author), Moments.Words(lines[line].Time, MomentParts.Long)));
     }
 
@@ -995,8 +1007,9 @@ public partial class MainWindow
             menu.Items.Add(ToolWindows.ListMenus.Item(VcsWords.AddSnapshotPoint, () => session.Debug.Breakpoints.ToggleSnapshot(document.Path, line)));
         }
         menu.Items.Add(new Separator());
-        menu.Items.Add(ToolWindows.ListMenus.Item(session.Vcs.IsAnnotated(document) ? VcsWords.CloseAnnotations : VcsWords.AnnotateWithBlame,
-            () => IdeErrors.Observe(ToggleAnnotationsAsync(document)), session.Vcs.Repository is null ? Refusals.NoRepository : null));
+        VcsController vcs = session.VcsFor(document);
+        menu.Items.Add(ToolWindows.ListMenus.Item(vcs.IsAnnotated(document) ? VcsWords.CloseAnnotations : VcsWords.AnnotateWithBlame,
+            () => IdeErrors.Observe(ToggleAnnotationsAsync(document)), vcs.Repository is null ? Refusals.NoRepository : null));
         Open(menu, editor);
     }
 
@@ -1067,7 +1080,7 @@ public partial class MainWindow
             ? RollingBackAsync(diff.RollBackAtCaretAsync)
             : RollbackLinesAsync()))
         {
-            WhyNot = context => DiffWithKeys(context) is { } diff ? diff.WhyNotRollBack : NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository : Refusals.NeedsFile(context)),
+            WhyNot = context => DiffWithKeys(context) is { } diff ? diff.WhyNotRollBack : NeedsFolder(context) ?? WhyNoGit(context.File?.Path) ?? Refusals.NeedsFile(context),
             Menus = [new MenuPlace("Git", 2, 2)],
         });
         // In a diff, the changes at its carets; in the Commit window, the files chosen there.
@@ -1154,8 +1167,8 @@ public partial class MainWindow
         void Add(string id, Words title, Action<ActionContext> run, MenuPlace menu, bool onFile = false, bool remote = false, Func<Words?>? whyNot = null) =>
             actions!.Add(new IdeAction(id, title, ActionGroups.Git, run)
             {
-                WhyNot = context => NeedsFolder(context) ?? (session.Vcs.Repository is null ? session.Vcs.NoRepository
-                    : onFile ? Refusals.NeedsFile(context) : remote ? session.Vcs.WhyNotRemote : whyNot?.Invoke()),
+                WhyNot = context => NeedsFolder(context) ?? WhyNoGit(onFile ? context.File?.Path : null)
+                    ?? (onFile ? Refusals.NeedsFile(context) : remote ? session.Vcs.WhyNotRemote : whyNot?.Invoke()),
                 Menus = [menu],
             });
     }
@@ -1567,7 +1580,8 @@ public partial class MainWindow
         {
             return;
         }
-        if (session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { } change)
+        VcsController vcs = session.VcsFor(path);
+        if (vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, path)) is not { } change)
         {
             Words none = stage ? VcsWords.FileNoChangeToStage(Path.GetFileName(path)) : VcsWords.FileNoChangeToUnstage(Path.GetFileName(path));
             status.Text = none;
@@ -1578,7 +1592,7 @@ public partial class MainWindow
         string[] paths = change.From is { } from ? [path, from] : [path];
         Words said = VcsController.Said(diff, changes);
         VcsOutcome outcome = await IndexChangedAsync(stage ? VcsWords.StageChangesOf(said, Words.Verbatim(change.Name)) : VcsWords.UnstageChangesOf(said, Words.Verbatim(change.Name)), paths,
-            () => stage ? session.Vcs.StageChangesAsync(path, new PartialCommit(diff, changes, change.From)) : session.Vcs.UnstageChangesAsync(change, diff, changes));
+            () => stage ? vcs.StageChangesAsync(path, new PartialCommit(diff, changes, change.From)) : vcs.UnstageChangesAsync(change, diff, changes));
         work.Tell(outcome.Succeeded, outcome.Message);
         view.RefreshStaged();
     }
@@ -1593,7 +1607,7 @@ public partial class MainWindow
         VcsOutcome outcome = await change();
         IReadOnlyList<(string Path, (string Mode, string Blob)? Entry)> after = await vcs.IndexEntriesAsync(paths);
         status.Text = outcome.Message;
-        if (outcome.Succeeded && !before.SequenceEqual(after) && vcs == session.Vcs)
+        if (outcome.Succeeded && !before.SequenceEqual(after) && (vcs == session.Vcs || session.Others.Contains(vcs)))
         {
             using CommandHistory.Recording made = Editors.Commands.Record(command);
             made.Also(new CommandHistory.Part(VcsWords.GitIndexOf(Plural.Listed(Words.Names(paths.Select(Path.GetFileName).OfType<string>().Distinct()))), _ => null,
@@ -1611,7 +1625,8 @@ public partial class MainWindow
     /// first, and shows the line after; one command Undo takes back, said once the write has landed.</summary>
     private async Task IgnoreAsync(string path)
     {
-        if (session.VcsFor(path).Repository is not { } repository)
+        VcsController vcs = session.ListerOf(path);
+        if (vcs.Repository is not { } repository)
         {
             return;
         }
@@ -1641,6 +1656,6 @@ public partial class MainWindow
             return;
         }
         status.Text = VcsWords.AddedToGitIgnore(name);
-        IdeErrors.Observe(session.VcsFor(path).RefreshAsync());
+        IdeErrors.Observe(vcs.RefreshAsync());
     }
 }

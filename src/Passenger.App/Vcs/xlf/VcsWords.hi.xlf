@@ -2546,6 +2546,11 @@ Undo brings it back while git keeps its commit.</source>
         <target state="translated" state-qualifier="leveraged-mt">{file} Git रिपॉज़िटरी में नहीं है</target>
         <note>Why Git has no history to show of a file or folder: it is outside the folder's repository.</note>
       </trans-unit>
+      <trans-unit id="InAnotherRepository">
+        <source>{file} is in another Git repository, {folder}</source>
+        <target state="translated" state-qualifier="leveraged-mt">{file} किसी दूसरी Git रिपॉज़िटरी में है: {folder}</target>
+        <note>Why a Git command does nothing with a file or folder (its name): it is in another repository than the one the command works in, named by its top folder, as a path.</note>
+      </trans-unit>
       <trans-unit id="SelectionHistoryNeedsFile">
         <source>Show History for Selection needs a file, not a folder</source>
         <target state="translated" state-qualifier="leveraged-mt">“चयन का इतिहास दिखाएँ” के लिए फ़ाइल चाहिए, फ़ोल्डर नहीं</target>

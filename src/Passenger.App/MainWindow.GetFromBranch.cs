@@ -10,17 +10,25 @@ namespace Passenger.App;
 /// which puts the person's own back.</summary>
 public partial class MainWindow
 {
-    /// <summary>Each file takes <paramref name="revision"/>'s text of it (at <c>Then</c>, else at <c>Origin</c>, where the last
-    /// commit has a file renamed since), written in that version's encoding and line breaks, the open ones showing it; a file
-    /// the revision has none of goes to the Trash. One command Undo takes back whole; refused, nothing written, where a file is
-    /// binary in the revision, a symbolic link in it or here (whose text is a link's target, never a file's) or, in a folder
-    /// not trusted, stored through a filter. What came of it, said in the status bar.</summary>
-    public async Task<VcsOutcome> GetFromAsync(string revision, string version, IReadOnlyList<(string Path, string Then, string? Origin)> files)
+    /// <summary>Each file takes <paramref name="revision"/>'s version (at <c>Then</c>, else at <c>Origin</c>, where the
+    /// last commit has a file renamed since), or the Trash where it has none: one command Undo takes back whole. Refused,
+    /// nothing written, where a file is binary or a link in it, a link here, filtered in a folder not trusted, or in
+    /// another repository than <paramref name="of"/>, the revision's (given none, the folder's own). What came of it, said
+    /// in the status bar.</summary>
+    public async Task<VcsOutcome> GetFromAsync(string revision, string version, IReadOnlyList<(string Path, string Then, string? Origin)> files, VcsController? of = null)
     {
-        VcsController vcs = session.Vcs;
+        ProjectSession asked = session;
+        VcsController vcs = of ?? asked.Vcs;
         if (vcs.Repository is null)
         {
             return Told(false, vcs.NoRepository);
+        }
+        foreach ((string path, _, _) in files)
+        {
+            if (await asked.WhyNotInAsync(vcs, path) is { } elsewhere)
+            {
+                return Told(false, elsewhere);
+            }
         }
         if (await vcs.WhyNotWrittenOutAsync([.. files.Select(f => f.Path)]) is { } filtered)
         {
@@ -59,9 +67,14 @@ public partial class MainWindow
             }
         }
         Words what = Plural.Listed(Words.Names(files.Select(f => Path.GetFileName(f.Path))));
-        if (vcs != session.Vcs)
+        if (asked != session)
         {
             return new VcsOutcome(false, VcsWords.WindowLeftFolder);
+        }
+        // With its repository gone while it was read, a version not found is not one the revision has none of.
+        if (vcs.Repository is null)
+        {
+            return Told(false, vcs.NoRepository);
         }
         using CommandHistory.Recording made = Editors.Commands.Record(VcsWords.GetFrom(what, version));
         if (writes.Count > 0 && await ChangeFileAsync([.. writes.Select(w => w.Path)], () =>
