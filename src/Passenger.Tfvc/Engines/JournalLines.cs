@@ -1,0 +1,173 @@
+using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Passenger.Tfvc;
+
+/// <summary>A line of a workspace's journal: what is about to be done to its files, and what became of it. Each is written
+/// whole behind a checksum of its own, so one a crash cut short is told from one that says something.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "k")]
+[JsonDerivedType(typeof(BegunLine), "journal")]
+[JsonDerivedType(typeof(StageLine), "stage")]
+[JsonDerivedType(typeof(ClaimLine), "claim")]
+[JsonDerivedType(typeof(LandedLine), "landed")]
+[JsonDerivedType(typeof(DoneLine), "done")]
+[JsonDerivedType(typeof(EditLine), "edit")]
+[JsonDerivedType(typeof(FreeLine), "free")]
+internal abstract record JournalLine;
+
+/// <summary>The journal's first line. Its <paramref name="Log"/> is another wherever it was begun anew, so a reader knows to read it from its start.</summary>
+internal sealed record BegunLine(int Form, string Log, Guid Collection, string Workspace, string Owner) : JournalLine;
+
+/// <summary>A line of one batch of files.</summary>
+internal abstract record BatchLine(string Id) : JournalLine;
+
+/// <summary>A batch is to be brought: the files it may make and the rows it may lower. It claims nothing yet.</summary>
+internal sealed record StageLine(string Id, ImmutableArray<JournalHome> Homes, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows) : BatchLine(Id);
+
+/// <summary>Its files are about to be changed, but those of the units left.</summary>
+internal sealed record ClaimLine(string Id, ImmutableArray<int> Left, ImmutableArray<JournalBrought> Brought) : BatchLine(Id);
+
+/// <summary>Each unit is in its places, or left as it was, or back. Its paths are claimed no more.</summary>
+internal sealed record LandedLine(string Id, ImmutableArray<int> Backs, ImmutableArray<JournalStamp> Stamps) : BatchLine(Id);
+
+/// <summary>The server knows of it, and nothing of it is left but the files named.</summary>
+internal sealed record DoneLine(string Id, ImmutableArray<JournalLitter> Litter) : BatchLine(Id);
+
+/// <summary>Files the person checked out, theirs until they are freed: no batch touches them.</summary>
+internal sealed record EditLine(ImmutableArray<EditedPath> Paths) : JournalLine;
+
+internal sealed record FreeLine(ImmutableArray<string> Paths) : JournalLine;
+
+/// <summary>A folder that holds a batch's own files, and which folder it is, as another disk may come to stand there.</summary>
+internal readonly record struct JournalHome(string At, ulong Device, ulong File);
+
+/// <summary>A path of a batch, as it stands and as it is to be.</summary>
+/// <param name="Home">Which of the batch's homes its own files lie in.</param>
+internal sealed record JournalPath(string At, int Unit, int Home)
+{
+    /// <summary>How its name was spelled, where only that changes.</summary>
+    public string? Was { get; init; }
+
+    /// <summary>The file that is to go from it.</summary>
+    public JournalBefore? Before { get; init; }
+
+    /// <summary>The file that is to stand there.</summary>
+    public JournalAfter? After { get; init; }
+
+    /// <summary>Whether that file stands there already, so nothing is brought: it is only marked, looked at and told.</summary>
+    public bool Stands { get; init; }
+
+    /// <summary>A folder's: whether it is to be there, or to go once it is empty.</summary>
+    public bool? Folder { get; init; }
+}
+
+/// <param name="IsServers">Whether the server has these bytes, so that they needn't be kept.</param>
+internal sealed record JournalBefore(Md5 Hash, bool IsServers);
+
+/// <param name="Hash">Null where the server gave none: what was brought then tells it.</param>
+/// <param name="Executable">Whether it may be run, where the server says so.</param>
+/// <param name="Written">When it was checked in, for a workspace whose files have that moment.</param>
+internal sealed record JournalAfter(Md5? Hash, bool ReadOnly, bool? Executable = null, DateTimeOffset? Written = null);
+
+/// <summary>An item the workspace has, or is to have.</summary>
+/// <param name="Lowers">Whether the server is told first that it isn't here.</param>
+internal sealed record JournalRow(int ItemId, JournalHad? From, JournalHad? To, bool Lowers = false);
+
+/// <summary>A version of an item at one of the batch's paths.</summary>
+internal sealed record JournalHad(string Item, int Path, int Version);
+
+/// <summary>A file brought for a path.</summary>
+/// <param name="File">Its number, by which it is told from another with the same bytes.</param>
+/// <param name="Hash">What it holds, where the server didn't say.</param>
+internal readonly record struct JournalBrought(int Path, ulong File, Md5? Hash = null);
+
+/// <summary>A file as it was put in its place, told by its size and moment without reading it.</summary>
+internal readonly record struct JournalStamp(int Path, long Length, DateTime Written);
+
+internal readonly record struct JournalLitter(int Path, LandingName Name);
+
+/// <summary>A file the person checked out, with the version and bytes it was made from.</summary>
+public sealed record EditedPath(string At, string Item, int ItemId, int Version, Md5? Hash);
+
+/// <summary>A line's form on the disk: sixteen digits of its own SHA-256, a space, and JSON.</summary>
+internal static class JournalText
+{
+    /// <summary>The form of journal written here; another's is left alone.</summary>
+    public const int Form = 1;
+
+    private const int Digits = 16;
+    private const byte End = (byte)'\n';
+
+    /// <summary>Paths stay as they are written, whatever their script.</summary>
+    private static readonly JournalJson Json = new(new JsonSerializerOptions(JournalJson.Default.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    public static byte[] Written(JournalLine line)
+    {
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(line, Json.JournalLine);
+        byte[] written = new byte[Digits + 1 + json.Length + 1];
+        Sum(json, written);
+        written[Digits] = (byte)' ';
+        json.CopyTo(written, Digits + 1);
+        written[^1] = End;
+        return written;
+    }
+
+    /// <summary>Reads the whole lines <paramref name="bytes"/> begins with, and answers how many bytes they are: what comes
+    /// after was cut short. Throws <see cref="JsonException"/> at a whole line that isn't understood, and
+    /// <see cref="InvalidDataException"/> where a broken one has a whole one after it.</summary>
+    public static int Read(ReadOnlySpan<byte> bytes, Action<JournalLine> take)
+    {
+        int at = 0;
+        while (bytes[at..].IndexOf(End) is >= 0 and int length && IsWhole(bytes.Slice(at, length)))
+        {
+            take(JsonSerializer.Deserialize(bytes.Slice(at, length)[(Digits + 1)..], Json.JournalLine) ?? throw new JsonException());
+            at += length + 1;
+        }
+        for (ReadOnlySpan<byte> rest = bytes[at..]; rest.IndexOf(End) is >= 0 and int length; rest = rest[(length + 1)..])
+        {
+            if (IsWhole(rest[..length]))
+            {
+                throw new InvalidDataException();
+            }
+        }
+        return at;
+    }
+
+    private static bool IsWhole(ReadOnlySpan<byte> line)
+    {
+        Span<byte> sum = stackalloc byte[Digits];
+        if (line.Length <= Digits || line[Digits] != ' ')
+        {
+            return false;
+        }
+        Sum(line[(Digits + 1)..], sum);
+        return sum.SequenceEqual(line[..Digits]);
+    }
+
+    private static void Sum(ReadOnlySpan<byte> json, Span<byte> digits)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(json, hash);
+        Convert.TryToHexStringLower(hash[..(Digits / 2)], digits, out _);
+    }
+}
+
+/// <summary>What the journal's lines hold, none of it passed over where it is unknown: a newer Passenger wrote it.</summary>
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
+    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, UseStringEnumConverter = true, Converters = [typeof(Md5Json)])]
+[JsonSerializable(typeof(JournalLine))]
+internal sealed partial class JournalJson : JsonSerializerContext;
+
+/// <summary>A hash as requests carry it.</summary>
+internal sealed class Md5Json : JsonConverter<Md5>
+{
+    public override Md5 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => Md5.Read(reader.GetString()) ?? throw new JsonException();
+
+    public override void Write(Utf8JsonWriter writer, Md5 value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
+}

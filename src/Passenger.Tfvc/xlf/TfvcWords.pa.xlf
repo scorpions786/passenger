@@ -242,6 +242,31 @@
         <target state="translated" state-qualifier="leveraged-mt">Passenger ਨੇ {server} ਤੋਂ ਜਦੋਂ ਪਿਛਲੀ ਵਾਰ ਪੜ੍ਹਿਆ, ਉਸ ਤੋਂ ਬਾਅਦ {item} ਵਿੱਚ ਤਬਦੀਲੀ ਹੋਈ ਹੈ: ਇਸ ਨੂੰ ਦੁਬਾਰਾ ਪੜ੍ਹਨ ਲਈ ਰੀਫ੍ਰੈਸ਼ ਕਰੋ</target>
         <note>Why what a file was before its changes is not shown: something else, as Visual Studio, changed the TFVC workspace since; {item} the file's path on the server ($/Shop/a.cs), {server} the server's address.</note>
       </trans-unit>
+      <trans-unit id="JournalDamaged">
+        <source>Passenger's record of what it was doing in this workspace is damaged, so nothing is changed in it: {file}</source>
+        <target state="new">Passenger's record of what it was doing in this workspace is damaged, so nothing is changed in it: {file}</target>
+        <note>Why a TFVC workspace's files are not changed; the record is a file Passenger keeps of files it is replacing, to finish or undo that after a crash; {file} its path.</note>
+      </trans-unit>
+      <trans-unit id="JournalNewer">
+        <source>A newer Passenger has changed this workspace, so this one leaves its files alone</source>
+        <target state="new">A newer Passenger has changed this workspace, so this one leaves its files alone</target>
+        <note>Why a TFVC workspace's files are not changed: a newer version of Passenger keeps its record of them in a form this version doesn't know.</note>
+      </trans-unit>
+      <trans-unit id="JournalBusy">
+        <source>Another Passenger is changing this workspace and does not answer</source>
+        <target state="new">Another Passenger is changing this workspace and does not answer</target>
+        <note>Why a TFVC workspace's files are not changed: another window of Passenger holds the record of them for longer than is waited.</note>
+      </trans-unit>
+      <trans-unit id="JournalUnlocked">
+        <source>Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</source>
+        <target state="new">Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</target>
+        <note>Why a TFVC workspace's files are not changed: the folder Passenger keeps its records in, {folder}, is on a disk, often a network's, where a program can't keep others out of a file.</note>
+      </trans-unit>
+      <trans-unit id="JournalReplaced">
+        <source>Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</source>
+        <target state="new">Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</target>
+        <note>Why a TFVC workspace's files were not all changed: another program took away the file Passenger keeps of files it is replacing.</note>
+      </trans-unit>
     </body>
   </file>
 </xliff>
