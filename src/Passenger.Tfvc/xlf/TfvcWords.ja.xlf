@@ -244,32 +244,32 @@
       </trans-unit>
       <trans-unit id="JournalDamaged">
         <source>Passenger's record of what it was doing in this workspace is damaged, so nothing is changed in it: {file}</source>
-        <target state="new">Passenger's record of what it was doing in this workspace is damaged, so nothing is changed in it: {file}</target>
+        <target state="translated" state-qualifier="leveraged-mt">このワークスペースで Passenger が行っていた処理の記録が破損しているため、何も変更しません: {file}</target>
         <note>Why a TFVC workspace's files are not changed; the record is a file Passenger keeps of files it is replacing, to finish or undo that after a crash; {file} its path.</note>
       </trans-unit>
       <trans-unit id="JournalNewer">
         <source>A newer Passenger has changed this workspace, so this one leaves its files alone</source>
-        <target state="new">A newer Passenger has changed this workspace, so this one leaves its files alone</target>
+        <target state="translated" state-qualifier="leveraged-mt">より新しい Passenger がこのワークスペースを変更したため、この Passenger はそのファイルを変更しません</target>
         <note>Why a TFVC workspace's files are not changed: a newer version of Passenger keeps its record of them in a form this version doesn't know.</note>
       </trans-unit>
       <trans-unit id="JournalBusy">
         <source>Another Passenger is changing this workspace and does not answer</source>
-        <target state="new">Another Passenger is changing this workspace and does not answer</target>
+        <target state="translated" state-qualifier="leveraged-mt">別の Passenger がこのワークスペースを変更中で、応答しません</target>
         <note>Why a TFVC workspace's files are not changed: another window of Passenger holds the record of them for longer than is waited.</note>
       </trans-unit>
       <trans-unit id="JournalUnlocked">
         <source>Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</source>
-        <target state="new">Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</target>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} ではファイルをロックできず、2 つの Passenger が同時にこのワークスペースを変更するおそれがあるため、何も変更しません</target>
         <note>Why a TFVC workspace's files are not changed: the folder Passenger keeps its records in, {folder}, is on a disk, often a network's, where a program can't keep others out of a file.</note>
       </trans-unit>
       <trans-unit id="JournalAway">
         <source>{folder} isn't there, and files in it were still being replaced: that goes on once it is back</source>
-        <target state="new">{folder} isn't there, and files in it were still being replaced: that goes on once it is back</target>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} が見つかりませんが、その中のファイルはまだ置き換えの途中でした: 元に戻りしだい続行します</target>
         <note>Why some of a TFVC workspace's files are not changed: the drive or folder {folder}, its path, is gone, with files in it that Passenger had begun to replace.</note>
       </trans-unit>
       <trans-unit id="JournalReplaced">
         <source>Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</source>
-        <target state="new">Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</target>
+        <target state="translated" state-qualifier="leveraged-mt">このワークスペースで Passenger が行っている処理の記録が途中で削除または置き換えられたため、停止しました</target>
         <note>Why a TFVC workspace's files were not all changed: another program took away the file Passenger keeps of files it is replacing.</note>
       </trans-unit>
     </body>

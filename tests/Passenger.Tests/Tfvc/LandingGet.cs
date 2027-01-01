@@ -8,6 +8,9 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
 {
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
+    /// <summary>What is otherwise about a landing than the server says.</summary>
+    public Func<Landing, Landing> As { get; init; } = landing => landing;
+
     private Mappings Mapped => new([new WorkingFolder(TfvcRig.Project, folder, WorkingFolderType.Map, RecursionType.Full)]);
 
     public static TfvcConnection Connection(Uri collection) =>
@@ -46,7 +49,7 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
             return ValueTask.CompletedTask;
         }, Cancel);
         Dictionary<int, GetOperation> byItem = operations.ToDictionary(operation => operation.ItemId);
-        return ([.. operations.Where(operation => !operation.Conflict).Select(operation => Of(operation, held.GetValueOrDefault(operation.ItemId)))], async (landing, into, cancel) =>
+        return ([.. operations.Where(operation => !operation.Conflict).Select(operation => As(Of(operation, held.GetValueOrDefault(operation.ItemId))))], async (landing, into, cancel) =>
         {
             GetOperation operation = byItem[landing.ItemId];
             await server.DownloadAsync(operation.Download!, into, operation.Hash, cancel);

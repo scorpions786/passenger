@@ -1,0 +1,219 @@
+using System.Collections.Immutable;
+using System.Text;
+using Passenger.Core;
+using Passenger.Tfvc;
+
+namespace Passenger.Tests.Tfvc;
+
+/// <summary>What a file landed is but its text: its marks, its mode and its moment, what the host is told of it, and what
+/// becomes of the landing's own files where a folder is renamed under it; and the files kept as no server has them.</summary>
+[Collection(Beside.Name)]
+public sealed class LandingFilesTests : IDisposable
+{
+    private const UnixFileMode Group = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+
+    private readonly string folder = PathNames.Canonical(TestFolders.Create("landing-files-"));
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    public void Dispose() => TestFolders.Delete(folder);
+
+    private static StandInChange Put(string path, string text) => StandInChange.Put("$/Shop/" + path, text);
+
+    private static async Task GetAsync(LandingRig rig, int version, Func<Landing, Landing> how, LandingSeams? seams = null)
+    {
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await new LandingGet(server, rig.Name, rig.Folder) { As = how }.GetAsync(await rig.OpenAsync(seams, server), version);
+        Assert.Equal((null, 0), (report.Ended, report.Left.Count));
+    }
+
+    [Fact]
+    public async Task A_file_has_the_mark_and_the_moment_it_is_landed_with()
+    {
+        DateTimeOffset checkedIn = new(2024, 5, 6, 7, 8, 9, TimeSpan.Zero);
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int second = rig.Server.Commit("Changed", Put("a", "a2"), Put("b", "b2"));
+        int third = rig.Server.Commit("Renamed", StandInChange.Rename("$/Shop/a", "$/Shop/n/a"));
+        DateTime began = DateTime.UtcNow.AddSeconds(-5);
+        await GetAsync(rig, second, landing => landing with { ReadOnly = landing.To!.Item.EndsWith('a'), Written = landing.To.Item.EndsWith('a') ? checkedIn : null });
+        (FileInfo a, FileInfo b) = (new(rig.PathOf("$/Shop/a")), new(rig.PathOf("$/Shop/b")));
+        Assert.Equal((true, false), (a.IsReadOnly, b.IsReadOnly));
+        Assert.Equal(checkedIn.UtcDateTime, a.LastWriteTimeUtc);
+        Assert.True(b.LastWriteTimeUtc >= began, $"A file landed now says it was written {b.LastWriteTimeUtc:O}");
+
+        await GetAsync(rig, third, landing => landing with { Carries = true });
+        Assert.Equal(checkedIn.UtcDateTime, new FileInfo(rig.PathOf("$/Shop/n/a")).LastWriteTimeUtc);
+    }
+
+    [Fact]
+    public async Task A_files_mode_stays_but_for_what_the_server_says_of_it()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows' files have no mode");
+            return;
+        }
+        await using LandingRig rig = new(Put("kept", "1"), Put("run", "1"), Put("not", "1"));
+        foreach (string name in new[] { "kept", "run", "not" })
+        {
+            File.SetUnixFileMode(rig.PathOf("$/Shop/" + name), Group | (name == "run" ? 0 : UnixFileMode.UserExecute));
+        }
+        int next = rig.Server.Commit("Changed", Put("kept", "2"), Put("run", "2"), Put("not", "2"));
+        await GetAsync(rig, next, landing => landing with { ReadOnly = false, Executable = Path.GetFileName(landing.To!.Local) switch { "run" => true, "not" => false, _ => null } });
+        Assert.Equal<UnixFileMode[]>(
+            [Group | UnixFileMode.UserExecute, Group | UnixFileMode.UserExecute | UnixFileMode.GroupExecute, Group],
+            [File.GetUnixFileMode(rig.PathOf("$/Shop/kept")), File.GetUnixFileMode(rig.PathOf("$/Shop/run")), File.GetUnixFileMode(rig.PathOf("$/Shop/not"))]);
+    }
+
+    /// <summary>A file that holds what it is to hold already is neither written again nor another file afterwards.</summary>
+    [Fact]
+    public async Task A_file_that_stands_right_is_only_marked()
+    {
+        await using LandingRig rig = new(Put("b", "b1"));
+        int next = rig.Server.Commit("Added", Put("a", "a1"));
+        string a = rig.PathOf("$/Shop/a");
+        await File.WriteAllTextAsync(a, "a1", Cancel);
+        FileNumber? was = FileIdentity.At(a);
+        int before = rig.Server.Asked.Count;
+        await GetAsync(rig, next, landing => landing with { Stands = landing.Brings });
+        Assert.Equal((was, true), (FileIdentity.At(a), new FileInfo(a).IsReadOnly));
+        Assert.DoesNotContain("Download", rig.Server.Asked.Skip(before).Select(one => one.Operation));
+        rig.CheckAt(next);
+    }
+
+    [Fact]
+    public async Task The_host_hears_of_a_file_before_it_changes_and_reads_what_it_held_after()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"), Put("c", "c1"));
+        int next = rig.Server.Commit("All", Put("a", "a2"), StandInChange.Delete("$/Shop/b"), StandInChange.Rename("$/Shop/c", "$/Shop/d"), Put("e", "e1"));
+        List<string> heard = [];
+        string Said(string path) => $"{Path.GetFileName(path)}{(File.Exists(path) ? " " + File.ReadAllText(path) : string.Empty)}";
+        await GetAsync(rig, next, landing => landing, new()
+        {
+            Writing = path =>
+            {
+                lock (heard)
+                {
+                    heard.Add("writing " + Said(path));
+                }
+            },
+            Wrote = wrote =>
+            {
+                lock (heard)
+                {
+                    Assert.Equal(wrote.IsThere, File.Exists(wrote.Path));
+                    heard.Add($"wrote {Said(wrote.Path)}, was {(wrote.Was is { } was ? File.ReadAllText(was) : "nothing")}");
+                }
+                return ValueTask.CompletedTask;
+            },
+        });
+        Assert.Equal(["writing a a1", "writing b b1", "writing c c1", "writing d", "writing e"], heard.Where(one => one.StartsWith("writing", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Equal(["wrote a a2, was a1", "wrote b, was b1", "wrote c, was c1", "wrote d c1, was nothing", "wrote e e1, was nothing"],
+            heard.Where(one => one.StartsWith("wrote", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.True(heard.FindLastIndex(one => one.StartsWith("writing", StringComparison.Ordinal)) < heard.FindIndex(one => one.StartsWith("wrote", StringComparison.Ordinal)),
+            $"The host heard of a file changed before it heard of all that were to be: {string.Join("; ", heard)}");
+    }
+
+    /// <summary>The person renames the folder a file is about to be replaced in: the landing's own files are found where they
+    /// went, and the person's are as they were.</summary>
+    [Theory]
+    [InlineData(nameof(LandingPhase.Claiming))]
+    [InlineData(nameof(LandingPhase.Clearing))]
+    [InlineData(nameof(LandingPhase.Proving))]
+    [InlineData(nameof(LandingPhase.Placing))]
+    [InlineData(nameof(LandingPhase.Flushing))]
+    [InlineData(nameof(LandingPhase.Cleaning))]
+    public async Task A_folder_renamed_under_a_landing_keeps_none_of_its_files(string phase)
+    {
+        await using LandingRig rig = new(Put("d/a", "a1"), Put("d/b", "b1"));
+        rig.Server.Commit("Changed", Put("d/a", "a2"));
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        bool isRenamed = false;
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) =>
+        {
+            if (run.Phase.ToString() == phase && !isRenamed)
+            {
+                Directory.Move(rig.PathOf("$/Shop/d"), rig.PathOf("$/Shop/mine"));
+                isRenamed = true;
+            }
+            return act();
+        });
+        await rig.GetAsync(operations, server);
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        Assert.True(isRenamed, $"The landing never came to {phase}");
+        rig.CheckSettled();
+        Assert.Empty(Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving, SearchOption.AllDirectories));
+        Assert.Equal("b1", await File.ReadAllTextAsync(rig.PathOf("$/Shop/mine/b"), Cancel));
+        string a = Assert.Single(Directory.GetFiles(rig.Folder, "a", SearchOption.AllDirectories));
+        Assert.Contains(await File.ReadAllTextAsync(a, Cancel), (string[])["a1", "a2"]);
+    }
+
+    /// <summary>A file that was taken to hold what it is to, and was changed since, is the person's to write to still.</summary>
+    [Fact]
+    public void A_file_changed_as_it_is_marked_keeps_its_mark()
+    {
+        string file = Path.Combine(folder, "a");
+        File.WriteAllText(file, "mine");
+        DiskGround ground = Ground(file, stands: true, new JournalAfter(Md5.Of(System.Security.Cryptography.MD5.HashData("theirs"u8)), ReadOnly: true));
+        Assert.Equal(LandingSaid.Done, ground.Flush([false]).Said);
+        Assert.False(new FileInfo(file).IsReadOnly, "The person's own text can't be saved, as its file was marked for the server's");
+    }
+
+    [Fact]
+    public void Bytes_are_kept_once_with_each_place_they_lay_in()
+    {
+        string store = Path.Combine(folder, "kept");
+        string file = Path.Combine(folder, "a");
+        File.WriteAllText(file, "mine");
+        KeptFiles kept = new(store);
+        Md5 hash = kept.Keep(file, "first");
+        string at = Assert.Single(Directory.GetFiles(store), one => !one.EndsWith(".from", StringComparison.Ordinal));
+        // As a failing disk leaves it: what is kept again makes it whole.
+        File.WriteAllText(at, "mi");
+        Assert.Equal(hash, kept.Keep(file, "second"));
+        Assert.Equal("mine", File.ReadAllText(at));
+        Assert.Equal(2, Directory.GetFiles(store).Length);
+        Assert.Equal(["first", "second"], File.ReadAllLines(at + ".from").Select(line => line.Split(' ', 2)[1]));
+    }
+
+    /// <summary>A file is read, hashed, copied and kept a piece at a time, whatever its size.</summary>
+    [Fact]
+    public async Task A_large_file_costs_no_more_memory_than_a_small_one()
+    {
+        long small = await CostAsync("small", 1);
+        long large = await CostAsync("large", 48);
+        Assert.True(large <= small * 2 + 200_000, $"A file of 48 MB allocated {large:N0} bytes and one of 1 MB {small:N0}");
+    }
+
+    private async Task<long> CostAsync(string name, int megabytes)
+    {
+        string file = Path.Combine(folder, name);
+        byte[] piece = new byte[1 << 20];
+        await using (FileStream into = File.Create(file))
+        {
+            for (int at = 0; at < megabytes; at++)
+            {
+                piece[0] = (byte)at;
+                into.Write(piece);
+            }
+        }
+        DiskGround ground = Ground(file, stands: false, new JournalAfter(null, ReadOnly: true));
+        Landing carried = new(1, ItemType.File, new LandingPlace("$/a", file, 1), new LandingPlace("$/a", file, 2)) { Carries = true };
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(LandingHolds.Other, ground.Look(0, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds);
+        new KeptFiles(Path.Combine(folder, "kept-" + name)).Keep(file, file);
+        ValueTask<(LeftWhy? Why, long Length)> bringing = new(ground.BringAsync(0, carried, (_, _, _) => throw new InvalidOperationException(), Cancel));
+        long cost = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal((null, (long)megabytes << 20), await bringing);
+        return cost;
+    }
+
+    /// <summary>The disk's side of a batch of one file.</summary>
+    private DiskGround Ground(string file, bool stands, JournalAfter after)
+    {
+        FileNumber home = FileIdentity.At(folder) ?? default;
+        return new DiskGround(new StageLine(Path.GetFileName(file), [folder], [new JournalHome(folder, home.Volume, home.Number)], [new JournalPath(file, 0, 0) { Stands = stands, After = after }], []),
+            new KeptFiles(Path.Combine(folder, "kept")));
+    }
+}
