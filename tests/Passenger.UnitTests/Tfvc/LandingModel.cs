@@ -265,13 +265,13 @@ internal sealed partial class LandingModel
     }
 
     /// <summary>The run after an answer, worked out once for each.</summary>
-    private int After(int run, LandingSaid said, LandingHolds holds = default, bool kept = false, int rowsAre = 0)
+    private int After(int run, LandingSaid said, LandingHolds holds = default, bool kept = false, int rowsAre = 0, int left = 0)
     {
-        int answer = (int)said | (int)holds << 4 | (kept ? 1 : 0) << 7 | rowsAre << 8;
+        int answer = (int)said | (int)holds << 4 | (kept ? 1 : 0) << 7 | rowsAre << 8 | left << 14;
         if (!taken.TryGetValue((run, answer), out int after))
         {
             ImmutableArray<RowStands> server = [.. rows.Select((_, row) => (RowStands)(rowsAre >> (2 * row) & 3))];
-            after = IdOf(runs[run].Take(new LandingAnswer(said, holds, kept, server)));
+            after = IdOf(runs[run].Take(new LandingAnswer(said, holds, kept, server, left == 0 ? default : [.. Enumerable.Range(0, shape.Units).Select(unit => (left >> unit & 1) != 0)])));
             taken.Add((run, answer), after);
         }
         return after;

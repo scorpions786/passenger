@@ -151,7 +151,8 @@ internal enum LandingVerb
     /// <summary>Writes every new file whole beside its place and gives it its staged name.</summary>
     Bring,
 
-    /// <summary>Tells the server that the rows to be lowered are not here, and asks whether a change is pending on one.</summary>
+    /// <summary>Tells the server that the rows to be lowered (<see cref="LandingRun.IsLowered"/>) are not here, and asks whether
+    /// a change is pending on one.</summary>
     Lower,
 
     /// <summary>Renames a file, never over another. What was placed is taken back only while it is the very file that was
@@ -201,7 +202,8 @@ internal enum LandingSaid
 
 /// <summary>How a step went.</summary>
 /// <param name="Kept">Whether the bytes seen are among the kept ones.</param>
-internal readonly record struct LandingAnswer(LandingSaid Said, LandingHolds Holds = default, bool Kept = false, ImmutableArray<RowStands> Rows = default);
+/// <param name="Left">Of files brought, or a claim: the units that don't go on, each for a reason of its own.</param>
+internal readonly record struct LandingAnswer(LandingSaid Said, LandingHolds Holds = default, bool Kept = false, ImmutableArray<RowStands> Rows = default, ImmutableArray<bool> Left = default);
 
 /// <summary>What the server is to be told of a row, by what is on the disk.</summary>
 internal static class LandingTeller

@@ -233,17 +233,13 @@ internal sealed partial class LandingModel
     {
         LandingStep step = run.Next();
         string? said = tells ? $"{run.Phase} {step.Verb}{(step.Verb is LandingVerb.Write ? $" {step.Line}" : step.Verb is LandingVerb.Move ? $" {step.Path} {step.Name} to {step.To}" : step.Verb is LandingVerb.Look or LandingVerb.Delete or LandingVerb.Keep ? $" {step.Path} {step.Name}" : null)}" : null;
-        void Goes(World to, LandingSaid answer, LandingHolds holds = default, bool kept = false, int rowsAre = 0) =>
-            Add(to with { Run = After(world.Run, answer, holds, kept, rowsAre) }, tells ? $"{said} ({answer}{(holds == default ? null : $", {holds}")})" : null);
+        void Goes(World to, LandingSaid answer, LandingHolds holds = default, bool kept = false, int rowsAre = 0, int left = 0) =>
+            Add(to with { Run = After(world.Run, answer, holds, kept, rowsAre, left) }, tells ? $"{said} ({answer}{(holds == default ? null : $", {holds}")}{(left == 0 ? null : $", units {left:b} left")})" : null);
         bool mayRefuse = world.Refusals > 0;
         switch (step.Verb)
         {
             case LandingVerb.Write:
-                World written = world with { Line = (int)step.Line + 1 };
-                if (step.Line is LandingLine.Landed or LandingLine.Done)
-                {
-                    written.Backs = run.Backs.Select((back, unit) => back ? 1 << unit : 0).Sum();
-                }
+                World written = world with { Line = (int)step.Line + 1, Backs = run.Backs.Select((back, unit) => back ? 1 << unit : 0).Sum() };
                 foreach ((int path, LandingName name) in step.Line == LandingLine.Done ? run.Litter : [])
                 {
                     written.SetLitter(path, name);
@@ -254,9 +250,19 @@ internal sealed partial class LandingModel
                     Goes(Refused(world), LandingSaid.Refused);
                     Goes(Refused(written), LandingSaid.Refused);
                 }
+                for (int left = 1; left <= AllUnits && step.Line == LandingLine.Claim && mayRefuse; left++)
+                {
+                    // Checked out as it was staged. With no unit to go on, nothing is claimed.
+                    bool isNone = (left | written.Backs) == AllUnits;
+                    Goes(Lost(isNone ? world : written with { Backs = written.Backs | left }), LandingSaid.Done, left: left);
+                }
                 return null;
             case LandingVerb.Bring:
                 Goes(Brought(world, shape.Paths.Length) with { Past = 0 }, LandingSaid.Done);
+                for (int left = 1; left < AllUnits && mayRefuse; left++)
+                {
+                    Goes(Lost(Brought(world, shape.Paths.Length, left)) with { Past = 0 }, LandingSaid.Done, left: left);
+                }
                 for (int path = 0; path < shape.Paths.Length; path++)
                 {
                     if (shape.Paths[path].After && mayRefuse)
@@ -273,7 +279,7 @@ internal sealed partial class LandingModel
                 World lowered = world;
                 for (int row = 0; row < rows.Length; row++)
                 {
-                    if (rows[row].Lowers)
+                    if (run.IsLowered(shape.Rows[row]))
                     {
                         lowered.Row(row, RowStands.Gone);
                         lowered.IsOthers(row, false);
@@ -338,20 +344,23 @@ internal sealed partial class LandingModel
         }
     }
 
-    /// <summary>The new files of the paths before one, each whole beside its place, and that one's begun.</summary>
-    private World Brought(World world, int count)
+    private int AllUnits => (1 << shape.Units) - 1;
+
+    /// <summary>The new files of the paths before one, each whole beside its place, and that one's begun; of units that
+    /// are left, begun too.</summary>
+    private World Brought(World world, int count, int left = 0)
     {
         for (int path = 0; path < shape.Paths.Length; path++)
         {
             if (shape.Paths[path].After && path <= count)
             {
-                world.Put(path, path < count ? LandingName.Staged : LandingName.New, paths[path].Meant);
+                world.Put(path, path < count && (left >> paths[path].Unit & 1) == 0 ? LandingName.Staged : LandingName.New, paths[path].Meant);
             }
         }
         return world;
     }
 
-    private delegate void Going(World to, LandingSaid answer, LandingHolds holds = default, bool kept = false, int rowsAre = 0);
+    private delegate void Going(World to, LandingSaid answer, LandingHolds holds = default, bool kept = false, int rowsAre = 0, int left = 0);
 
     private void Moves(World world, LandingRun run, LandingStep step, Going goes, bool mayRefuse)
     {
