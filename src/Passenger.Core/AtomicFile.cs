@@ -16,6 +16,9 @@ public static partial class AtomicFile
     /// never finished.</summary>
     public const string Temporary = ".tmp";
 
+    /// <summary>What the names of files written beside a person's own end with: what walks a folder passes them over.</summary>
+    public const string Saving = ".passenger-save.user";
+
     /// <summary>Why a folder takes no file, as a file made in it and deleted at once is refused; null where it takes one.</summary>
     public static Exception? Unwritable(string folder)
     {
@@ -86,6 +89,20 @@ public static partial class AtomicFile
         }
     }
 
+    /// <summary>Writes beside a file the one that is to take its place, under a name its writer chose, and leaves it there,
+    /// on the disk: made new, given what the file at <paramref name="replaced"/> keeps, filled, and then marked as
+    /// <paramref name="finish"/> has it, its moment and its mode. A failure is thrown, whatever was written left.</summary>
+    public static async Task StageAsync(string replaced, string temporary, Func<FileStream, Task> fill, Action<SafeFileHandle> finish)
+    {
+        string full = Path.GetFullPath(replaced);
+        await using FileStream stream = new(temporary, Options(null, FileOptions.Asynchronous));
+        Prepare(stream, full, temporary, Kept(full), null);
+        await fill(stream).ConfigureAwait(false);
+        await stream.FlushAsync().ConfigureAwait(false);
+        finish(stream.SafeFileHandle);
+        stream.Flush(flushToDisk: true);
+    }
+
     private delegate void Filling<TState>(FileStream stream, TState state) where TState : allows ref struct;
 
     /// <summary>What the file a write replaces keeps, read before the write: on macOS and Linux its owner, group and names
@@ -97,9 +114,10 @@ public static partial class AtomicFile
     private static (string Full, string Temporary, Replaced Replaced) Beside(string path, string suffix)
     {
         string full = Path.GetFullPath(path);
-        Replaced replaced = OperatingSystem.IsWindows() ? new Replaced(null, WindowsFileAccess.Of(full)) : new Replaced(UnixFileMetadata.Of(full), null);
-        return (full, Path.Combine(Path.GetDirectoryName(full)!, Guid.NewGuid().ToString("N") + suffix), replaced);
+        return (full, Path.Combine(Path.GetDirectoryName(full)!, Guid.NewGuid().ToString("N") + suffix), Kept(full));
     }
+
+    private static Replaced Kept(string full) => OperatingSystem.IsWindows() ? new Replaced(null, WindowsFileAccess.Of(full)) : new Replaced(UnixFileMetadata.Of(full), null);
 
     private static void Write<TState>(string path, TState state, Filling<TState> fill, UnixFileMode? mode, string suffix, Action<string, string> put)
         where TState : allows ref struct
@@ -205,16 +223,25 @@ public static partial class AtomicFile
     /// however late another program made it.</summary>
     public static bool MoveNew(string temporary, string target)
     {
+        FileRenamed renamed = FileRenames.PutNew(Path.GetFullPath(temporary), Path.GetFullPath(target));
         try
         {
-            File.Move(temporary, target, overwrite: false);
-            return true;
+            if (renamed is not (FileRenamed.Done or FileRenamed.Taken))
+            {
+                // What a rename that never replaces can't do here, or the system refuses, .NET's move does or says why not.
+                File.Move(temporary, target, overwrite: false);
+                renamed = FileRenamed.Done;
+            }
         }
         catch (IOException) when (File.Exists(target) || new FileInfo(target).LinkTarget is not null)
         {
-            Delete(temporary);
-            return false;
+            renamed = FileRenamed.Taken;
         }
+        if (renamed == FileRenamed.Taken)
+        {
+            Delete(temporary);
+        }
+        return renamed == FileRenamed.Done;
     }
 
     /// <summary>Renames a file over another with POSIX semantics; false, nothing changed, where it did not.</summary>

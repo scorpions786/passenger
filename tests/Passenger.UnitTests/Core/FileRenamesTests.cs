@@ -1,0 +1,72 @@
+using Passenger.Core;
+
+namespace Passenger.UnitTests.Core;
+
+/// <summary>A rename that never replaces: what stands under the new name stays, byte for byte, a file, a folder or a link;
+/// the same where the file system has no such rename and links do for it.</summary>
+public sealed class FileRenamesTests : IDisposable
+{
+    private readonly string root = PathNames.Canonical(Directory.CreateTempSubdirectory("passenger-unit-").FullName);
+
+    public void Dispose()
+    {
+        FileRenames.ByLinks = false;
+        Directory.Delete(root, recursive: true);
+    }
+
+    [Fact]
+    public void A_rename_replaces_nothing_by_either_way() => Cases.AllApart<FileRenamesTests>(
+        ("By the system's own rename", test => test.Replaces_nothing(byLinks: false)),
+        ("By links, as where the file system has no such rename", test => test.Replaces_nothing(byLinks: !OperatingSystem.IsWindows())));
+
+    private void Replaces_nothing(bool byLinks)
+    {
+        FileRenames.ByLinks = byLinks;
+        string made = Write("made", "new");
+        Assert.Equal(FileRenamed.Done, FileRenames.PutNew(made, At("free")));
+        Assert.Equal(("new", false), (File.ReadAllText(At("free")), File.Exists(made)));
+
+        made = Write("made", "newer");
+        Assert.Equal(FileRenamed.Taken, FileRenames.PutNew(made, At("free")));
+        Assert.Equal(("new", "newer"), (File.ReadAllText(At("free")), File.ReadAllText(made)));
+        Directory.CreateDirectory(At("folder"));
+        Assert.Equal(FileRenamed.Taken, FileRenames.PutNew(made, At("folder")));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(At("link"), At("nowhere"));
+            Assert.Equal(FileRenamed.Taken, FileRenames.PutNew(made, At("link")));
+        }
+
+        Assert.Equal(FileRenamed.Gone, FileRenames.PutNew(At("none"), At("other")));
+        Assert.Equal(FileRenamed.Refused, FileRenames.PutNew(made, At(Path.Join("no folder", "other"))));
+        Assert.Equal("newer", File.ReadAllText(made));
+
+        Assert.Equal(FileRenamed.Done, FileRenames.SetAside(made, At("aside")));
+        Assert.Equal(FileRenamed.Taken, FileRenames.SetAside(At("free"), At("aside")));
+        Assert.Equal(FileRenamed.Gone, FileRenames.SetAside(made, At("another")));
+        Assert.Equal(("newer", "new"), (File.ReadAllText(At("aside")), File.ReadAllText(At("free"))));
+        FileRenames.Flush(root);
+    }
+
+    /// <summary>A file is known again by its number under another name, and another file with the same bytes is told from it.</summary>
+    [Fact]
+    public void A_file_keeps_its_number_through_a_rename()
+    {
+        string file = Write("one", "same");
+        FileNumber? number = FileIdentity.At(file);
+        Assert.NotNull(number);
+        Assert.Equal(FileRenamed.Done, FileRenames.PutNew(file, At("two")));
+        Assert.Equal(number, FileIdentity.At(At("two")));
+        Assert.NotEqual(number, FileIdentity.At(Write("one", "same")));
+        Assert.Equal(number.Value.Volume, FileIdentity.At(root)?.Volume);
+        Assert.Null(FileIdentity.At(At("none")));
+    }
+
+    private string At(string name) => Path.Join(root, name);
+
+    private string Write(string name, string text)
+    {
+        File.WriteAllText(At(name), text);
+        return At(name);
+    }
+}

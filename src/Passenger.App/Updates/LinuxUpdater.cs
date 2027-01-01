@@ -371,20 +371,12 @@ public sealed partial class LinuxUpdater : InPlaceUpdater
     /// the release replaced is left beside, where the unpacked one was. Gives why not.</summary>
     private Words? Swap(string passenger, string version)
     {
-        int failed;
-        try
-        {
-            failed = RenameAt(WorkingFolder, passenger, WorkingFolder, Folder, RenameExchange) == 0 ? 0 : Marshal.GetLastPInvokeError();
-        }
-        catch (EntryPointNotFoundException)
-        {
-            failed = NotImplemented;
-        }
+        int failed = Libc.Rename(passenger, Folder, Libc.RenameSwap);
         if (failed == 0)
         {
             return null;
         }
-        if (failed is not (InvalidArgument or NotImplemented))
+        if (failed is not (Libc.InvalidArgument or Libc.NotImplemented))
         {
             return Words.Verbatim(Marshal.GetPInvokeErrorMessage(failed));
         }
@@ -488,18 +480,4 @@ public sealed partial class LinuxUpdater : InPlaceUpdater
         ChildProcesses.WithVariables(command, environment);
         return Synchronously.Run(() => ToolAsync(command, ScriptLimit, CancellationToken.None));
     }
-
-    /// <summary>AT_FDCWD: a path relative to the working folder, or absolute.</summary>
-    private const int WorkingFolder = -100;
-
-    private const uint RenameExchange = 0x2;
-
-    /// <summary>EINVAL: the file system cannot exchange two folders.</summary>
-    private const int InvalidArgument = 22;
-
-    /// <summary>ENOSYS: the kernel has no renameat2.</summary>
-    private const int NotImplemented = 38;
-
-    [LibraryImport("libc", EntryPoint = "renameat2", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int RenameAt(int fromFolder, string from, int toFolder, string to, uint flags);
 }

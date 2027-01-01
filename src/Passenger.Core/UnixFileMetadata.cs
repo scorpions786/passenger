@@ -64,6 +64,31 @@ internal static unsafe partial class UnixFileMetadata
         return new UnixFile(*(uint*)(status + 16), *(uint*)(status + 20), *(ushort*)(status + 6)) { Inode = *(ulong*)(status + 8) };
     }
 
+    /// <summary>The device and inode of what stands at a path, a link itself and not what it leads to; null where nothing
+    /// does, on Windows, and on a Linux whose C library has no statx.</summary>
+    public static (ulong Device, ulong Inode)? NumberOf(string path)
+    {
+        byte* status = stackalloc byte[256];
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                return StatX(AtWorkingFolder, path, NoFollow, WantedInode, status) == 0 && (*(uint*)status & WantedInode) != 0
+                    ? ((ulong)*(uint*)(status + 136) << 32 | *(uint*)(status + 140), *(ulong*)(status + 32)) : null;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+        }
+        if (!OperatingSystem.IsMacOS())
+        {
+            return null;
+        }
+        int read = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? MacStatusX64(path, status) : MacStatus(path, status);
+        return read == 0 ? (*(uint*)status, *(ulong*)(status + 8)) : null;
+    }
+
     /// <summary>The type bits (S_IFMT's) of what a path names, links followed, read without opening it; null where nothing
     /// is there, on Windows, and on a Linux whose C library has no statx.</summary>
     public static int? TypeOf(string path)

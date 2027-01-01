@@ -33,6 +33,47 @@ public static partial class Libc
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     public static partial int Signal(int process, int signal);
 
+    /// <summary>A rename that is refused (EEXIST) where anything stands under the new name: RENAME_EXCL, RENAME_NOREPLACE.</summary>
+    public static readonly uint RenameNew = OperatingSystem.IsMacOS() ? 0x4u : 0x1u;
+
+    /// <summary>A rename by which the two trade places: RENAME_SWAP, RENAME_EXCHANGE.</summary>
+    public const uint RenameSwap = 0x2;
+
+    /// <summary>EINVAL, which Linux answers where the file system takes no such rename, and ENOSYS, where the system has none.</summary>
+    public const int InvalidArgument = 22;
+    public const int NotImplemented = 38;
+
+    /// <summary>ENOTSUP, macOS's answer where the volume takes no such rename.</summary>
+    public const int NotSupported = 45;
+
+    /// <summary>renamex_np on macOS, renameat2 on Linux: 0, or the error.</summary>
+    public static int Rename(string from, string to, uint how)
+    {
+        try
+        {
+            return (OperatingSystem.IsMacOS() ? MacRename(from, to, how) : LinuxRename(WorkingFolder, from, WorkingFolder, to, how)) == 0 ? 0 : Marshal.GetLastPInvokeError();
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return NotImplemented;
+        }
+    }
+
+    /// <summary>AT_FDCWD: a path relative to the working folder, or absolute.</summary>
+    private const int WorkingFolder = -100;
+
+    [LibraryImport("libc", EntryPoint = "renamex_np", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int MacRename(string from, string to, uint how);
+
+    [LibraryImport("libc", EntryPoint = "renameat2", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int LinuxRename(int fromFolder, string from, int toFolder, string to, uint how);
+
+    /// <summary>link: another name for a file, refused (EEXIST) where anything stands under it; 0, or the error.</summary>
+    public static int Link(string file, string name) => MakeLink(file, name) == 0 ? 0 : Marshal.GetLastPInvokeError();
+
+    [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int MakeLink(string file, string name);
+
     /// <summary>dup: a new descriptor of the same open file, or -1.</summary>
     [LibraryImport("libc", EntryPoint = "dup", SetLastError = true)]
     public static partial int Duplicate(int descriptor);
