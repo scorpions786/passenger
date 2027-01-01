@@ -228,10 +228,11 @@ internal static unsafe partial class UnixFileMetadata
     }
 
     /// <summary>Takes the access control list off a macOS file, which may keep even its owner from reading or deleting it: for
-    /// one of Passenger's own that is to go. False where the system refuses it, and on Linux, whose lists do no such thing.</summary>
+    /// one of Passenger's own that is to go. False where the system refuses it, where another name of the file keeps the list,
+    /// and on Linux, whose lists do no such thing.</summary>
     public static bool Free(string path)
     {
-        IntPtr none = OperatingSystem.IsMacOS() ? NewAcl(0) : IntPtr.Zero;
+        IntPtr none = OperatingSystem.IsMacOS() && Of(path) is not { Links: > 1 } ? NewAcl(0) : IntPtr.Zero;
         if (none == IntPtr.Zero)
         {
             return false;

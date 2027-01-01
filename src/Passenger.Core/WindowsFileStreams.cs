@@ -56,15 +56,17 @@ internal sealed class WindowsFileStreams : IDisposable
     private readonly List<FileStream> opened = [];
 
     /// <summary>Opens the streams of one file and the same, empty yet, of one just made: before that one gets the first's
-    /// access list, which may let nobody write. What is refused or held is thrown, as the streams are no one else's to have.</summary>
+    /// access list, which may let nobody write. What is refused or held is thrown, as the streams are no one else's to have,
+    /// and what the disk can't give of them as a <see cref="FileStreamFailure"/>.</summary>
     public WindowsFileStreams(string from, string made)
     {
         try
         {
             foreach (string name in Of(from))
             {
-                opened.Add(new FileStream(PathNames.Openable(from + name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-                opened.Add(new FileStream(PathNames.Openable(made + name), FileMode.Create, FileAccess.Write, FileShare.Read));
+                opened.Add(Had(() => new FileStream(PathNames.Openable(from + name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0)));
+                // With no buffer, closing it writes nothing, so that on a full disk each is closed.
+                opened.Add(new FileStream(PathNames.Openable(made + name), FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 0));
             }
         }
         catch
@@ -77,10 +79,28 @@ internal sealed class WindowsFileStreams : IDisposable
     /// <summary>Gives the one just made what is in the other's, on the disk.</summary>
     public void Fill()
     {
+        byte[] piece = opened.Count == 0 ? [] : new byte[1 << 16];
         for (int at = 0; at < opened.Count; at += 2)
         {
-            opened[at].CopyTo(opened[at + 1]);
+            FileStream from = opened[at];
+            for (int read = Had(() => from.Read(piece)); read > 0; read = Had(() => from.Read(piece)))
+            {
+                opened[at + 1].Write(piece, 0, read);
+            }
             opened[at + 1].Flush(flushToDisk: true);
+        }
+    }
+
+    /// <summary>What is had of the streams that are there, where a failure is that file's own, but one another program holds.</summary>
+    private static T Had<T>(Func<T> had)
+    {
+        try
+        {
+            return had();
+        }
+        catch (IOException refused) when (!LockFiles.HeldElsewhere(refused))
+        {
+            throw new FileStreamFailure(refused);
         }
     }
 

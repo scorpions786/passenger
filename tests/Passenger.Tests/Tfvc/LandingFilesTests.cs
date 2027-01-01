@@ -284,6 +284,10 @@ public sealed class LandingFilesTests : IDisposable
         rig.Server.Commit("The same again", Put("a", "a1"));
         string a = rig.PathOf("$/Shop/a");
         LandingRig.Write(a, "mine");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(a, Group | UnixFileMode.GroupWrite);
+        }
         TfvcServer server = await rig.ConnectAsync();
         WorkspaceOperations operations = await rig.OpenAsync(server: server);
         operations.MostWaiting = TimeSpan.Zero;
@@ -292,6 +296,10 @@ public sealed class LandingFilesTests : IDisposable
             Assert.Single((await rig.GetAsync(operations, server)).Left);
         }
         Assert.Equal((false, "mine"), ((File.GetAttributes(a) & FileAttributes.ReadOnly) != 0, File.ReadAllText(a)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(Group | UnixFileMode.GroupWrite, File.GetUnixFileMode(a));
+        }
         rig.CheckSettled();
     }
 
@@ -367,37 +375,52 @@ public sealed class LandingFilesTests : IDisposable
         rig.Server.Commit("All", Put("a", "a2"), StandInChange.Rename("$/Shop/b", "$/Shop/c"));
         string a = rig.PathOf("$/Shop/a");
         string c = rig.PathOf("$/Shop/c");
+        // The person's a has another name outside the workspace, where it stays as it was.
+        string other = Path.Combine(rig.Journals, "a by another name");
         async Task ListedAsync(string file, params string[] arguments) =>
             Assert.True((await ChildProcesses.RunAsync(ChildProcesses.Command("icacls.exe", [file, .. arguments]), cancel: Cancel)).Succeeded, $"icacls gave {file} no list");
-        foreach (string file in (string[])[a, rig.PathOf("$/Shop/b")])
+        try
         {
-            LandingRig.Write(file, File.ReadAllText(file));
-            File.WriteAllText(file + ":note", "the person's");
-            File.SetAttributes(file, FileAttributes.Hidden | FileAttributes.ReadOnly);
-            // Everyone may read it, and nobody write, mark or delete it: what it had of its own before is taken off first.
-            await ListedAsync(file, "/reset");
-            await ListedAsync(file, "/inheritance:r", "/grant:r", "*S-1-1-0:(RX)");
-            Assert.Throws<UnauthorizedAccessException>(() => File.SetAttributes(file, FileAttributes.Normal));
+            foreach (string file in (string[])[a, rig.PathOf("$/Shop/b")])
+            {
+                LandingRig.Write(file, File.ReadAllText(file));
+                File.WriteAllText(file + ":note", "the person's");
+                if (file == a)
+                {
+                    File.CreateHardLink(other, a);
+                }
+                File.SetAttributes(file, FileAttributes.Hidden | FileAttributes.ReadOnly);
+                // Everyone may read it, and nobody write, mark or delete it: what it had of its own before is taken off first.
+                await ListedAsync(file, "/reset");
+                await ListedAsync(file, "/inheritance:r", "/grant:r", "*S-1-1-0:(RX)");
+                Assert.Throws<UnauthorizedAccessException>(() => File.SetAttributes(file, FileAttributes.Normal));
+            }
+            // A stream another program has is no less the person's than the text beside it.
+            await using (FileStream _ = new(a + ":note", FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                TfvcServer server = await rig.ConnectAsync();
+                LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
+                Assert.Equal((null, a, LeftWhy.HeldByAnother), (report.Ended, Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
+            }
+            await rig.LandAsync();
+            Assert.Equal(("a2", "a1"), (File.ReadAllText(a), File.ReadAllText(other)));
+            foreach (string file in (string[])[a, c, other])
+            {
+                Assert.Equal("the person's", File.ReadAllText(file + ":note"));
+                Assert.Equal(FileAttributes.Hidden | FileAttributes.ReadOnly, File.GetAttributes(file) & (FileAttributes.Hidden | FileAttributes.ReadOnly | FileAttributes.System));
+                RawSecurityDescriptor list = WindowsFileAccess.Of(file)!;
+                Assert.Equal((true, 1), (list.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected), list.DiscretionaryAcl!.Count));
+                Assert.Equal("S-1-1-0", Assert.IsType<CommonAce>(list.DiscretionaryAcl[0]).SecurityIdentifier.Value);
+            }
+            Assert.Empty(rig.Own);
         }
-        // A stream another program has is no less the person's than the text beside it.
-        await using (FileStream _ = new(a + ":note", FileMode.Open, FileAccess.Read, FileShare.None))
+        finally
         {
-            TfvcServer server = await rig.ConnectAsync();
-            LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
-            Assert.Equal((null, a, LeftWhy.HeldByAnother), (report.Ended, Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
-        }
-        await rig.LandAsync();
-        foreach (string file in (string[])[a, c])
-        {
-            Assert.Equal("the person's", File.ReadAllText(file + ":note"));
-            Assert.Equal(FileAttributes.Hidden | FileAttributes.ReadOnly, File.GetAttributes(file) & (FileAttributes.Hidden | FileAttributes.ReadOnly | FileAttributes.System));
-            RawSecurityDescriptor list = WindowsFileAccess.Of(file)!;
-            Assert.Equal((true, 1), (list.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected), list.DiscretionaryAcl!.Count));
-        }
-        Assert.Empty(rig.Own);
-        foreach (string file in (string[])[a, c])
-        {
-            await ListedAsync(file, "/reset");
+            // Else nobody can clear them away, and that is all the test would say.
+            foreach (string file in ((string[])[a, rig.PathOf("$/Shop/b"), c, other]).Where(File.Exists))
+            {
+                await ListedAsync(file, "/reset");
+            }
         }
     }
 

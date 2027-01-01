@@ -140,6 +140,44 @@ public sealed partial class AtomicFileTests : IDisposable
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static partial bool GetFileSecurity(string path, uint asked, byte[] descriptor, uint length, out uint needed);
 
+    /// <summary>What a file says to its person alone is told to nobody by the one written beside it to take its place, nor does
+    /// that one lose what the person noted of it, whatever other name the file has.</summary>
+    [Fact]
+    public async Task A_file_written_to_take_anothers_place_is_as_closed_from_its_first_byte()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A file's mode is macOS's and Linux's");
+            return;
+        }
+        const UnixFileMode Closed = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        string file = Write(Path.Join(root, "secret"), "old\n");
+        File.SetUnixFileMode(file, Closed);
+        File.CreateHardLink(Path.Join(root, "its other name"), file);
+        bool isNoted = OperatingSystem.IsLinux() && SetXattr(file, "user.note", [7], 1, 0) == 0;
+        string beside = Path.Join(root, "beside");
+        UnixFileMode? whileWritten = null;
+
+        await AtomicFile.StageAsync(file, beside, async stream =>
+        {
+            await stream.WriteAsync("new\n"u8.ToArray(), TestContext.Current.CancellationToken);
+            whileWritten = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(beside);
+        }, _ => { });
+
+        Assert.Equal((Closed, "new\n"), (whileWritten, File.ReadAllText(beside)));
+        Assert.True(!isNoted || GetXattr(beside, "user.note", new byte[8], 8) == 1, "The file written beside the other lost what the person noted of it");
+        // One that takes nobody's place is as open as any new file here.
+        string made = Path.Join(root, "made");
+        await AtomicFile.StageAsync(made, made, _ => Task.CompletedTask, _ => { });
+        Assert.Equal(File.GetUnixFileMode(Write(Path.Join(root, "any"), "")), File.GetUnixFileMode(made));
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("libc", EntryPoint = "setxattr", StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf8)]
+    private static partial int SetXattr(string path, string name, byte[] value, nuint size, int flags);
+
+    [System.Runtime.InteropServices.LibraryImport("libc", EntryPoint = "getxattr", StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf8)]
+    private static partial nint GetXattr(string path, string name, byte[] value, nuint size);
+
     [Fact]
     public void A_write_over_a_file_another_program_holds_lands_or_is_refused_keeping_the_file() => Cases.AllApart<AtomicFileTests>(
         ("A write lands over a file another program reads sharing its deletion which reads on in the old one", test => test.A_write_lands_over_a_file_another_program_reads_sharing_its_deletion_which_reads_on_in_the_old_one()),

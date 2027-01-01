@@ -390,7 +390,7 @@ internal sealed class LandingBatch : ILandingHands
         {
             return (LeftWhy.HeldByAnother, 0);
         }
-        catch (Exception refused) when (refused is UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException or FileNotFoundException
+        catch (Exception refused) when (refused is UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException or FileNotFoundException or FileStreamFailure
             || (refused is IOException disk && SystemFailures.IsReadOnlyDisk(disk)))
         {
             return (LeftWhy.Refused, 0);

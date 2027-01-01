@@ -186,16 +186,16 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     private static UnixFileMode Marked(UnixFileMode mode, bool readOnly) => readOnly ? mode & ~Writers : mode | UnixFileMode.UserWrite;
 
-    private static void Mark(string path, bool readOnly)
+    /// <summary>Gives a file the marks or the mode it is to have, whichever this system has.</summary>
+    private static void Mark(string path, FileAttributes marks, UnixFileMode mode)
     {
         if (OperatingSystem.IsWindows())
         {
-            FileAttributes had = File.GetAttributes(path);
-            File.SetAttributes(path, readOnly ? had | FileAttributes.ReadOnly : had & ~FileAttributes.ReadOnly);
+            File.SetAttributes(path, marks);
         }
         else
         {
-            File.SetUnixFileMode(path, Marked(File.GetUnixFileMode(path), readOnly));
+            File.SetUnixFileMode(path, mode);
         }
     }
 
@@ -399,11 +399,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         }
         return Freeing(own, own =>
         {
-            if (OperatingSystem.IsWindows())
-            {
-                File.SetAttributes(own, FileAttributes.Normal);
-            }
-            File.Delete(own);
+            AtomicFile.Remove(own);
             return LandingSaid.Done;
         });
     });
@@ -508,7 +504,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     }
 
     /// <summary>Marks a file first and then reads it, as an editor that heeds the mark changes it no more; one that holds
-    /// something else, or that nobody can read now, gets its mark back.</summary>
+    /// something else, or that nobody can read now, is given back just what it had.</summary>
     private void MarkStanding(int path, bool readOnly)
     {
         string at = stage.Paths[path].At;
@@ -516,12 +512,13 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return;
         }
-        bool had = (File.GetAttributes(at) & FileAttributes.ReadOnly) != 0;
-        if (had == readOnly)
+        FileAttributes marks = File.GetAttributes(at);
+        UnixFileMode mode = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(at);
+        if (marks.HasFlag(FileAttributes.ReadOnly) == readOnly)
         {
             return;
         }
-        Mark(at, readOnly);
+        Mark(at, readOnly ? marks | FileAttributes.ReadOnly : marks & ~FileAttributes.ReadOnly, Marked(mode, readOnly));
         bool isIt = false;
         try
         {
@@ -532,7 +529,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             if (!isIt)
             {
-                Mark(at, had);
+                Mark(at, marks, mode);
             }
         }
     }
