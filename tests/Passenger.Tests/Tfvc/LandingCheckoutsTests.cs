@@ -426,6 +426,27 @@ public sealed class LandingCheckoutsTests
         }
     }
 
+    /// <summary>A process ended before its landing did anything, and one of two files that were to change places is checked
+    /// out, which another program holds as the next operation begins: what can't be read is the person's all the same.</summary>
+    [Fact]
+    public async Task What_is_checked_out_before_its_landing_began_keeps_its_row_though_it_is_held()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        rig.Server.Commit("Changed places", Swap);
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Bringing);
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        EditedPath a = Assert.Single(await operations.EditAsync([Edited(rig, "a")], Cancel));
+        LandingRig.Write(a.At, "mine");
+        using (new FileStream(a.At, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await rig.SettleAsync(operations);
+        }
+        Check(rig, "a", first, "mine");
+        Check(rig, "b", first, "b1");
+    }
+
     /// <summary>Two files were to change places and get new text, and another client has them do so, one of them at the version
     /// before: that is where the landing was to put it, and at another version.</summary>
     [Fact]

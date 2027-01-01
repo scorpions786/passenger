@@ -215,12 +215,17 @@ public sealed class WorkspaceOperationsTests
         await rig.LandAsync();
     }
 
-    [Fact]
-    public async Task A_checkout_waits_for_a_file_that_is_being_replaced()
+    /// <param name="isOver">Whether the landing goes on to its end before the checkout looks again.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_checkout_waits_for_a_file_that_is_being_replaced(bool isOver)
     {
         (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
         await using LandingRig _ = rig;
         WorkspaceOperations others = await rig.OpenAsync(server: server);
+        // Changed again by the time it is looked at: the landing wasn't over as the checkout was asked for, so its text is of it.
+        others.Hashes = _ => LandingRig.HashOf("changed since");
         Task<IReadOnlyList<EditedPath>>? edits = null;
         bool isEarly = false;
         operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
@@ -230,7 +235,7 @@ public sealed class WorkspaceOperationsTests
                 edits ??= others.EditAsync([Edited(rig, "a")], Cancel);
             }
             isEarly |= run.Phase <= LandingPhase.Deciding && edits?.IsCompleted == true;
-            if (run.Phase > LandingPhase.Deciding)
+            if (!isOver && run.Phase > LandingPhase.Deciding)
             {
                 // Answered before the landing is over: it waits for its disk alone.
                 await edits!;
