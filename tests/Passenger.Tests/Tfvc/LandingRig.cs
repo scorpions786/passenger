@@ -24,18 +24,19 @@ internal sealed class LandingRig : IAsyncDisposable
 
     public string Folder => rig.Folder;
 
+    /// <summary>The folder of all workspaces' journals.</summary>
+    public string Journals => state;
+
     public WorkspaceName Name => new(Workspace.Name, Workspace.Owner);
 
     /// <summary>Everything kept as no server had it.</summary>
     public string[] Kept => [.. Files(state).Where(file => Path.GetFileName(Path.GetDirectoryName(file)) == "kept" && !file.EndsWith(".from", StringComparison.Ordinal)).Select(File.ReadAllText).Order(StringComparer.Ordinal)];
 
-    private Mappings Mapped => new([new WorkingFolder(TfvcRig.Project, Folder, WorkingFolderType.Map, RecursionType.Full)]);
-
     public string PathOf(string serverPath) => rig.PathOf(serverPath);
 
     public async Task<TfvcServer> ConnectAsync()
     {
-        TfvcConnection connection = new(Server.Collection, TfvcCredentials.Token("not-a-real-token", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), new TfvcSignIns(null), () => true, false);
+        TfvcConnection connection = LandingGet.Connection(Server.Collection);
         lock (connections)
         {
             connections.Add(connection);
@@ -46,60 +47,11 @@ internal sealed class LandingRig : IAsyncDisposable
     /// <summary>A Passenger's operations on the workspace, with a connection of its own.</summary>
     public async Task<WorkspaceOperations> OpenAsync(LandingSeams? seams = null, TfvcServer? server = null) => new(state, server ?? await ConnectAsync(), Name, seams ?? new LandingSeams());
 
-    /// <summary>What the server would have done to the files here for a version, and what writes each.</summary>
-    public async Task<(IReadOnlyList<Landing> Landings, ContentWriter Contents)> WantedAsync(TfvcServer server, int version = int.MaxValue)
-    {
-        Dictionary<int, VersionedItem> held = [];
-        await server.WorkspaceItemsAsync(Name, new ItemQuery([new ItemSpec("$/", RecursionType.Full)]), (_, item) =>
-        {
-            held[item.ItemId] = item;
-            return ValueTask.CompletedTask;
-        }, Cancel);
-        List<GetOperation> operations = [];
-        VersionSpec wanted = version == int.MaxValue ? VersionSpec.Newest : new VersionSpec.Changeset(version);
-        await server.GetAsync(Name, [new GetRequest(null, wanted)], GetOptions.None, (_, operation) =>
-        {
-            operations.Add(operation);
-            return ValueTask.CompletedTask;
-        }, Cancel);
-        Dictionary<int, GetOperation> byItem = operations.ToDictionary(operation => operation.ItemId);
-        return ([.. operations.Where(operation => !operation.Conflict).Select(operation => Of(operation, held.GetValueOrDefault(operation.ItemId)))], async (landing, into, cancel) =>
-        {
-            GetOperation operation = byItem[landing.ItemId];
-            await server.DownloadAsync(operation.Download!, into, operation.Hash, cancel);
-            return operation.Hash!.Value;
-        });
-    }
-
-    private static Landing Of(GetOperation operation, VersionedItem? held)
-    {
-        LandingPlace? from = operation is { SourceLocal: { } had, LocalVersion: > 0 } ? new(held!.CommittedServerItem ?? held.ServerItem, had, operation.LocalVersion) : null;
-        LandingPlace? to = operation is { TargetLocal: { } goes, ServerVersion: > 0, DeletionId: 0 } ? new(operation.SourceServerItem ?? operation.TargetServerItem, goes, operation.ServerVersion) : null;
-        return new Landing(operation.ItemId, operation.Type, from, to)
-        {
-            Stands = held?.Hash,
-            Brings = operation.Hash,
-            Carries = operation.Type == ItemType.File && to is not null && operation.Download is null,
-            ReadOnly = (operation.Change & ChangeKinds.Edit) == 0,
-            Change = operation.Change,
-        };
-    }
-
     /// <summary>Brings the workspace to a version by one operation.</summary>
     /// <param name="planned">Done once all is asked and planned, before anything is landed.</param>
     /// <param name="plannedAgain">Whether the plan is then made anew, so that it sees what was done.</param>
-    public async Task<LandingReport> GetAsync(WorkspaceOperations operations, TfvcServer server, int version = int.MaxValue, CancellationToken? cancel = null, Action? planned = null, bool plannedAgain = false)
-    {
-        await using WorkspaceOperation operation = await operations.BeginAsync(Cancel);
-        (IReadOnlyList<Landing> landings, ContentWriter contents) = await WantedAsync(server, version);
-        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel);
-        planned?.Invoke();
-        if (plannedAgain)
-        {
-            plan = await operation.PlanAsync(landings, Mapped, Cancel);
-        }
-        return await operation.LandAsync(plan, contents, cancel ?? Cancel);
-    }
+    public Task<LandingReport> GetAsync(WorkspaceOperations operations, TfvcServer server, int version = int.MaxValue, CancellationToken? cancel = null, Action? planned = null, bool plannedAgain = false) =>
+        new LandingGet(server, Name, Folder).GetAsync(operations, version, cancel, planned, plannedAgain);
 
     /// <summary>Brings it to a version, all of it, and checks that it did.</summary>
     public async Task LandAsync(int version = int.MaxValue)
@@ -124,9 +76,26 @@ internal sealed class LandingRig : IAsyncDisposable
     /// and the journal is settled.</summary>
     public void CheckFiles()
     {
-        Assert.Equal(Workspace.Standing.Select(one => $"{PathNames.Relative(one.Path, Folder)} {(one.Bytes is { } bytes ? $"{(one.IsWritable ? "written" : "marked")} {Encoding.UTF8.GetString(bytes)}" : "folder")}").Order(StringComparer.Ordinal), Shown());
+        Assert.Equal(Held, Shown());
         CheckSettled();
     }
+
+    /// <summary>As <see cref="CheckFiles"/>, but for folders with nothing in them that the server doesn't know: one made for
+    /// files that were landed, before an operation ended that was to tell of the folder last.</summary>
+    /// <returns>Those folders.</returns>
+    public string[] CheckAfterAnEnd()
+    {
+        string[] shown = [.. Shown()];
+        string[] more = [.. shown.Except(Held)];
+        Assert.Empty(Held.Except(shown));
+        Assert.All(more, one => Assert.EndsWith(" folder", one, StringComparison.Ordinal));
+        CheckSettled();
+        return more;
+    }
+
+    /// <summary>What the server says the workspace holds, as <see cref="Shown"/> writes it.</summary>
+    public IEnumerable<string> Held => Workspace.Standing
+        .Select(one => $"{PathNames.Relative(one.Path, Folder)} {(one.Bytes is { } bytes ? $"{(one.IsWritable ? "written" : "marked")} {Encoding.UTF8.GetString(bytes)}" : "folder")}").Order(StringComparer.Ordinal);
 
     public void CheckSettled() => Assert.Empty(JournalOf().Open);
 
