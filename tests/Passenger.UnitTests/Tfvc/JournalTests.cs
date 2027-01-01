@@ -90,9 +90,13 @@ public sealed class JournalTests : IDisposable
         Assert.Null(landed.ClaimOf(At("a.cs")));
         Assert.Equal((5, 3), (Told(landed, "a.cs"), Told(landed, "b.cs")));
         JournalState done = journal.Write(_ => new DoneLine("one", []));
-        Assert.Null(Told(done, "a.cs"));
-        Assert.Equal(5, Told(done, "a.cs", "one"));
+        Assert.Equal((5, 5), (Told(done, "a.cs"), Told(done, "a.cs", "one")));
         Assert.Empty(journal.Read().Open);
+
+        // One that did nothing says nothing once it is over.
+        Assert.Equal(3, Told(journal.Write(_ => Stage("none", "a.cs")), "a.cs"));
+        done = journal.Write(_ => new DoneLine("none", []));
+        Assert.Equal((5, 3), (Told(done, "a.cs"), Told(done, "a.cs", "none")));
 
         // Taken up again for one of its units, it says nothing more of the others, whoever reads it.
         journal.Write(_ => Stage("two", "a.cs", "b.cs"));
@@ -107,6 +111,36 @@ public sealed class JournalTests : IDisposable
         Assert.Equal((null, 5), (Told(landed, "a.cs"), Told(landed, "b.cs")));
         journal.Write(_ => new DoneLine("two", []));
         Assert.Empty(journal.Read().Open);
+    }
+
+    /// <summary>A batch left version 3, which was 2, and who checks the file out read another of the server. What it holds
+    /// decides; where nobody knows that, the lower, as a later check-in would undo what is between the two unseen.</summary>
+    [Fact]
+    public void A_file_checked_out_is_at_the_version_its_text_is_of()
+    {
+        Md5 its = Hash(3), before = Hash(2), theirs = Hash(4), unknown = Hash(9);
+        JournalHad at = new("$/Shop/a.cs", 0, 3);
+        Cases.Each<(string Named, bool IsOver, EditedPath Read, Md5? Holds, bool IsReadings)>(
+        [
+            ("over, and read before it", true, Read(2), its, false),
+            ("over, and read before it, higher", true, Read(4), its, false),
+            ("over, and brought since", true, Read(4, theirs), theirs, true),
+            ("over, and what was is brought again", true, Read(2), before, true),
+            ("over, and changed by nobody knows whom", true, Read(4, theirs), unknown, false),
+            ("over, and changed, by a lower reading", true, Read(2), unknown, true),
+            ("over, and not there", true, Read(4), null, false),
+            ("over, and another item", true, Read(4) with { ItemId = 8 }, unknown, true),
+            ("under way, and read before it", false, Read(2), its, false),
+            ("under way, and changed since", false, Read(2), unknown, false),
+            ("under way, and what was is brought again", false, Read(2), before, true),
+            ("under way, and brought since", false, Read(4, theirs), theirs, true),
+            ("under way, and changed by nobody knows whom", false, Read(4, theirs), unknown, false),
+            ("under way, and a lower one brought since", false, Read(1), unknown, true),
+        ], one => Assert.Equal(one.IsReadings, new JournalTold(7, at, its, [(7, 2, before)]) { IsOver = one.IsOver }.IsOlderThan(one.Read, one.Holds)));
+        JournalTold gone = new(7, null, null, [(7, 2, before)]);
+        Assert.Equal((true, false, true), (gone.IsOlderThan(Read(4), unknown), gone.IsOlderThan(Read(2), unknown), (gone with { IsOver = true }).IsOlderThan(Read(2), unknown)));
+
+        EditedPath Read(int version, Md5? hash = null) => new(At("a.cs"), at.Item, 7, version, hash);
     }
 
     /// <summary>A crash, or a full disk, leaves any beginning of the last line: what was written before it holds, and the next line follows that.</summary>

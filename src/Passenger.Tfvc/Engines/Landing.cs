@@ -141,6 +141,9 @@ public sealed class LandingPlan
 
     /// <summary>The workspace's folders that something is landed in.</summary>
     internal ImmutableArray<LandingFolder> Folders { get; init; } = [];
+
+    /// <summary>All the folders it maps.</summary>
+    internal LandingTops Mapped { get; init; } = new([]);
 }
 
 /// <summary>A folder the workspace maps, as it was when a landing in it was planned.</summary>

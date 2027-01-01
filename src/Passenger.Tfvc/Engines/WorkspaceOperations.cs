@@ -36,6 +36,9 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     /// <summary>What reads a file that is checked out, for a test that does something else meanwhile.</summary>
     internal Func<string, Md5?> Hashes { get; set; } = HashOf;
 
+    /// <summary>Whether something is mounted at a folder, as no test can mount anything.</summary>
+    internal Func<string, bool> Mounts { get; set; } = FileIdentity.IsMounted;
+
     /// <summary>How many files and bytes a batch holds.</summary>
     internal int MostFiles { get; set; } = 400;
 
@@ -88,19 +91,25 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
 
     internal static HeldWhy WhyHeld(JournalBatch batch) => batch.Last == LandingLine.Claim ? HeldWhy.Landing : HeldWhy.Untold;
 
-    /// <summary>Notes that the person checks files out, so that no operation replaces them, and answers which version each
-    /// was made from: one just landed may be newer than the workspace's last reading says, and one whose item was just moved
-    /// or taken away is the workspace's no more and not answered. One checked out already stays as it was noted. Waits for a
-    /// file that is being replaced, and settles it itself where the process that did it ended.</summary>
+    /// <summary>Notes that the person checks files out, so that no operation replaces them, and answers which version each was
+    /// made from, in their order, but for one whose item was just moved or taken away. One checked out already stays as it
+    /// was noted. Waits for a file that is being replaced, and settles it itself where the process that did it ended.</summary>
+    /// <param name="files">By a reading of the server that no more than the last few batches ended since, each with what its
+    /// version holds where that is known: else the lower holds where a landing left another and nobody knows the text.</param>
     public async Task<IReadOnlyList<EditedPath>> EditAsync(IReadOnlyList<EditedPath> files, CancellationToken cancel)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        journal.MakeFolder();
+        if (!IsLookedBack && WorkspaceLock.Try(journal) is { } first)
+        {
+            await using WorkspaceOperation operation = new(this, first);
+            operation.LookBack();
+        }
         HashSet<string>? over = null;
-        Dictionary<string, (string Batch, Md5? Hash)> holds = new(PathNames.Comparer);
         while (true)
         {
-            List<EditedPath> edited = [];
-            List<(string At, string Batch)> unread = [];
+            EditedPath?[] edited = new EditedPath?[files.Count];
+            List<(int At, JournalTold Told)> unsure = [];
             bool isClaimed = false;
             journal.Write(state =>
             {
@@ -109,51 +118,61 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
                 over.ExceptWith(state.Batches.Where(batch => batch.Last != LandingLine.Done).Select(batch => batch.Id));
                 isClaimed = files.Any(file => state.ClaimOf(file.At) is not null);
                 List<EditedPath> added = [];
-                foreach (EditedPath file in isClaimed ? [] : files)
+                foreach ((int at, EditedPath file) in isClaimed ? [] : files.Index())
                 {
-                    JournalTold? told = null;
-                    EditedPath? made = null;
                     if (state.Edits.GetValueOrDefault(file.At) is { } had)
                     {
-                        edited.Add(had);
+                        edited[at] = had;
+                        continue;
                     }
-                    else if ((told = state.Tells(file.At, over)) is not null && file.ItemId != 0 && !told.Is(file) && !(holds.TryGetValue(file.At, out (string Batch, Md5?) read) && read.Batch == told.Batch))
+                    JournalTold? told = state.Tells(file.At, over);
+                    edited[at] = told is null ? file : told.Of(file);
+                    if (told is not null && !told.Is(file) && (file.ItemId != 0 || told.IsOver))
                     {
-                        unread.Add((file.At, told.Batch));
+                        // Once it is noted nothing replaces it, so that it is read after: until then at the lower of the two.
+                        edited[at] = edited[at] is { } left && (left.ItemId != file.ItemId || left.Version < file.Version) ? left : file;
+                        unsure.Add((at, told));
                     }
-                    else if (told is null || told.IsOlderThan(file, holds.GetValueOrDefault(file.At).Hash))
+                    if (edited[at] is { } noted)
                     {
-                        made = file;
-                    }
-                    else if (told.At is { } at)
-                    {
-                        made = file with { Item = at.Item, ItemId = told.ItemId, Version = at.Version, Hash = told.Hash };
-                    }
-                    if (made is not null)
-                    {
-                        edited.Add(made);
-                        added.Add(made);
+                        added.Add(noted);
                     }
                 }
-                return unread.Count > 0 || added.Count == 0 ? null : new EditLine([.. added]);
+                return added.Count == 0 ? null : new EditLine([.. added]);
             });
-            if (!isClaimed && unread.Count == 0)
-            {
-                return edited;
-            }
             if (!isClaimed)
             {
-                // Read with nobody waiting for the journal meanwhile.
-                unread.ForEach(file => holds[file.At] = (file.Batch, Hashes(file.At)));
-                continue;
+                Correct(files, edited, unsure);
+                return [.. edited.OfType<EditedPath>()];
             }
-            holds.Clear();
             if (WorkspaceLock.Try(journal) is { } taken)
             {
                 await using WorkspaceOperation operation = new(this, taken);
                 await operation.SettleDiskAsync(files).ConfigureAwait(false);
             }
             await Task.Delay(BetweenLooks, cancel).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Has files just noted be at the version their text was made from, where the journal and who checked them out say
+    /// different ones.</summary>
+    private void Correct(IReadOnlyList<EditedPath> files, EditedPath?[] edited, List<(int At, JournalTold Told)> unsure)
+    {
+        List<(EditedPath Noted, EditedPath? Made)> wrong = [];
+        foreach ((int at, JournalTold told) in unsure)
+        {
+            EditedPath noted = edited[at]!;
+            edited[at] = told.IsOlderThan(files[at], Hashes(noted.At)) ? files[at] : told.Of(files[at]);
+            if (edited[at] != noted)
+            {
+                wrong.Add((noted, edited[at]));
+            }
+        }
+        if (wrong.Count > 0)
+        {
+            // One that was let go of meanwhile stays so.
+            journal.Write(state => wrong.Where(one => one.Made is not null && state.Edits.GetValueOrDefault(one.Noted.At) == one.Noted).Select(one => one.Made!).ToImmutableArray() is { Length: > 0 } made ? new EditLine(made) : null);
+            journal.Write(state => wrong.Where(one => one.Made is null && state.Edits.GetValueOrDefault(one.Noted.At) == one.Noted).Select(one => one.Noted.At).ToImmutableArray() is { Length: > 0 } freed ? new FreeLine(freed) : null);
         }
     }
 

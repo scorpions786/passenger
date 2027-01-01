@@ -22,8 +22,14 @@ public static class FileIdentity
     /// number a file by its place in its folder.</summary>
     public static ulong? Lasting(string path) => Read(path, follows: false, out bool isByPlace) is { } number && !isByPlace ? number.Number : null;
 
-    /// <summary>When the file at a path was made; null where its file system doesn't keep that.</summary>
+    /// <summary>When the file at a path was made, or on Linux, where its file system doesn't keep that, last got a name or
+    /// mark: one copied over another's number differs from it in this. Null where there is none.</summary>
     public static DateTime? BornAt(string path) => OperatingSystem.IsLinux() ? UnixFileMetadata.BornAt(path) : File.Exists(path) ? File.GetCreationTimeUtc(path) : null;
+
+    /// <summary>Whether a folder is a mounted disk's own, or another folder mounted there: it can't be renamed or removed, and
+    /// no file in it can be renamed out of it. On Windows such a one is a link.</summary>
+    public static bool IsMounted(string folder) => !OperatingSystem.IsWindows()
+        && (UnixFileMetadata.IsMounted(folder) ?? (At(folder) is { } number && Path.GetDirectoryName(folder) is { } above && At(above) is { } other && other.Volume != number.Volume));
 
     private static unsafe FileNumber? Read(string path, bool follows, out bool isByPlace)
     {

@@ -27,10 +27,12 @@ public sealed class LandingCheckoutsTests
 
     private static StandInHeld? HeldOf(LandingRig rig, string name) => rig.Workspace.Held.SingleOrDefault(held => held.ServerPath == "$/Shop/" + name);
 
-    private static EditedPath Edited(LandingRig rig, string name)
+    /// <summary>A file as the server has it now.</summary>
+    /// <param name="text">What that version holds; null where who reads it isn't told.</param>
+    private static EditedPath Edited(LandingRig rig, string name, string? text = null)
     {
         StandInHeld held = HeldOf(rig, name)!;
-        return new EditedPath(rig.PathOf(held.ServerPath), held.ServerPath, held.ItemId, held.Version, null);
+        return new EditedPath(rig.PathOf(held.ServerPath), held.ServerPath, held.ItemId, held.Version, text is null ? null : LandingRig.HashOf(text));
     }
 
     private static void Check(LandingRig rig, string name, int version, string text, string? at = null)
@@ -64,14 +66,37 @@ public sealed class LandingCheckoutsTests
         return await answer;
     });
 
-    private static Func<ILandingHands, ILandingHands> At(LandingPhase phase, Func<Task> act) => hands => new LandingStopsTests.Hands(hands, async (run, _, does) =>
+    /// <summary>Does something as a phase begins, the first time one does.</summary>
+    private static Func<ILandingHands, ILandingHands> At(LandingPhase phase, Func<Task> act)
     {
-        if (run.Phase == phase)
+        bool did = false;
+        return hands => new LandingStopsTests.Hands(hands, async (run, _, does) =>
         {
-            await act();
-        }
-        return await does();
+            if (run.Phase == phase && !did)
+            {
+                did = true;
+                await act();
+            }
+            return await does();
+        });
+    }
+
+    private static Func<ILandingHands, ILandingHands> At(LandingPhase phase, Action act) => At(phase, () =>
+    {
+        act();
+        return Task.CompletedTask;
     });
+
+    /// <summary>Two files change places.</summary>
+    private static StandInChange[] Swap { get; } = [Rename("a", "t"), Rename("b", "a"), Rename("t", "b")];
+
+    /// <summary>Another client brings a version of a file.</summary>
+    private static void Brings(LandingRig rig, string name, int version, string text)
+    {
+        rig.Workspace.Get("$/Shop/" + name, version);
+        LandingRig.Write(rig.PathOf("$/Shop/" + name), text);
+        File.SetAttributes(rig.PathOf("$/Shop/" + name), FileAttributes.ReadOnly);
+    }
 
     /// <summary>A file that was to go back to an older version: before the server is asked of it, as it is asked, once it
     /// answered, and once it was told that the file is gone.</summary>
@@ -101,11 +126,7 @@ public sealed class LandingCheckoutsTests
             }
         }
         bool isBefore = Enum.TryParse(when, out LandingPhase phase);
-        operations.Through = isBefore ? At(phase, () =>
-        {
-            Acts();
-            return Task.CompletedTask;
-        }) : Between(rig, LandingPhase.Lowering, when, Acts);
+        operations.Through = isBefore ? At(phase, Acts) : Between(rig, LandingPhase.Lowering, when, Acts);
         LandingReport report = await rig.GetAsync(operations, server, versions[0]);
         Assert.Null(report.Ended);
         Assert.Equal(["a CheckedOut"], report.Left.Select(left => $"{Path.GetFileName(left.Landing.From!.Local)} {left.Why}"));
@@ -308,7 +329,7 @@ public sealed class LandingCheckoutsTests
         {
             rig.Workspace.Get("$/Shop/b", versions[1]);
             LandingRig.Write(rig.PathOf("$/Shop/b"), "b2");
-            Assert.Equal(versions[1], Assert.Single(await operations.EditAsync([Edited(rig, "b")], Cancel)).Version);
+            Assert.Equal(versions[1], Assert.Single(await operations.EditAsync([Edited(rig, "b", "b2")], Cancel)).Version);
             LandingRig.Write(rig.PathOf("$/Shop/b"), "mine");
         }
         if (isEnded)
@@ -324,6 +345,189 @@ public sealed class LandingCheckoutsTests
             Assert.Equal(rig.PathOf("$/Shop/b"), Assert.Single(report.Left).Landing.From!.Local);
         }
         Check(rig, "b", versions[1], "mine");
+    }
+
+    /// <summary>Two files that were to change places go back further at another client, which checks one of them out: the other
+    /// is not given back at a version above its text either.</summary>
+    [Theory]
+    [InlineData("QueryWorkspaceItems")]
+    [InlineData("UpdateLocalVersion")]
+    [InlineData("QueryPendingSets")]
+    public async Task What_goes_with_a_file_gone_back_further_is_not_given_back_above_its_text(string when)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        int second = rig.Server.Commit("Changed places", Swap);
+        rig.Server.Commit("And again", [.. Swap, Put("a", "a3"), Put("b", "b3")]);
+        await rig.LandAsync();
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Through = Between(rig, LandingPhase.Lowering, when, () =>
+        {
+            Brings(rig, "a", first, "a1");
+            Brings(rig, "b", first, "b1");
+            Takes(rig, "a");
+        });
+        Assert.Equal(2, (await rig.GetAsync(operations, server, second)).Left.Count);
+        await rig.SettleAsync(operations);
+        Check(rig, "a", first, "the other's");
+        Assert.Equal("b1", File.ReadAllText(rig.PathOf("$/Shop/b")));
+        Assert.InRange(HeldOf(rig, "b")?.Version ?? 0, 0, first);
+    }
+
+    /// <summary>The process ended that was to have two files change places, and another client checks out either or both.</summary>
+    [Theory]
+    [InlineData("a")]
+    [InlineData("b")]
+    [InlineData("a b")]
+    public async Task What_is_checked_out_of_two_that_were_to_change_places_keeps_its_row(string taken)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        rig.Server.Commit("Changed places", Swap);
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Bringing);
+        Array.ForEach(taken.Split(' '), name => Takes(rig, name));
+        int told = rig.Server.AskedOf("UpdateLocalVersion").Count;
+        for (int operation = 0; operation < 2; operation++)
+        {
+            await rig.SettleAsync(await rig.OpenAsync(server: server));
+            Check(rig, "a", first, taken.Contains('a') ? "the other's" : "a1");
+            Check(rig, "b", first, taken.Contains('b') ? "the other's" : "b1");
+        }
+        // Not even for a moment.
+        Assert.Equal(told, rig.Server.AskedOf("UpdateLocalVersion").Count);
+    }
+
+    /// <summary>Whether two files were to change places, and whether the one another client went back with is checked out.</summary>
+    public static MatrixTheoryData<bool, bool> GoneBack => new([false, true], [false, true]);
+
+    /// <summary>A process ended before it did anything, and another client brought a version that landing knows nothing of.</summary>
+    [Theory]
+    [MemberData(nameof(GoneBack))]
+    public async Task A_version_brought_since_a_landing_ended_stays_the_one_the_server_has(bool isSwap, bool isTaken)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        await rig.LandAsync(rig.Server.Commit("Second", Put("a", "a2")));
+        rig.Server.Commit("Third", isSwap ? Swap : [Put("a", "a3"), Put("b", "b3")]);
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Bringing);
+        Brings(rig, "a", first, "a1");
+        if (isTaken)
+        {
+            Takes(rig, "a");
+        }
+        for (int operation = 0; operation < 2; operation++)
+        {
+            await rig.SettleAsync(await rig.OpenAsync(server: server));
+            Check(rig, "a", first, isTaken ? "the other's" : "a1");
+            Check(rig, "b", first, "b1");
+        }
+    }
+
+    /// <summary>Two files were to change places and get new text, and another client has them do so, one of them at the version
+    /// before: that is where the landing was to put it, and at another version.</summary>
+    [Fact]
+    public async Task A_version_brought_to_where_a_landing_was_to_put_another_stays()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int second = rig.Server.Commit("Second", Swap), third = rig.Server.Commit("Third", Put("a", "b3"), Put("b", "a3"));
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Bringing);
+        Brings(rig, "b", second, "a1");
+        Brings(rig, "a", third, "b3");
+        for (int operation = 0; operation < 2; operation++)
+        {
+            await rig.SettleAsync(await rig.OpenAsync(server: server));
+            Check(rig, "a", third, "b3");
+            Check(rig, "b", second, "a1");
+        }
+    }
+
+    /// <summary>Another client checks a file out and writes into it between the last look at it and what the server is then
+    /// told: it made its text from the version the server had then.</summary>
+    /// <param name="isResumed">Whether the landing is another's, whose last answer was lost.</param>
+    [Theory]
+    [InlineData(nameof(LandingPhase.Seeing), false, 0)]
+    [InlineData(nameof(LandingPhase.Seeing), true, 1)]
+    [InlineData(nameof(LandingPhase.SeeingAgain), false, 1)]
+    public async Task What_is_checked_out_as_the_server_hears_of_it_keeps_its_row(string phase, bool isResumed, int version)
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations, int[] versions) = await RigAsync(0);
+        await using LandingRig _ = rig;
+        if (isResumed)
+        {
+            Assert.IsType<TfvcFailure>((await rig.GetAsync(operations, server, versions[1], planned: () => rig.Server.Drop("UpdateLocalVersion", StandInDrop.After))).Ended);
+        }
+        operations.Through = At(Enum.Parse<LandingPhase>(phase), () => Takes(rig, "a"));
+        await (isResumed ? rig.SettleAsync(operations) : rig.GetAsync(operations, server, versions[1]));
+        Check(rig, "a", versions[version], "the other's");
+        Check(rig, "b", versions[1], "b2");
+    }
+
+    /// <summary>A file was landed by another name and the process ended before the server heard, so that it is brought again to
+    /// where the server has it: there it is the workspace's, edited or not.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("there")]
+    [InlineData("here")]
+    public async Task What_is_brought_again_to_where_the_server_has_it_is_the_workspaces(string edited)
+    {
+        await using LandingRig rig = new(Put("d/x", "one"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        rig.Server.Commit("Moved", Rename("d/x", "e/x"));
+        rig.Server.Commit("Changed", Put("e/x", "three"));
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Flushing);
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        Brings(rig, "d/x", first, "one");
+        switch (edited)
+        {
+            case "there":
+                Takes(rig, "d/x");
+                break;
+            case "here":
+                Assert.Equal(first, Assert.Single(await operations.EditAsync([Edited(rig, "d/x")], Cancel)).Version);
+                LandingRig.Write(rig.PathOf("$/Shop/d/x"), "the other's");
+                break;
+        }
+        await rig.SettleAsync(operations);
+        Check(rig, "d/x", first, edited.Length == 0 ? "one" : "the other's");
+        if (edited.Length == 0)
+        {
+            Assert.Empty((await rig.GetAsync(operations, server)).Left);
+            rig.CheckAt();
+        }
+    }
+
+    /// <summary>A file was landed by a new name and the process ended before the server heard; it got yet another name, by
+    /// which another client has it now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_got_a_name_a_landing_left_knows_nothing_of_is_who_brought_its(bool isTaken)
+    {
+        await using LandingRig rig = new(Put("a", "one"), Put("z", "z"));
+        rig.Server.Commit("Moved", Rename("a", "b"));
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Flushing);
+        rig.Server.Commit("Moved again", Rename("b", "c"));
+        int last = rig.Server.Commit("Changed", Put("c", "five"));
+        Brings(rig, "c", last, "five");
+        if (isTaken)
+        {
+            Takes(rig, "c");
+        }
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        await rig.SettleAsync(operations);
+        if (isTaken)
+        {
+            Check(rig, "c", last, "the other's");
+            return;
+        }
+        Assert.Empty((await rig.GetAsync(operations, server)).Left);
+        rig.CheckAt();
     }
 
     /// <summary>A landing given up before it touched anything is over: the next Passenger to start has nothing to do for it,

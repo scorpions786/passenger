@@ -68,6 +68,13 @@ internal enum RowStands
     From,
     To,
     Others,
+
+    /// <summary>Another client's, where the landing was to put it.</summary>
+    OthersThere,
+
+    /// <summary>Another client's for good, as it has it somewhere else, or checked it out as the landing told otherwise:
+    /// nothing that stands at the landing's places says anything of it.</summary>
+    Theirs,
 }
 
 /// <summary>The files a path may have: what stands in its place, what is being written for it, that once it is whole, and
@@ -226,20 +233,27 @@ internal static class LandingTeller
     {
         LandingHolds? to = row.To is { } at ? found[at].Place : null;
         LandingHolds stands = found[(row.From ?? row.To)!.Value].Place;
-        return to == LandingHolds.After ? RowStands.To
+        // What stands where the server says it does is the workspace's, whatever was put at the other place.
+        bool holds = known switch
+        {
+            RowStands.From => stands == LandingHolds.Before,
+            RowStands.Others => stands == LandingHolds.Other,
+            RowStands.OthersThere => to == LandingHolds.Other,
+            _ => known == RowStands.Theirs,
+        };
+        return holds ? known
+            : to == LandingHolds.After ? RowStands.To
             : row.From is { } from && found[from].Place == LandingHolds.Before ? RowStands.From
             : known switch
             {
                 // A lowered row's text may be made from what stood there for a moment, another item's or a newer one.
                 RowStands.From => untouched || (!row.Lowers && (wentBack || row.To == row.From)) ? known : RowStands.Gone,
                 RowStands.To => to == LandingHolds.Nothing ? known : RowStands.Gone,
-                // Another client's word holds where its text may stand: where nothing known does.
-                RowStands.Others => untouched || (IsUnknown(stands) && IsUnknown(to ?? stands)) ? known : RowStands.Gone,
+                RowStands.Others => untouched || stands == LandingHolds.Nothing ? known : RowStands.Gone,
+                RowStands.OthersThere => untouched || to == LandingHolds.Nothing ? known : RowStands.Gone,
                 _ => known,
             };
     }
-
-    private static bool IsUnknown(LandingHolds holds) => holds is LandingHolds.Nothing or LandingHolds.Other;
 
     /// <summary>Whether a row may be left as the server has it, where it refuses to hear otherwise: only one that is below
     /// whatever the landing may have put there.</summary>

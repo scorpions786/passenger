@@ -9,6 +9,7 @@ internal sealed record JournalBatch(StageLine Stage)
     private LandingShape? shape;
     private Dictionary<string, int>? places;
     private HashSet<int>? spoken;
+    private HashSet<int>? lowered;
 
     public string Id => Stage.Id;
 
@@ -46,6 +47,11 @@ internal sealed record JournalBatch(StageLine Stage)
     /// <summary>Whether it still has anything to say of a unit's items.</summary>
     public bool SpeaksOf(int unit) => (spoken ??= [.. Stage.Rows.Select(UnitOf)]).Contains(unit);
 
+    /// <summary>Whether nothing else may be planned for a unit's files: they are being changed, or the server may have been told
+    /// that an item of theirs isn't here, so that another landing would take it for a new one.</summary>
+    public bool Holds(int unit) => Last == LandingLine.Claim ? !Backs[unit]
+        : Last == LandingLine.Stage && (lowered ??= [.. Stage.Rows.Where(row => row.Lowers).Select(UnitOf)]).Contains(unit);
+
     /// <summary>It with one more of its lines; null where that can't come next.</summary>
     public JournalBatch? With(BatchLine line) => line switch
     {
@@ -78,20 +84,38 @@ internal sealed record JournalBatch(StageLine Stage)
     private ImmutableArray<bool> Without(ImmutableArray<int> units) => [.. Backs.Select((back, unit) => back || units.Contains(unit))];
 }
 
-/// <summary>What a batch the server wasn't told of left at a path.</summary>
+/// <summary>What a batch left at a path.</summary>
 /// <param name="At">The item's version there; null where it took the item away.</param>
 /// <param name="Hash">What its file holds, where that is known.</param>
 /// <param name="Known">What else the batch knows an item at that path by: its other version, or the item that stood there
 /// before. Who says one of those may have read it before the batch.</param>
-internal sealed record JournalTold(string Batch, int ItemId, JournalHad? At, Md5? Hash, ImmutableArray<(int ItemId, int Version, Md5? Hash)> Known)
+internal sealed record JournalTold(int ItemId, JournalHad? At, Md5? Hash, ImmutableArray<(int ItemId, int Version, Md5? Hash)> Known)
 {
-    /// <summary>Whether who checks a file out knows better: where another client was at it since, which shows by its text.
-    /// Text nobody knows is taken for what the batch left, changed.</summary>
-    public bool IsOlderThan(EditedPath read, Md5? holds) =>
-        !Is(read) && holds is not null && holds != Hash && (At is null || Hash is not null)
-            && Known.All(one => (one.ItemId, one.Version) != (read.ItemId, read.Version) || one.Hash == holds);
+    /// <summary>Whether nothing stood there, though the workspace had the item: whatever does came after the batch.</summary>
+    public bool WasNothing { get; init; }
+
+    /// <summary>Whether the server was told of it all before who checks the file out asked: their reading may be newer or older.</summary>
+    public bool IsOver { get; init; }
+
+    /// <summary>Whether who checks a file out knows better: where another client was at it since, which shows by its text. Text
+    /// nobody knows is what the batch left, changed, where who asks may have read the server before it. Else it may be of
+    /// either version, and the lower holds: by a higher one, a check-in would undo what is between the two unseen.</summary>
+    public bool IsOlderThan(EditedPath read, Md5? holds)
+    {
+        if ((holds is not null && holds == Hash) || (!IsOver && Is(read)))
+        {
+            return false;
+        }
+        (int, int, Md5? Hash)[] known = [.. Known.Where(one => (one.ItemId, one.Version) == (read.ItemId, read.Version))];
+        bool isReadings = holds is not null && (holds == read.Hash || known.Any(one => one.Hash == holds));
+        bool mayBeReadings = IsOver || (holds is not null && known.Length == 0 && (At is null || Hash is not null || WasNothing));
+        return isReadings || (mayBeReadings && (At is not { } at || ItemId != read.ItemId || read.Version <= at.Version));
+    }
 
     public bool Is(EditedPath read) => At is { } at && (ItemId, at.Version) == (read.ItemId, read.Version);
+
+    /// <summary>A file as the batch left it; null where it took the item away.</summary>
+    public EditedPath? Of(EditedPath read) => At is { } at ? read with { Item = at.Item, ItemId = ItemId, Version = at.Version, Hash = Hash ?? (Is(read) ? read.Hash : null) } : null;
 }
 
 /// <summary>What a journal's lines come to: the batches under way or left, and the files checked out. Every process of
@@ -131,9 +155,9 @@ internal sealed record JournalState
     /// <summary>The units a file checked out kept a batch from, so that the server has them as they are.</summary>
     public ImmutableArray<bool> KeptFrom(JournalBatch batch) => [.. batch.Unbegun.Zip(EditedIn(batch), (unbegun, edited) => unbegun && edited)];
 
-    /// <summary>What the batches that weren't over as the server was last read know better than that reading of a path: what
-    /// one of them landed there, or found as it was staged and left, or that it took the item away. Null where none does.</summary>
-    /// <param name="over">The batches that were over by then.</param>
+    /// <summary>What the batches remembered know of a path that a reading of the server may not: what the last of them that did
+    /// anything there landed, or found as it was staged and left, or that it took the item away. Null where none does.</summary>
+    /// <param name="over">The batches that were over as it was first asked.</param>
     public JournalTold? Tells(string path, IReadOnlySet<string> over)
     {
         foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Claim))
@@ -143,10 +167,15 @@ internal sealed record JournalState
                 continue;
             }
             int unit = batch.Paths[at].Unit;
-            if (over.Contains(batch.Id) || !batch.SpeaksOf(unit))
+            if (!batch.SpeaksOf(unit))
             {
                 // The server heard of it, and what an older batch says is over.
                 return null;
+            }
+            bool isOver = over.Contains(batch.Id);
+            if (isOver && batch.Unbegun[unit])
+            {
+                continue;
             }
             JournalRow[] rows = [.. batch.Shape.RowsAt(at).Select(row => batch.Stage.Rows[row])];
             bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[unit];
@@ -155,12 +184,13 @@ internal sealed record JournalState
             {
                 Md5? before = stands.From is { } from ? batch.Paths[from.Path].Before?.Hash : null;
                 Md5? after = stands.To is { } to ? batch.HashOf(to) : null;
-                return isLeft ? new JournalTold(batch.Id, stands.ItemId, stands.From, before ?? (stands.From == stands.To || batch.Paths[at].Stands ? after : null), stands.To is { } other ? [(stands.ItemId, other.Version, after)] : [])
-                    : new JournalTold(batch.Id, stands.ItemId, stands.To, after, [.. ((JournalRow?[])[was, stands]).Where(row => row?.From is not null).Select(row => (row!.ItemId, row.From!.Version, batch.Paths[row.From.Path].Before?.Hash))]);
+                JournalTold told = isLeft ? new JournalTold(stands.ItemId, stands.From, before ?? (stands.From == stands.To || batch.Paths[at].Stands ? after : null), stands.To is { } other ? [(stands.ItemId, other.Version, after)] : [])
+                    : new JournalTold(stands.ItemId, stands.To, after, [.. ((JournalRow?[])[was, stands]).Where(row => row?.From is not null).Select(row => (row!.ItemId, row.From!.Version, batch.Paths[row.From.Path].Before?.Hash))]);
+                return told with { IsOver = isOver, WasNothing = isLeft && batch.Paths[at] is { Before: null, Stands: false } };
             }
             if (!isLeft && was is { From: { } left })
             {
-                return new JournalTold(batch.Id, was.ItemId, null, null, [(was.ItemId, left.Version, batch.Paths[at].Before?.Hash)]);
+                return new JournalTold(was.ItemId, null, null, [(was.ItemId, left.Version, batch.Paths[at].Before?.Hash)]);
             }
         }
         return null;

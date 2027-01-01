@@ -24,7 +24,9 @@ internal static unsafe partial class UnixFileMetadata
     private const uint WantedStatus = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;
     private const uint WantedInode = 0x100;
     private const uint WantedType = 0x1;
+    private const uint WantedChange = 0x80;
     private const uint WantedBirth = 0x800;
+    private const ulong MountRoot = 0x2000;
     private const int TypeBits = 0xF000;
     private const int RegularFile = 0x8000;
 
@@ -98,22 +100,43 @@ internal static unsafe partial class UnixFileMetadata
     }
 
     /// <summary>When what stands at a path on Linux was made, to .NET's ten millionths of a second, as .NET itself answers the
-    /// last write there; null where the file system doesn't keep it or nothing is there, and on any other system.</summary>
+    /// last write there; where the file system doesn't keep that, when it last changed in more than its text, as it also did
+    /// then. Null where nothing is there, and on any other system.</summary>
     public static DateTime? BornAt(string path)
     {
-        if (!OperatingSystem.IsLinux())
+        byte* status = stackalloc byte[256];
+        return Asked(path, WantedBirth | WantedChange, status) ? BornOf(new ReadOnlySpan<byte>(status, 256)) : null;
+    }
+
+    /// <summary>It by what statx answered.</summary>
+    internal static DateTime? BornOf(ReadOnlySpan<byte> status)
+    {
+        uint known = MemoryMarshal.Read<uint>(status);
+        if ((known & (WantedBirth | WantedChange)) == 0)
         {
             return null;
         }
+        ReadOnlySpan<byte> at = status[((known & WantedBirth) != 0 ? 80 : 96)..];
+        return DateTime.UnixEpoch.AddSeconds(MemoryMarshal.Read<long>(at)).AddTicks(MemoryMarshal.Read<uint>(at[8..]) / TimeSpan.NanosecondsPerTick);
+    }
+
+    /// <summary>Whether something is mounted at a folder on Linux, another folder of the same disk too; null where the system
+    /// doesn't say.</summary>
+    public static bool? IsMounted(string folder)
+    {
         byte* status = stackalloc byte[256];
+        return Asked(folder, 0, status) && (*(ulong*)(status + 56) & MountRoot) != 0 ? (*(ulong*)(status + 8) & MountRoot) != 0 : null;
+    }
+
+    private static bool Asked(string path, uint wanted, byte* status)
+    {
         try
         {
-            return StatX(AtWorkingFolder, path, NoFollow, WantedBirth, status) == 0 && (*(uint*)status & WantedBirth) != 0
-                ? DateTime.UnixEpoch.AddSeconds(*(long*)(status + 80)).AddTicks(*(uint*)(status + 88) / TimeSpan.NanosecondsPerTick) : null;
+            return OperatingSystem.IsLinux() && StatX(AtWorkingFolder, path, NoFollow, wanted, status) == 0;
         }
         catch (EntryPointNotFoundException)
         {
-            return null;
+            return false;
         }
     }
 

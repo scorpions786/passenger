@@ -21,11 +21,10 @@ internal sealed class DiskSights : ILandingSights
     {
         this.away = new HashSet<string>(away, PathNames.Comparer);
         (this.mappings, tops, this.state) = (mappings, mappings.Mapped, state);
-        claimed = new HashSet<string>(state.Batches.Where(batch => batch.Last == LandingLine.Claim)
-            .SelectMany(batch => batch.Paths.Where(path => !batch.Backs[path.Unit]).SelectMany(path => (IEnumerable<string?>)[path.At, path.Was])).OfType<string>(), PathNames.Comparer);
+        claimed = new HashSet<string>(state.Batches.SelectMany(batch => batch.Paths.Where(path => batch.Holds(path.Unit)).SelectMany(path => (IEnumerable<string?>)[path.At, path.Was])).OfType<string>(), PathNames.Comparer);
     }
 
-    /// <param name="away">Those of the workspace's folders that aren't to be believed: see <see cref="FoldersOf"/>.</param>
+    /// <param name="away">Those of the workspace's folders that aren't to be believed: see <see cref="FolderSights"/>.</param>
     public static DiskSights Of(IReadOnlyList<Landing> landings, Mappings mappings, JournalState state, IEnumerable<string> away, CancellationToken cancel)
     {
         DiskSights sights = new(mappings, state, away);
@@ -34,38 +33,6 @@ internal sealed class DiskSights : ILandingSights
         ApartScheduler.ForEach("tfvc plan", places, AtOnce, cancel, place => sights.seen[place] = sights.Look(place, here.Contains(place)));
         return sights;
     }
-
-    /// <summary>The workspace's folders that something is to be landed in, as they are now: whether each has nothing in it or
-    /// isn't there, and whether an item landed is from it. Asked before anything in them is looked at, so that one that is
-    /// another folder by the time of the landing is known for it.</summary>
-    public static (LandingFolder Folder, bool IsBare, bool IsHad)[] FoldersOf(IReadOnlyList<Landing> landings, LandingTops tops)
-    {
-        Dictionary<string, (bool IsFile, bool IsHad)> landed = new(PathNames.Comparer);
-        foreach (Landing landing in landings)
-        {
-            foreach (LandingPlace place in PlacesOf(landing))
-            {
-                foreach (string top in tops.Around(place.Local))
-                {
-                    (bool isFile, bool isHad) = landed.GetValueOrDefault(top);
-                    landed[top] = (isFile || (landing.Type != ItemType.Folder && PathNames.Same(place.Local, top)), isHad || (place == landing.From && IsIn(place.Local, landing.Type, top)));
-                }
-            }
-        }
-        return [.. landed.Select(one =>
-        {
-            // A file may be mapped by itself: the folder it is in says it then.
-            string folder = one.Value.IsFile ? Path.GetDirectoryName(one.Key)! : one.Key;
-            FileNumber? number = tops.NumberOf(folder);
-            bool isThere = Directory.Exists(folder);
-            return (new LandingFolder(one.Key, folder, isThere ? number : null, !isThere), !LandingTops.HoldsAny(folder), one.Value.IsHad);
-        })];
-    }
-
-    /// <summary>Whether an item lies in one of the workspace's folders, which isn't empty then, or is the file mapped there.</summary>
-    public static bool IsIn(string item, ItemType type, string top) => PathNames.IsUnder(item, top) || (type != ItemType.Folder && PathNames.Same(item, top));
-
-    private static IEnumerable<LandingPlace> PlacesOf(Landing landing) => ((IEnumerable<LandingPlace?>)[landing.From, landing.To]).OfType<LandingPlace>();
 
     public LandingSight At(string path) => seen.GetOrAdd(path, path => Look(path, isHad: false));
 

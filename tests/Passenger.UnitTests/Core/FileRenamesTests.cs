@@ -48,6 +48,37 @@ public sealed class FileRenamesTests : IDisposable
         FileRenames.Flush(root);
     }
 
+    /// <summary>What nothing can be renamed out of: where a disk or another folder is mounted.</summary>
+    [Fact]
+    public void A_folder_something_is_mounted_at_is_told_from_any_other()
+    {
+        Assert.False(FileIdentity.IsMounted(root));
+        Assert.False(FileIdentity.IsMounted(At("none")));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.True(FileIdentity.IsMounted(OperatingSystem.IsMacOS() ? "/dev" : "/proc"));
+        }
+    }
+
+    /// <summary>Linux says when a file was made only where its file system keeps it: its last change then tells it from one
+    /// copied over its number.</summary>
+    [Fact]
+    public void A_file_is_as_old_as_its_file_system_says()
+    {
+        const uint changed = 0x80, born = 0x800;
+        DateTime? Of(uint known)
+        {
+            byte[] status = new byte[256];
+            BitConverter.TryWriteBytes(status, known);
+            BitConverter.TryWriteBytes(status.AsSpan(80), 10L);
+            BitConverter.TryWriteBytes(status.AsSpan(96), 20L);
+            BitConverter.TryWriteBytes(status.AsSpan(104), 500u);
+            return UnixFileMetadata.BornOf(status);
+        }
+        DateTime epoch = DateTime.UnixEpoch;
+        Assert.Equal((epoch.AddSeconds(10), epoch.AddSeconds(10), epoch.AddSeconds(20).AddTicks(5), null), (Of(born), Of(born | changed), Of(changed), Of(0)));
+    }
+
     /// <summary>A file is known again by its number under another name, and another file with the same bytes is told from it.</summary>
     [Fact]
     public void A_file_keeps_its_number_through_a_rename()

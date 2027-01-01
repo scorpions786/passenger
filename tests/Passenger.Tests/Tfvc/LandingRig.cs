@@ -108,6 +108,8 @@ internal sealed class LandingRig : IAsyncDisposable
     public IEnumerable<string> Shown() => new DirectoryInfo(Folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
         .Select(one => $"{PathNames.Relative(one.FullName, Folder)} {(one is FileInfo file ? $"{(file.IsReadOnly ? "marked" : "written")} {File.ReadAllText(file.FullName)}" : "folder")}").Append(". folder").Order(StringComparer.Ordinal);
 
+    public static Md5 HashOf(string text) => Md5.Of(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+
     /// <summary>A file as the person leaves it, its mark taken off where it has one.</summary>
     public static void Write(string path, string text)
     {

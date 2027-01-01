@@ -13,6 +13,8 @@ public sealed class LandingFoldersTests
 
     private static StandInChange Delete(string path) => StandInChange.Delete("$/Shop/" + path);
 
+    private static StandInChange Rename(string from, string to) => StandInChange.Rename("$/Shop/" + from, "$/Shop/" + to);
+
     private static void Move(string from, string to) => Directory.Move(from, to);
 
     /// <summary>What a disk had goes, as where it is unmounted, and an empty folder or none stands there.</summary>
@@ -36,11 +38,20 @@ public sealed class LandingFoldersTests
         Move(away, folder);
     }
 
-    /// <summary>A Get of a workspace that maps these, each with all that is in it.</summary>
-    private static LandingGet Mapped(LandingRig rig, TfvcServer server, params (string Item, string Local)[] folders)
+    /// <summary>A Get of a workspace that maps these, each with all that is in it, and cloaks those with no folder.</summary>
+    private static LandingGet Mapped(LandingRig rig, TfvcServer server, params (string Item, string? Local)[] folders)
     {
-        rig.Workspace.Folders = [.. folders.Select(one => new StandInFolder(one.Item, StandInTfvc.Wire(one.Local)))];
-        return new LandingGet(server, rig.Name, rig.Folder) { Mapped = new Mappings([.. folders.Select(one => new WorkingFolder(one.Item, one.Local, WorkingFolderType.Map, RecursionType.Full))]) };
+        rig.Workspace.Folders = [.. folders.Select(one => new StandInFolder(one.Item, one.Local is { } local ? StandInTfvc.Wire(local) : null))];
+        return new LandingGet(server, rig.Name, rig.Folder) { Mapped = new Mappings([.. folders.Select(one => new WorkingFolder(one.Item, one.Local, one.Local is null ? WorkingFolderType.Cloak : WorkingFolderType.Map, RecursionType.Full))]) };
+    }
+
+    /// <summary>Has the server take these for not here, as where only what is below them was brought.</summary>
+    private static void Forget(LandingRig rig, params string[] items)
+    {
+        foreach (StandInHeldRow row in rig.Workspace.Rows.Values.Where(row => items.Contains(row.Path)).ToArray())
+        {
+            rig.Workspace.Rows.Remove(row.Item.Id);
+        }
     }
 
     /// <summary>A disk not mounted leaves an empty folder, or none: nothing is landed beneath it, nor is the server told. Once
@@ -143,6 +154,177 @@ public sealed class LandingFoldersTests
         rig.CheckAt();
     }
 
+    /// <summary>All the workspace has lies in a folder it maps inside another, which has nothing of its own: that one isn't a
+    /// disk that is away, though the items lie in it too.</summary>
+    [Fact]
+    public async Task A_folder_with_all_it_has_in_another_of_the_workspaces_is_there()
+    {
+        await using LandingRig rig = new(Put("d/x", "x1"));
+        rig.Server.Commit("All", Put("d/x", "x2"), Put("new", "n1"));
+        TfvcServer server = await rig.ConnectAsync();
+        LandingGet get = Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/d", rig.PathOf("$/Shop/d")));
+        LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Empty(get.Away);
+        Assert.Empty(report.Left);
+        rig.CheckAt();
+    }
+
+    /// <summary>The disk the workspace is on isn't mounted, and where it was stands nothing but another of its folders, which
+    /// may be a disk that is, or a folder that leads there.</summary>
+    [Theory]
+    [InlineData("d", true)]
+    [InlineData("d", false)]
+    [InlineData("d/n", true)]
+    public async Task A_folder_that_holds_only_another_of_the_workspaces_is_taken_for_away(string inner, bool isThere)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("d/n/x", "x1"));
+        rig.Server.Commit("All", Put("new", "n1"), Put("d/n/x", "x2"));
+        TfvcServer server = await rig.ConnectAsync();
+        (string at, string x, string a) = (rig.PathOf("$/Shop/" + inner), rig.PathOf("$/Shop/d/n/x"), rig.PathOf("$/Shop/a"));
+        LandingGet get = Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/" + inner, at));
+        string away = rig.Folder + "-away";
+        string its = Path.Join(away, PathNames.Relative(at, rig.Folder));
+        Move(rig.Folder, away);
+        Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+        if (isThere)
+        {
+            Move(its, at);
+        }
+        else
+        {
+            Directory.CreateDirectory(at);
+        }
+        LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Landed);
+        Assert.Equal(isThere ? [rig.Folder] : [rig.Folder, at], get.Away.Order(StringComparer.Ordinal));
+        // Nor in the other one, which goes once what it lies in is mounted over it.
+        Assert.Equal(isThere, File.Exists(x));
+        Assert.Contains("$/Shop/a", rig.Workspace.Held.Select(held => held.ServerPath));
+        Assert.DoesNotContain("$/Shop/new", rig.Workspace.Held.Select(held => held.ServerPath));
+        if (isThere)
+        {
+            Move(at, its);
+        }
+        for (string gone = isThere ? Path.GetDirectoryName(at)! : at; PathNames.IsUnder(gone, Path.GetDirectoryName(rig.Folder)!); gone = Path.GetDirectoryName(gone)!)
+        {
+            // Fails where anything was landed in it.
+            Directory.Delete(gone);
+            if (PathNames.Same(gone, rig.Folder))
+            {
+                break;
+            }
+        }
+        Move(away, rig.Folder);
+        report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal("a1", File.ReadAllText(a));
+        rig.CheckAt();
+    }
+
+    /// <summary>All that the workspace has lies deep in it: one file was brought by itself, or what is between is cloaked.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_folder_whose_items_lie_deep_in_it_is_taken_for_away(bool isCloaked)
+    {
+        await using LandingRig rig = new(Put("lib/win/x", "x1"));
+        TfvcServer server = await rig.ConnectAsync();
+        LandingGet get = isCloaked ? Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/lib", null), ("$/Shop/lib/win", rig.PathOf("$/Shop/lib/win"))) : Mapped(rig, server, ("$/Shop", rig.Folder));
+        Forget(rig, isCloaked ? ["$/Shop/lib"] : ["$/Shop", "$/Shop/lib", "$/Shop/lib/win"]);
+        rig.Server.Commit("All", Put("new", "n1"));
+        string away = rig.Folder + "-away";
+        Unmount(rig.Folder, away, isThere: true);
+        LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Landed);
+        Assert.Equal([rig.Folder], get.Away);
+        Mount(away, rig.Folder, isThere: true);
+        report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal(("n1", "x1"), (File.ReadAllText(rig.PathOf("$/Shop/new")), File.ReadAllText(rig.PathOf("$/Shop/lib/win/x"))));
+    }
+
+    /// <summary>It is to be where nothing can be made, as where a drive isn't there and its place is the system's own; here
+    /// another program puts a file there once all is planned.</summary>
+    [Fact]
+    public async Task A_folder_that_can_not_be_made_holds_up_only_what_goes_there()
+    {
+        await using LandingRig rig = new(Put("m", "m1"), Put("z", "z1"));
+        rig.Server.Commit("All", Put("m", "m2"), Put("assets/p", "p1"), Rename("z", "assets/z"));
+        string blocked = rig.Folder + "-blocked";
+        string assets = Path.Join(blocked, "assets");
+        TfvcServer server = await rig.ConnectAsync();
+        LandingGet get = Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/assets", assets));
+        LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server), planned: () => File.WriteAllText(blocked, "no folder"));
+        Assert.Null(report.Ended);
+        Assert.Equal([("$/Shop/assets", LeftWhy.Refused), ("$/Shop/assets/p", LeftWhy.Refused), ("$/Shop/assets/z", LeftWhy.Refused)], report.Left.Select(left => (left.Landing.To!.Item, left.Why)).Order());
+        Assert.Equal(("m2", "z1"), (File.ReadAllText(rig.PathOf("$/Shop/m")), File.ReadAllText(rig.PathOf("$/Shop/z"))));
+        rig.CheckSettled();
+        File.Delete(blocked);
+        report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal(("p1", "z1"), (File.ReadAllText(Path.Join(assets, "p")), File.ReadAllText(Path.Join(assets, "z"))));
+        rig.CheckSettled();
+        TestFolders.Delete(blocked);
+    }
+
+    /// <summary>A folder where a disk is mounted, or another folder, can't be removed while it is, nor a file in it be renamed
+    /// out of it: the landing's own files lie in it, though it is to go.</summary>
+    [Fact]
+    public async Task What_goes_with_a_folder_mounted_in_the_workspace_stays_in_it_until_then()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("big/f", "f1"), Put("big/s/g", "g1"));
+        rig.Server.Commit("Goes", Delete("big"));
+        string big = rig.PathOf("$/Shop/big");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Mounts = folder => PathNames.Same(folder, big);
+        Dictionary<string, string> homes = [];
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (_, _, act) =>
+        {
+            StageLine stage = ((LandingBatch)hands).Stage;
+            foreach (JournalPath path in stage.Paths)
+            {
+                homes[PathNames.Slashed(PathNames.Relative(path.At, rig.Folder)!)] = PathNames.Relative(stage.Homes[path.Home].At, rig.Folder)!;
+            }
+            return act();
+        });
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal([("big/f", "big"), ("big/s/g", "big")], homes.Where(one => one.Key is "big/f" or "big/s/g").Select(one => (one.Key, one.Value)).Order());
+        rig.CheckAt();
+    }
+
+    /// <summary>What is between is cloaked, so that nobody says of that folder that it goes; but it lies in one that does.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_folder_goes_with_a_cloaked_one_in_it(bool isFile)
+    {
+        await using LandingRig rig = new(Put("a/x/y/f", "f1"), Put("b", "b1"));
+        string y = rig.PathOf("$/Shop/a/x/y");
+        TfvcServer server = await rig.ConnectAsync();
+        LandingGet get = Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/a/x", null), ("$/Shop/a/x/y", y));
+        Forget(rig, "$/Shop/a/x");
+        rig.Server.Commit("Goes", Delete("a"));
+        if (isFile)
+        {
+            rig.Server.Commit("Comes", Put("a", "a file"));
+        }
+        LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Empty(rig.Own);
+        Assert.False(File.Exists(Path.Join(y, "f")), "A file the server took away is still there");
+        Assert.Equal(isFile, File.Exists(rig.PathOf("$/Shop/a")));
+        rig.CheckSettled();
+    }
+
     /// <summary>The server has nothing there, so that it can't be a disk with files on it.</summary>
     [Fact]
     public async Task A_folder_mapped_in_another_that_had_nothing_is_made()
@@ -183,11 +365,15 @@ public sealed class LandingFoldersTests
     }
 
     /// <summary>One that goes away holds up what is landed on it, and a file moved from one to the other waits for both.</summary>
-    [Fact]
-    public async Task What_lies_on_two_disks_is_not_landed_as_one()
+    /// <param name="isThere">Whether the folder on the other is made already, or as the landing begins.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_lies_on_two_disks_is_not_landed_as_one(bool isThere)
     {
         OtherDrive.Needed();
-        string other = PathNames.Canonical(OtherDrive.Create("tfvc-"));
+        string drive = PathNames.Canonical(OtherDrive.Create("tfvc-"));
+        string other = isThere ? drive : Path.Join(drive, "n", "other");
         try
         {
             await using LandingRig rig = new(Put("a", "a1"), Put("z", "z1"));
@@ -213,7 +399,37 @@ public sealed class LandingFoldersTests
         }
         finally
         {
-            OtherDrive.Forget(other);
+            OtherDrive.Forget(drive);
+        }
+    }
+
+    /// <summary>A file goes from a folder mapped by itself into another, and a new one comes to its place, as one: stopped at
+    /// any step, with the folder's disk away for a while, it ends as if neither had been.</summary>
+    [Fact]
+    public async Task What_goes_out_of_a_folder_that_is_then_away_is_brought_nowhere_else()
+    {
+        bool isOver = false;
+        for (int stop = 0; !isOver; stop++)
+        {
+            await using LandingRig rig = new(Put("x/s/f", "f1"), Put("x/keep", "k"), Put("d/keep", "k"));
+            rig.Server.Commit("Moved", Rename("x/s/f", "d/f"));
+            rig.Server.Commit("Another", Put("x/s/f", "f2"));
+            TfvcServer server = await rig.ConnectAsync();
+            string x = rig.PathOf("$/Shop/x"), away = rig.Folder + "-away";
+            LandingGet get = Mapped(rig, server, ("$/Shop", rig.Folder), ("$/Shop/x", x));
+            WorkspaceOperations operations = await rig.OpenAsync(server: server);
+            int step = 0;
+            operations.Through = hands => new LandingStopsTests.Hands(hands, (_, _, act) => step++ == stop ? throw new LandingStopsTests.Stopped() : act());
+            isOver = await Record.ExceptionAsync(() => get.GetAsync(operations)) is null;
+            Unmount(x, away, isThere: true);
+            Assert.Null((await get.GetAsync(await rig.OpenAsync(server: server))).Ended);
+            Mount(away, x, isThere: true);
+            for (int operation = 0; operation < 2; operation++)
+            {
+                Assert.Null((await get.GetAsync(await rig.OpenAsync(server: server))).Ended);
+            }
+            Assert.Empty(rig.Kept);
+            rig.CheckAt();
         }
     }
 

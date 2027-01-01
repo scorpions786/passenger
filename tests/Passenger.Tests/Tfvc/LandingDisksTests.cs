@@ -186,10 +186,7 @@ public sealed class LandingDisksTests
         LandingRig.Write(a, "mine");
         TfvcServer server = await rig.ConnectAsync();
         WorkspaceOperations operations = await rig.OpenAsync(server: server);
-        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == LandingPhase.Placing ? throw new LandingStopsTests.Stopped() : act());
-        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
-        LandingGet get = new(server, rig.Name, rig.Folder) { As = landing => landing with { Stands = mine, StandsIsServers = false } };
-        await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => get.GetAsync(operations));
+        await EndsAsync(new LandingGet(server, rig.Name, rig.Folder) { As = landing => landing with { Stands = Mine, StandsIsServers = false } }, operations, LandingPhase.Placing);
         Assert.False(File.Exists(a), "The person's text was to lie aside by now");
         string away = rig.Folder + "-away";
         Move(rig.Folder, away);
@@ -211,6 +208,92 @@ public sealed class LandingDisksTests
         rig.CheckSettled();
         Assert.Empty(rig.Own);
         Assert.Contains("mine", (string[])[File.ReadAllText(a), .. rig.Kept]);
+    }
+
+    /// <summary>The phase a process ended at, and whether the folder was deleted or went out of the workspace since.</summary>
+    public static MatrixTheoryData<string, bool> Carried => new([nameof(LandingPhase.Clearing), nameof(LandingPhase.Placing), nameof(LandingPhase.Flushing), nameof(LandingPhase.Cleaning), nameof(LandingPhase.Deleting)], [false, true]);
+
+    /// <summary>What the person wrote goes along with its file's rename, a copy of it still set aside in the folder it came
+    /// from, which looks as if nothing of theirs were in it.</summary>
+    [Theory]
+    [MemberData(nameof(Carried))]
+    public async Task What_was_changed_is_not_lost_with_the_folder_it_was_set_aside_in(string phase, bool isMoved)
+    {
+        await using LandingRig rig = new(Put("d/x", "x1"), Put("d/y", "y1"), Put("b", "b1"));
+        rig.Server.Commit("Moved", StandInChange.Rename("$/Shop/d/x", "$/Shop/e"));
+        LandingRig.Write(rig.PathOf("$/Shop/d/x"), "mine");
+        TfvcServer server = await rig.ConnectAsync();
+        await EndsAsync(new LandingGet(server, rig.Name, rig.Folder) { As = Along }, await rig.OpenAsync(server: server), Enum.Parse<LandingPhase>(phase));
+        string d = rig.PathOf("$/Shop/d"), away = rig.Folder + "-away";
+        Move(d, away);
+        if (!isMoved)
+        {
+            TestFolders.Delete(away);
+        }
+        await rig.SettleAsync(await rig.OpenAsync(server: server));
+        Assert.Contains("mine", Texts(rig));
+        rig.CheckSettled();
+    }
+
+    /// <summary>The folder with what was set aside goes to another of the workspace's folders, or elsewhere in the same.</summary>
+    [Theory]
+    [InlineData("other/d")]
+    [InlineData("its/e")]
+    public async Task What_was_set_aside_is_found_in_whichever_of_the_workspaces_folders_it_went_to(string to)
+    {
+        await using LandingRig rig = new(Put("its/d/x", "x1"), Put("its/d/y", "y1"), Put("other/b", "b1"));
+        rig.Server.Commit("Moved", StandInChange.Rename("$/Shop/its/d/x", "$/Shop/its/x"));
+        LandingRig.Write(rig.PathOf("$/Shop/its/d/x"), "mine");
+        (string Item, string Local)[] folders = [("$/Shop/its", rig.PathOf("$/Shop/its")), ("$/Shop/other", rig.PathOf("$/Shop/other"))];
+        rig.Workspace.Folders = [.. folders.Select(one => new StandInFolder(one.Item, StandInTfvc.Wire(one.Local)))];
+        TfvcServer server = await rig.ConnectAsync();
+        LandingGet get = new(server, rig.Name, rig.Folder) { As = Along, Mapped = new Mappings([.. folders.Select(one => new WorkingFolder(one.Item, one.Local, WorkingFolderType.Map, RecursionType.Full))]) };
+        await EndsAsync(get, await rig.OpenAsync(server: server), LandingPhase.Placing);
+        Move(rig.PathOf("$/Shop/its/d"), rig.PathOf("$/Shop/" + to));
+        await rig.SettleAsync(await rig.OpenAsync(server: server));
+        rig.CheckSettled();
+        Assert.Empty(rig.Own);
+        Assert.Contains("mine", Texts(rig));
+    }
+
+    /// <summary>A file the person changed goes along, by their word.</summary>
+    private static Landing Along(Landing landing) => landing.From is { } from && Path.GetFileName(from.Local) == "x"
+        ? landing with { Stands = Mine, StandsIsServers = false, Carries = true, Brings = Mine } : landing;
+
+    private static Md5 Mine { get; } = LandingRig.HashOf("mine");
+
+    private static async Task EndsAsync(LandingGet get, WorkspaceOperations operations, LandingPhase phase)
+    {
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == phase ? throw new LandingStopsTests.Stopped() : act());
+        await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => get.GetAsync(operations));
+    }
+
+    private static IEnumerable<string> Texts(LandingRig rig) => Directory.GetFiles(rig.Folder, "*", SearchOption.AllDirectories).Select(File.ReadAllText).Concat(rig.Kept);
+
+    /// <summary>Each start looks back at it, for what a power cut took back: once it is found away, that holds for the whole of
+    /// it, however many folders its files lay in.</summary>
+    [Fact]
+    public async Task What_was_landed_on_a_drive_since_gone_costs_each_start_no_more_the_more_there_is()
+    {
+        await using LandingRig rig = new();
+        string away = rig.Folder + "-away";
+        FileNumber home = FileIdentity.At(rig.Folder)!.Value;
+        long Cost(int folders)
+        {
+            string[] homes = [.. Enumerable.Range(0, folders).Select(at => Path.Combine(away, Guid.NewGuid().ToString("N")))];
+            StageLine stage = new("batch", [away], [.. homes.Select((at, number) => new JournalHome(at, home.Volume + 1, (ulong)number + 1))],
+                [.. homes.Select((at, path) => new JournalPath(Path.Combine(at, "file"), path, path) { After = new JournalAfter(null, ReadOnly: false) })], []);
+            DiskGround ground = new(stage, new KeptFiles(rig.Folder + "-kept")) { IsDone = true };
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int path = 0; path < folders; path++)
+            {
+                Assert.Null(ground.IsLost(path));
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        _ = Cost(8);
+        (long small, long large) = (Cost(50), Cost(200));
+        Assert.True(large < small * 6, $"Looking back at files in 200 folders allocated {large:N0} bytes and at some in 50 {small:N0}");
     }
 
     /// <summary>What a power cut took back is looked for once a process, but not where it couldn't be.</summary>

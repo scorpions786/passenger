@@ -155,7 +155,7 @@ public sealed class LandingFilesTests : IDisposable
     {
         string file = Path.Combine(folder, "a");
         File.WriteAllText(file, "mine");
-        DiskGround ground = Ground(file, stands: true, new JournalAfter(Md5.Of(System.Security.Cryptography.MD5.HashData("theirs"u8)), ReadOnly: true));
+        DiskGround ground = Ground(file, stands: true, new JournalAfter(LandingRig.HashOf("theirs"), ReadOnly: true));
         Assert.Equal(LandingSaid.Done, ground.Flush([false]).Said);
         Assert.False(new FileInfo(file).IsReadOnly, "The person's own text can't be saved, as its file was marked for the server's");
     }
@@ -165,7 +165,6 @@ public sealed class LandingFilesTests : IDisposable
     [Fact]
     public void A_text_no_server_has_is_not_taken_for_one_that_can_be_brought_again()
     {
-        static Md5 Of(string text) => Md5.Of(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
         string Made(string name, string text)
         {
             string file = Path.Combine(folder, name);
@@ -175,8 +174,8 @@ public sealed class LandingFilesTests : IDisposable
         FileNumber home = FileIdentity.At(folder)!.Value;
         string to = Path.Combine(folder, "to");
         StageLine stage = new("batch", [folder], [new JournalHome(folder, home.Volume, home.Number)],
-            [new JournalPath(Path.Combine(folder, "from"), 0, 0) { Before = new JournalBefore(Of("mine"), IsServers: false) },
-                new JournalPath(to, 0, 0) { Before = new JournalBefore(Of("old"), IsServers: true), After = new JournalAfter(Of("mine"), ReadOnly: false) }], []);
+            [new JournalPath(Path.Combine(folder, "from"), 0, 0) { Before = new JournalBefore(LandingRig.HashOf("mine"), IsServers: false) },
+                new JournalPath(to, 0, 0) { Before = new JournalBefore(LandingRig.HashOf("old"), IsServers: true), After = new JournalAfter(LandingRig.HashOf("mine"), ReadOnly: false) }], []);
         DiskGround ground = new(stage, new KeptFiles(Path.Combine(folder, "kept")));
         Made(DiskGround.NameOf("batch", 0, LandingName.Aside), "mine");
         Made("to", "mine");
@@ -224,7 +223,7 @@ public sealed class LandingFilesTests : IDisposable
         (LeftWhy? why, long length) = await ground.BringAsync(0, new Landing(1, ItemType.File, null, new LandingPlace("$/Shop/a", file, 1)), async (_, into, cancel) =>
         {
             await into.WriteAsync("a1"u8.ToArray(), cancel);
-            return Md5.Of(System.Security.Cryptography.MD5.HashData("a1"u8));
+            return LandingRig.HashOf("a1");
         }, Cancel);
         Assert.Equal((null, 2L, 2), (why, length, tries));
         Assert.Equal("a1", File.ReadAllText(ground.Own(0, LandingName.Staged)!));
@@ -297,7 +296,7 @@ public sealed class LandingFilesTests : IDisposable
             during[run.Phase] = [.. flushed.Order(StringComparer.Ordinal)];
             return answer;
         });
-        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
+        Md5 mine = LandingRig.HashOf("mine");
         LandingReport report = await new LandingGet(server, rig.Name, rig.Folder) { As = landing => landing.To!.Local == rig.PathOf("$/Shop/a") ? landing with { Stands = mine, StandsIsServers = false } : landing }.GetAsync(operations);
         Assert.Equal((null, 0), (report.Ended, report.Left.Count));
         Assert.All((LandingPhase[])[LandingPhase.Claiming, LandingPhase.Deciding, LandingPhase.Closing], phase => Assert.Equal(["journal"], during[phase]));

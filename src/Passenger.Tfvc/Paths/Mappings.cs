@@ -55,6 +55,9 @@ public sealed class Mappings
     /// for such a one.</summary>
     internal string? Elsewhere(string item, string told) => ToHere(item, asMapped: true) is { } here && PathNames.Same(here, told) ? null : LocalPaths.Real(told);
 
+    /// <summary>Where the disk has an item that its server says is at <paramref name="told"/>.</summary>
+    internal string PlaceOf(string item, string told) => Elsewhere(item, told) ?? ToHere(item)!;
+
     /// <summary>A path as the workspace names it, which its server is told; null where that is as the disk does.</summary>
     internal string? ToldOf(string path) => HereOf(path) is { Here: { } here, Mapped: { } mapped } && !string.Equals(here, mapped, StringComparison.Ordinal)
         ? Path.Join(mapped, path.AsSpan(here.Length)) : null;

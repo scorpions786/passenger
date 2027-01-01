@@ -115,7 +115,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
     [InlineData("moved along and changed")]
     public async Task A_text_no_server_has_is_kept_before_its_only_file_goes(string how)
     {
-        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
+        Md5 mine = LandingRig.HashOf("mine");
         bool isStopped = true;
         for (int stop = 0; isStopped; stop++)
         {

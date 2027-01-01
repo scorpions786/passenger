@@ -157,7 +157,7 @@ internal sealed class LandingRun
         LandingPhase.Seeing => OrStop(answer, () => Seen(LandingName.Place, answer.Holds).Seeing(At + 1)),
         LandingPhase.Telling => OrStop(answer, () => Told(answer.Rows)),
         LandingPhase.SeeingAgain => OrStop(answer, () => Seen(LandingName.Place, answer.Holds).SeeingAgain(At + 1)),
-        LandingPhase.Correcting => OrStop(answer, () => In(answer.Rows.SequenceEqual(Wanted) ? LandingPhase.Closing : LandingPhase.Stopped)),
+        LandingPhase.Correcting => OrStop(answer, () => In(answer.Rows.Zip(Wanted).All(row => row.First == row.Second || row.First == RowStands.Theirs) ? LandingPhase.Closing : LandingPhase.Stopped)),
         LandingPhase.Closing => answer.Said == LandingSaid.CheckedOut ? In(LandingPhase.Asking) : OrStop(answer, () => In(LandingPhase.Over)),
         _ => throw new UnreachableException(),
     };
@@ -332,7 +332,7 @@ internal sealed class LandingRun
     /// <summary>A version told is looked at once more: a program that put another there meanwhile, and told the server so
     /// before it heard of this one, would otherwise be passed over. Rows it refused to hear of stay, where they may.</summary>
     private LandingRun Told(ImmutableArray<RowStands> rows) =>
-        Shape.Rows.Select((row, at) => rows[at] == Wanted[at] || LandingTeller.MayStay(row, Known[at])).All(stays => stays)
+        Shape.Rows.Select((row, at) => rows[at] == Wanted[at] || rows[at] == RowStands.Theirs || LandingTeller.MayStay(row, Known[at])).All(stays => stays)
             ? new LandingRun(this) { Wanted = rows }.SeeingAgain(0) : In(LandingPhase.Stopped);
 
     private LandingRun SeeingAgain(int from)
@@ -348,7 +348,7 @@ internal sealed class LandingRun
         return proven.SequenceEqual(Wanted) ? In(LandingPhase.Closing) : new LandingRun(this) { Known = Wanted, Wanted = proven }.In(LandingPhase.Correcting);
     }
 
-    private bool IsRaised(int row) => Wanted[row] != Known[row] && Wanted[row] != RowStands.Gone;
+    private bool IsRaised(int row) => Wanted[row] != Known[row] && Wanted[row] is (RowStands.From or RowStands.To);
 
     private int? PathOf(int row) => Wanted[row] == RowStands.To ? Shape.Rows[row].To : Shape.Rows[row].From;
 

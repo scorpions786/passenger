@@ -44,6 +44,9 @@ internal enum LandingFaults
 
     /// <summary>A file whose drive is away is taken to be gone.</summary>
     TakesAwayForGone,
+
+    /// <summary>A copy of a text the server hasn't is taken for one the landing can bring again.</summary>
+    DeletesLast,
 }
 
 internal sealed partial class LandingModel
@@ -95,11 +98,18 @@ internal sealed partial class LandingModel
 
         public void Keep(int content) => disk = With(disk, AllPaths + content - 1, 1, 1);
 
-        public readonly RowStands Row(int row) => (RowStands)Bits(rest, row * 2, 2);
+        public readonly RowStands Row(int row) => (RowStands)Bits(rest, 52 + row * 3, 3);
 
-        public void Row(int row, RowStands stands) => rest = With(rest, row * 2, 2, (int)stands);
+        public void Row(int row, RowStands stands) => rest = With(rest, 52 + row * 3, 3, (int)stands);
 
-        public readonly int Rows => Bits(rest, 0, 6);
+        public readonly int Rows => Bits(rest, 52, 9);
+
+        /// <summary>The row another client last told the server of, one more than its number; 0 once the landing asked and the
+        /// server had it otherwise again, as it told of it in the same instant, or couldn't read what stands there.</summary>
+        public int TheirRow { readonly get => Bits(rest, 0, 2); set => rest = With(rest, 0, 2, value); }
+
+        /// <summary>Whether a program took a text that the server hasn't from where a person sees it, or wrote another over it.</summary>
+        public bool IsThrownAway { readonly get => Bits(rest, 2, 1) != 0; set => rest = With(rest, 2, 1, value ? 1 : 0); }
 
         /// <summary>The journal's last line of the batch, one more than its number; 0 where it has none.</summary>
         public int Line { readonly get => Bits(rest, 6, 3); set => rest = With(rest, 6, 3, value); }
@@ -342,7 +352,7 @@ internal sealed partial class LandingModel
             case LandingVerb.Delete:
                 return Deletes(world, step, Goes, mayRefuse);
             case LandingVerb.Ask:
-                Goes(world with { HasAsked = true }, LandingSaid.Done, rowsAre: faults == LandingFaults.AsksNothing ? run.Known.Select((known, row) => (int)known << (2 * row)).Sum() : world.Rows);
+                Goes(world with { HasAsked = true, TheirRow = world.TheirRow is > 0 and int theirs && world.Row(theirs - 1) == ToldBy(theirs - 1) ? theirs : 0 }, LandingSaid.Done, rowsAre: faults == LandingFaults.AsksNothing ? run.Known.Select((known, row) => (int)known << (3 * row)).Sum() : world.Rows);
                 if (mayRefuse)
                 {
                     Goes(Refused(world), LandingSaid.Refused);
@@ -459,15 +469,17 @@ internal sealed partial class LandingModel
             (LandingFaults.ProvesNothing, LandingPhase.Proving) => LandingHolds.Before,
             (LandingFaults.TellsUnseen, LandingPhase.Seeing) => LandingHolds.After,
             (LandingFaults.TellsOnce, LandingPhase.SeeingAgain) => LandingHolds.After,
+            (not LandingFaults.DeletesLast, LandingPhase.Cleaning) when step.Name != LandingName.Place && IsOnlyHere(content) => LandingHolds.Other,
             _ => Holds(step.Path, step.Name, content),
         };
-        goes(seen, LandingSaid.Done, holds, content != 0 && (seen.Kept(content) || faults == LandingFaults.DeletesUnseen));
+        bool isPlaced = run.Phase == LandingPhase.Cleaning && IsOnlyHere(content) && IsPlaced(seen, content);
+        goes(seen, LandingSaid.Done, holds, content != 0 && (seen.Kept(content) || isPlaced || faults == LandingFaults.DeletesUnseen));
         if (mayRefuse)
         {
             if (content != 0)
             {
                 bool isMistaken = run.Phase == LandingPhase.Finding && step.Name == LandingName.Staged && holds == LandingHolds.Other;
-                goes(Refused(seen) with { IsMistaken = seen.IsMistaken || isMistaken }, LandingSaid.Done, LandingHolds.Unread);
+                goes(Refused(seen) with { IsMistaken = seen.IsMistaken || isMistaken, TheirRow = 0 }, LandingSaid.Done, LandingHolds.Unread);
             }
             goes(Refused(world), faults == LandingFaults.TakesAwayForGone ? LandingSaid.Done : LandingSaid.Away);
         }
@@ -507,9 +519,14 @@ internal sealed partial class LandingModel
             goes(Refused(world), LandingSaid.Away);
         }
         return step.Name == LandingName.Place ? new(LandingRule.PlacesAreLeft, $"the landing deletes what stands at {step.Path}")
-            : content != 0 && step.Name != LandingName.New && (servers >> content & 1) == 0 && !world.Kept(content)
+            : content != 0 && step.Name != LandingName.New && (servers >> content & 1) == 0 && !world.Kept(content) && !(IsOnlyHere(content) && (world.IsThrownAway || IsPlaced(world, content)))
                 ? new(LandingRule.NoByteIsLost, $"{step.Name} of {step.Path} is deleted with the only copy of {content}") : null;
     }
+
+    /// <summary>Whether a text that goes along with a move is one the server hasn't.</summary>
+    private bool IsOnlyHere(int content) => content != 0 && (onlyHere >> content & 1) != 0;
+
+    private bool IsPlaced(World world, int content) => Enumerable.Range(0, paths.Length).Any(path => world.At(path, LandingName.Place) == content);
 
     /// <summary>The server told of some units' rows: of all at once, or where it refuses that, of each unit by itself. What
     /// it took is told with the world.</summary>
@@ -525,7 +542,7 @@ internal sealed partial class LandingModel
             world = isTold ? one : world;
             for (int row = 0; row < rows.Length; row++)
             {
-                rowsAre |= UnitOf(row) == unit ? (int)(isTold ? run.Wanted : run.Known)[row] << (2 * row) : 0;
+                rowsAre |= UnitOf(row) == unit ? (int)(isTold ? run.Wanted : run.Known)[row] << (3 * row) : 0;
             }
         }
         return (world, rowsAre);
@@ -583,7 +600,7 @@ internal sealed partial class LandingModel
         world.IsOthers(row, isOthers);
     }
 
-    private int PathOf(int row, RowStands stands) => (stands == RowStands.To ? rows[row].To ?? rows[row].From : rows[row].From ?? rows[row].To)!.Value;
+    private int PathOf(int row, RowStands stands) => (stands is RowStands.To or RowStands.OthersThere ? rows[row].To ?? rows[row].From : rows[row].From ?? rows[row].To)!.Value;
 
     /// <summary>The process ends, or the machine does: each folder then has the renames up to one of them, whichever it is.</summary>
     private void Crash(World world)
@@ -649,17 +666,25 @@ internal sealed partial class LandingModel
                 Writes(ref gone, path, 0);
                 Add(gone, tells ? $"a program deletes {path}" : null);
             }
+            if (events.Folders && !world.HasOpen && (content != 0 || world.At(path, LandingName.Aside) != 0))
+            {
+                World gone = Changing(acted);
+                Writes(ref gone, path, 0);
+                gone.Put(path, LandingName.Aside, 0);
+                gone.Unseen(path, LandingName.Aside, false);
+                Add(gone, tells ? $"a program deletes the folder of {path}" : null);
+            }
         }
         for (int row = 0; row < rows.Length && events.Client != OtherClient.None && world.Gets == 0; row++)
         {
-            int? to = events.Client == OtherClient.TheSame ? rows[row].To : rows[row].From;
+            int? to = events.Client == OtherClient.AnotherVersion ? rows[row].From : rows[row].To;
             if (to is not { } path || world.At(path, LandingName.Place) == Gets || IsHeld(world, events, path, LandingName.Place))
             {
                 continue;
             }
             World got = Changing(acted) with { Gets = row + 1 };
             Writes(ref got, path, Gets);
-            if (events.Client == OtherClient.TheSame && rows[row].From is { } from && from != path && world.At(from, LandingName.Place) != 0 && !IsHeld(world, events, from, LandingName.Place))
+            if (events.Client != OtherClient.AnotherVersion && rows[row].From is { } from && from != path && world.At(from, LandingName.Place) != 0 && !IsHeld(world, events, from, LandingName.Place))
             {
                 Writes(ref got, from, 0);
             }
@@ -668,8 +693,9 @@ internal sealed partial class LandingModel
     }
 
     /// <summary>A program puts a file of its own in a place, or none.</summary>
-    private static void Writes(ref World world, int path, int content)
+    private void Writes(ref World world, int path, int content)
     {
+        world.IsThrownAway |= IsOnlyHere(world.At(path, LandingName.Place));
         world.Put(path, LandingName.Place, content);
         world.Newest(path, content == 0 ? 1 : content);
         world.Unseen(path, LandingName.Place, true);
@@ -696,6 +722,7 @@ internal sealed partial class LandingModel
         }
         World into = ended;
         bool isNewest = world.Newest(path) >= FirstWritten && world.At(path, world.OpenName) == world.Newest(path);
+        into.IsThrownAway |= IsOnlyHere(world.At(path, world.OpenName));
         into.Put(path, world.OpenName, content);
         into.Unseen(path, world.OpenName, true);
         if (world.Linked(path) && world.OpenName is LandingName.Place or LandingName.Staged)
@@ -721,9 +748,14 @@ internal sealed partial class LandingModel
     {
         int row = world.Gets - 1;
         World told = world with { Gets = 0, HasAsked = false };
-        Raise(ref told, row, events.Client == OtherClient.TheSame ? RowStands.To : RowStands.Others, isOthers: true);
+        Raise(ref told, row, ToldBy(row), isOthers: true);
+        told.TheirRow = row + 1;
         Add(told, tells ? "the other client tells the server" : null);
     }
+
+    /// <summary>How the server has a row once the other client told it.</summary>
+    private RowStands ToldBy(int row) => events.Client == OtherClient.TheSame ? RowStands.To
+        : events.Client == OtherClient.AnotherVersionThere && rows[row].From is { } from && from != rows[row].To ? RowStands.OthersThere : RowStands.Others;
 
     /// <summary>What a state breaks: at every instant, that the server believes no version above what the landing put there;
     /// and where nothing more goes on, that each file is where it belongs and nothing is left.</summary>
@@ -746,7 +778,19 @@ internal sealed partial class LandingModel
                 return new(LandingRule.ServerIsNotAbove, $"the server has row {row} at version {Version(row, stands)}, above what stands at {path}");
             }
         }
+        if (isQuiet && world.HasAsked && world.TheirRow != 0 && WhyNotTheirs(world) is { } broken)
+        {
+            return broken;
+        }
         return isQuiet ? WhyUnsettled(world) : null;
+    }
+
+    /// <summary>Whether what another client got is no longer the workspace's though it stands where it said.</summary>
+    private BrokenRule? WhyNotTheirs(World world)
+    {
+        int row = world.TheirRow - 1;
+        return world.At(PathOf(row, ToldBy(row)), LandingName.Place) == Gets && world.Row(row) != ToldBy(row)
+            ? new(LandingRule.OthersStay, $"row {row} is another client's, which stands at {PathOf(row, ToldBy(row))}, and the server has it {world.Row(row)}") : null;
     }
 
     private BrokenRule? WhyUnsettled(World world)

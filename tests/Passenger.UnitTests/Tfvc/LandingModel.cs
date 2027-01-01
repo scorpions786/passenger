@@ -20,6 +20,9 @@ internal sealed record LandingEvents
     /// <summary>Whether a program that has a file open keeps it from being renamed and deleted, as on Windows.</summary>
     public bool Holds { get; init; }
 
+    /// <summary>Whether a program may take a folder away with all that is in it, the landing's own files too.</summary>
+    public bool Folders { get; init; }
+
     /// <summary>Whether a rename is a second name given and the first taken, as where no other leaves what stands there.</summary>
     public bool Links { get; init; }
 
@@ -35,10 +38,14 @@ internal enum OtherClient
 {
     None,
     AnotherVersion,
+
+    /// <summary>Another version too, where the landing is to put the item.</summary>
+    AnotherVersionThere,
     TheSame,
 }
 
 /// <summary>What a path holds as the landing starts and is to hold, each a number from 1 to 4; 0 for no file.</summary>
+/// <param name="IsServers">Whether the server has what stands there; where it hasn't, nor has it what goes along with a move.</param>
 /// <param name="IsThere">Whether it holds the latter already, which the plan, by its mark alone, didn't see.</param>
 internal readonly record struct ModelPath(int Stands, int Meant, int Unit = 0, bool IsServers = true, bool IsThere = false);
 
@@ -63,6 +70,9 @@ internal enum LandingRule
 
     /// <summary>None of the landing's own files is left that the journal doesn't name.</summary>
     NothingIsLeft,
+
+    /// <summary>What another client has and told the server of is the workspace's for as long as it stands there.</summary>
+    OthersStay,
 
     /// <summary>Crashes and lost answers alone leave each unit, disk and server, landed whole or as it was.</summary>
     LandedOrAsItWas,
@@ -91,6 +101,7 @@ internal sealed partial class LandingModel
     private readonly LandingShape shape;
     private readonly LandingFaults faults;
     private readonly int servers;
+    private readonly int onlyHere;
 
     private readonly List<LandingRun> runs = [];
     private readonly Dictionary<UInt128, int> runIds = [];
@@ -116,6 +127,8 @@ internal sealed partial class LandingModel
         {
             servers |= (path.IsServers ? 1 << path.Stands : 0) | 1 << path.Meant;
         }
+        onlyHere = paths.Where(path => !path.IsServers && paths.Any(other => other.Meant == path.Stands)).Aggregate(0, (all, path) => all | 1 << path.Stands);
+        servers &= ~onlyHere;
     }
 
     public int States => states.Count;
@@ -256,7 +269,7 @@ internal sealed partial class LandingModel
         }
         for (int row = 0; row < run.Known.Length; row++)
         {
-            Put((int)run.Known[row] | (int)run.Wanted[row] << 2, 4);
+            Put((int)run.Known[row] | (int)run.Wanted[row] << 3, 6);
         }
         foreach ((int path, LandingName name) in run.Litter)
         {
@@ -268,10 +281,10 @@ internal sealed partial class LandingModel
     /// <summary>The run after an answer, worked out once for each.</summary>
     private int After(int run, LandingSaid said, LandingHolds holds = default, bool kept = false, int rowsAre = 0, int left = 0)
     {
-        int answer = (int)said | (int)holds << 4 | (kept ? 1 : 0) << 7 | rowsAre << 8 | left << 14;
+        int answer = (int)said | (int)holds << 4 | (kept ? 1 : 0) << 7 | rowsAre << 8 | left << 17;
         if (!taken.TryGetValue((run, answer), out int after))
         {
-            ImmutableArray<RowStands> server = [.. rows.Select((_, row) => (RowStands)(rowsAre >> (2 * row) & 3))];
+            ImmutableArray<RowStands> server = [.. rows.Select((_, row) => (RowStands)(rowsAre >> (3 * row) & 7))];
             after = IdOf(runs[run].Take(new LandingAnswer(said, holds, kept, server, left == 0 ? default : Units(left))));
             taken.Add((run, answer), after);
         }

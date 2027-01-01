@@ -4,7 +4,10 @@ using Passenger.Core;
 namespace Passenger.Tfvc;
 
 /// <summary>An item as a server says a workspace has it.</summary>
-internal readonly record struct HeldRow(string Item, string? Local, int Version, ChangeKinds Change);
+internal readonly record struct HeldRow(string Item, string? Local, int Version, ChangeKinds Change)
+{
+    public bool IsEdit => (Change & ChangeKinds.Edit) != 0;
+}
 
 /// <summary>A batch's rows in a server's words: what it is asked of them, how it has them by its answer, and what it is
 /// told where it is to have them otherwise.</summary>
@@ -16,13 +19,20 @@ internal static class Teller
         [.. rows.SelectMany(row => (IEnumerable<JournalHad?>)[row.From, row.To]).OfType<JournalHad>()
             .SelectMany(had => (IEnumerable<string>)[had.Item, LocalOf(stage, had)]).Distinct(StringComparer.Ordinal).Select(item => new ItemSpec(item))];
 
-    public static ImmutableArray<RowStands> Stands(StageLine stage, IReadOnlyDictionary<int, HeldRow> has) =>
-        [.. stage.Rows.Select(row => !has.TryGetValue(row.ItemId, out HeldRow held) || held.Local is null ? RowStands.Gone
-            : Is(stage, row.To, held) ? RowStands.To
-            : Is(stage, row.From, held) ? RowStands.From
-            : RowStands.Others)];
+    /// <param name="pending">What is pending on them, where that was asked: one the server has by none of its names may be
+    /// checked out by another.</param>
+    public static ImmutableArray<RowStands> Stands(StageLine stage, IReadOnlyDictionary<int, HeldRow> has, IReadOnlyDictionary<int, HeldRow> pending) =>
+        [.. stage.Rows.Select(row => has.GetValueOrDefault(row.ItemId) is { Local: { } local } held
+            ? Is(stage, row.To, held) ? RowStands.To
+                : Is(stage, row.From, held) ? RowStands.From
+                : IsAt(stage, row.From, local) ? RowStands.Others
+                : !IsAt(stage, row.To, local) ? RowStands.Theirs
+                : row.From is null ? RowStands.Others : RowStands.OthersThere
+            : pending.GetValueOrDefault(row.ItemId) is { IsEdit: true, Local: { } other } && !IsAt(stage, row.From, other) && !IsAt(stage, row.To, other) ? RowStands.Theirs : RowStands.Gone)];
 
-    private static bool Is(StageLine stage, JournalHad? had, HeldRow held) => had is not null && had.Version == held.Version && PathNames.Same(LocalOf(stage, had), held.Local!);
+    private static bool IsAt(StageLine stage, JournalHad? had, string local) => had is not null && PathNames.Same(LocalOf(stage, had), local);
+
+    private static bool Is(StageLine stage, JournalHad? had, HeldRow held) => had?.Version == held.Version && IsAt(stage, had, held.Local!);
 
     /// <summary>What is told of the rows that are to stand otherwise than is known, in an order a server can take it in: what
     /// is gone first, as a path holds one item, then folders before what they hold, then files.</summary>
@@ -37,7 +47,7 @@ internal static class Teller
             {
                 (string item, int version) = known[at] switch
                 {
-                    RowStands.Others when has.TryGetValue(row.ItemId, out HeldRow held) => (held.Item, held.Version),
+                    RowStands.Others or RowStands.OthersThere when has.TryGetValue(row.ItemId, out HeldRow held) => (held.Item, held.Version),
                     RowStands.To => (row.To!.Item, row.To.Version),
                     _ => ((row.From ?? row.To)!.Item, (row.From ?? row.To)!.Version),
                 };

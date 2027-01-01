@@ -16,6 +16,9 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     private readonly Dictionary<(int Path, LandingName Name), JournalStamp> looked = [];
     private readonly HashSet<Md5> keeps = [];
     private readonly LandingTops tops = new(stage.Tops);
+    private readonly Lazy<HashSet<Md5>> onlyHere = new(() => [.. stage.Paths.Where(path => path.Before is { IsServers: false }).Select(path => path.Before!.Hash)]);
+    private readonly Lazy<ILookup<(int Unit, Md5 Hash), string>> places = new(() => stage.Paths
+        .SelectMany(path => ((Md5?[])[path.Before?.Hash, path.After?.Hash]).OfType<Md5>().Select(hash => ((path.Unit, hash), path.At))).ToLookup(one => one.Item1, one => one.At));
     private LandingHomes? homes;
     private HashSet<int>? turned;
     private long waited;
@@ -35,6 +38,9 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     /// <summary>Whether the batch was done with, and is only looked back at.</summary>
     public bool IsDone { get; init; }
+
+    /// <summary>What of its own files a batch that is done with couldn't clean, so that their being there says nothing.</summary>
+    public ImmutableArray<JournalLitter> Litter { get; init; } = [];
 
     /// <summary>Whether another program kept the last verb from being done, for now.</summary>
     public bool IsHeld { get; private set; }
@@ -256,6 +262,11 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             Md5 hash = TfvcContents.HashOf(file);
             looked[(path, name)] = stamp;
             LandingHolds holds = Holds(one, path, name, hash, stamp);
+            if (phase == LandingPhase.Cleaning && name == LandingName.Staged && brought.ContainsKey(path) && IsOnlyHere(hash))
+            {
+                // A copy of the person's own text, which may be the last one.
+                holds = LandingHolds.Other;
+            }
             bool isKept = name != LandingName.Place && holds != LandingHolds.After && (keeps.Contains(hash) || (phase == LandingPhase.Cleaning && !(holds == LandingHolds.Before && one.Before!.IsServers) && IsPlaced(path, hash)));
             return new LandingAnswer(LandingSaid.Done, holds, isKept);
         }
@@ -286,14 +297,16 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             {
                 return null;
             }
-            return (one.After is not null && There(staged) == LandingThere.File)
-                || (one.Before is not null && (There(aside) == LandingThere.File || (IsHad(one) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before)));
+            return (one.After is not null && IsBack(path, LandingName.Staged, staged))
+                || (one.Before is not null && (IsBack(path, LandingName.Aside, aside) || (IsHad(one) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before)));
         }
         catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
+    private bool IsBack(int path, LandingName name, string own) => !Litter.Contains(new JournalLitter(path, name)) && There(own) == LandingThere.File;
 
     /// <summary>Whether the very file stands at a path that did as its batch was staged.</summary>
     private static bool IsHad(JournalPath path) => path.Had is { } had && There(path.At) == LandingThere.File && StampOf(path.At) == had
@@ -313,7 +326,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     }
 
     /// <summary>Whether bytes the server doesn't have go along with a move, so that they are nobody's to bring again.</summary>
-    private bool IsOnlyHere(Md5 hash) => stage.Paths.Any(path => path.Before is { IsServers: false } before && before.Hash == hash);
+    private bool IsOnlyHere(Md5 hash) => onlyHere.Value.Contains(hash);
 
     /// <summary>What a path is to hold, by what the server said or what was brought; null where that isn't known.</summary>
     private Md5? HashOf(int path) => stage.Paths[path].After?.Hash ?? (brought.TryGetValue(path, out JournalBrought one) ? one.Hash : null);
@@ -325,15 +338,15 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// <summary>Whether a file is the very one that was brought, not another with the same bytes.</summary>
     private bool IsOurs(int path, JournalStamp stamp) => brought.TryGetValue(path, out JournalBrought one) && stamp == one.File;
 
-    /// <summary>Whether a file of the same unit holds the same in its place, as one that was moved along does.</summary>
+    /// <summary>Whether a file of the same unit holds the same in its place, as one that was moved along does, or went back.</summary>
     private bool IsPlaced(int path, Md5 hash)
     {
-        for (int at = 0; at < stage.Paths.Length; at++)
+        foreach (string place in places.Value[(stage.Paths[path].Unit, hash)].Where(place => There(place) == LandingThere.File))
         {
-            if (at != path && stage.Paths[at].Unit == stage.Paths[path].Unit && HashOf(at) == hash && There(stage.Paths[at].At) == LandingThere.File)
+            using FileStream file = TfvcContents.Reading(place);
+            if (TfvcContents.HashOf(file) == hash)
             {
-                using FileStream file = TfvcContents.Reading(stage.Paths[at].At);
-                return TfvcContents.HashOf(file) == hash;
+                return true;
             }
         }
         return false;

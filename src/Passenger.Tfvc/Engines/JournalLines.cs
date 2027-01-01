@@ -28,7 +28,7 @@ internal sealed record BegunLine(int Form, string Log, Guid Collection, string W
 internal abstract record BatchLine(string Id) : JournalLine;
 
 /// <summary>A batch is to be brought: the files it may make and the rows it may lower. It claims nothing yet.</summary>
-/// <param name="Tops">The workspace's folders its homes lie in, looked through where a home is no longer where it was.</param>
+/// <param name="Tops">All the workspace maps, looked through where a home is no longer where it was.</param>
 internal sealed record StageLine(string Id, ImmutableArray<string> Tops, ImmutableArray<JournalHome> Homes, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows) : BatchLine(Id);
 
 /// <summary>Its files are about to be changed, but those of the units left. After its last line it takes the batch up again,
@@ -66,7 +66,8 @@ internal sealed record JournalPath(string At, int Unit, int Home)
     /// <summary>The very file that stood there as its batch was staged.</summary>
     public JournalStamp? Had { get; init; }
 
-    /// <summary>When that file was made: a disk may give its number to another once it is gone, as to a copy put back.</summary>
+    /// <summary>When that file came (<see cref="FileIdentity.BornAt"/>): a disk may give its number to another once it is gone,
+    /// as to a copy put back.</summary>
     public DateTime? Born { get; init; }
 
     /// <summary>The file that is to stand there.</summary>

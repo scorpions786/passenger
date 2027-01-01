@@ -7,8 +7,33 @@ namespace Passenger.Tfvc;
 internal sealed class LandingTops(IEnumerable<string> tops)
 {
     private readonly HashSet<string> tops = new(tops, PathNames.Comparer);
+    private HashSet<string>? leading;
+
+    /// <summary>The folders that lead to them.</summary>
+    private HashSet<string> Leading
+    {
+        get
+        {
+            if (leading is null)
+            {
+                leading = new HashSet<string>(PathNames.Comparer);
+                foreach (string top in tops)
+                {
+                    for (string? above = Path.GetDirectoryName(top); above is not null && leading.Add(above); above = Path.GetDirectoryName(above))
+                    {
+                    }
+                }
+            }
+            return leading;
+        }
+    }
+
+    public IReadOnlyCollection<string> All => tops;
 
     public bool Contains(string path) => tops.Contains(path);
+
+    /// <summary>Whether a folder is one of them or leads to one, and may stand for that alone.</summary>
+    public bool Leads(string folder) => tops.Contains(folder) || Leading.Contains(folder);
 
     /// <summary>Those a path is or lies in, the deepest first.</summary>
     public IEnumerable<string> Around(string path)
@@ -32,12 +57,14 @@ internal sealed class LandingTops(IEnumerable<string> tops)
     /// <summary>Which folder a path is; null where none is there, or its disk doesn't say.</summary>
     public FileNumber? NumberOf(string folder) => FileIdentity.At(folder, follows: tops.Contains(folder));
 
-    /// <summary>Whether a folder is there with anything in it.</summary>
-    public static bool HoldsAny(string folder)
+    /// <summary>Whether a folder is there with anything of its own in it. One of these that lies in it is none of that, nor a
+    /// folder that leads to such alone: they stand in the bare place of a disk that isn't mounted too, as what another disk
+    /// is mounted in.</summary>
+    public bool HoldsAny(string folder)
     {
         try
         {
-            return Directory.EnumerateFileSystemEntries(folder).Any();
+            return Directory.EnumerateFileSystemEntries(folder).Any(one => tops.Contains(one) ? File.Exists(one) : !Leading.Contains(one) || HoldsAny(one));
         }
         catch (DirectoryNotFoundException)
         {

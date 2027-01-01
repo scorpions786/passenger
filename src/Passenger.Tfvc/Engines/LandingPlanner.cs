@@ -291,15 +291,9 @@ internal sealed class LandingPlanner
                 paths[target.Local] = (landing.Type == ItemType.Folder ? path with { Folder = true } : Filled(path, landing, isStaying)) with { At = target.Local, Was = WasOf(landing, isStaying) };
             }
         }
-        foreach ((string path, bool isFolder) in turned)
-        {
-            if (paths.TryGetValue(path, out JournalPath? one))
-            {
-                paths[path] = one with { Folder = isFolder };
-            }
-        }
         // What stands there already stays: nobody takes it aside to put the same back.
-        ImmutableArray<JournalPath> made = [.. paths.Values.Select(path => path.Stands ? path with { Before = null } : path)];
+        ImmutableArray<JournalPath> made = [.. paths.Values.Select(path => turned.TryGetValue(path.At, out bool isFolder) ? path with { Folder = isFolder } : path)
+            .Select(path => path.Stands ? path with { Before = null } : path)];
         Dictionary<string, int> places = new(PathNames.Comparer);
         foreach (JournalPath path in made)
         {
