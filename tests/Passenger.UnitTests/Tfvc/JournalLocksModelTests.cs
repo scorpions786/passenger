@@ -174,7 +174,7 @@ public sealed class JournalLocksModelTests(ITestOutputHelper output)
                 return journal.Open.FirstOrDefault() is { } left ? Goes(left.Last == LandingLine.Claim ? At.Moves : At.Tells, left.Id, false) : Goes(At.Stages);
             case At.Stages:
                 string id = $"{who}";
-                return Writes(new StageLine(id, [], [new JournalPath(File, 0, 0) { After = new(default(Md5), true) }], []), At.Claims, id, true);
+                return Writes(new StageLine(id, [], [], [new JournalPath(File, 0, 0) { After = new(default(Md5), true) }], []), At.Claims, id, true);
             case At.Claims:
                 bool isLeft = fault != Fault.ClaimIgnoresEdits && journal.EditedIn(journal.Batch(actor.Batch)!)[0];
                 return isLeft ? Goes(At.Closes) : Writes(new ClaimLine(actor.Batch, [], []), At.Moves);
@@ -184,7 +184,7 @@ public sealed class JournalLocksModelTests(ITestOutputHelper output)
                 // Somebody else may have settled it, where a rule is broken.
                 bool isClaimed = journal.Batch(actor.Batch)?.Last == LandingLine.Claim;
                 At then = who == CheckOut ? At.LetsGo : At.Tells;
-                return isClaimed ? Writes(new LandedLine(actor.Batch, [], []), then) : Goes(then);
+                return isClaimed ? Writes(new LandedLine(actor.Batch, []), then) : Goes(then);
             case At.Tells:
                 return Goes(At.Closes);
             case At.Closes:

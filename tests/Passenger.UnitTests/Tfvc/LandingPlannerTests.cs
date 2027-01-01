@@ -1,0 +1,222 @@
+using System.Collections.Immutable;
+using Passenger.Core;
+using Passenger.Tfvc;
+
+namespace Passenger.UnitTests.Tfvc;
+
+/// <summary>What is to become of each item makes units that never share a path, each with what goes, what comes and which
+/// rows the server must be told of first.</summary>
+public sealed class LandingPlannerTests
+{
+    private static readonly string Top = OperatingSystem.IsWindows() ? @"C:\shop" : "/shop";
+
+    private static string At(string path) => Path.Join([Top, .. path.Split('/')]);
+
+    private static Md5 Hash(int of) => Md5.Of([.. Enumerable.Repeat((byte)of, Md5.Length)]);
+
+    private static int NumberOf(Md5 hash) => hash[0];
+
+    /// <summary>A disk of files that hold a number each, and folders, which hold 0.</summary>
+    private sealed class Disk(Dictionary<string, int> holds) : ILandingSights
+    {
+        public Dictionary<string, LandingSight> Others { get; } = [];
+
+        public Dictionary<string, LeftWhy> Bars { get; } = [];
+
+        public LandingSight At(string path)
+        {
+            string name = NameOf(path);
+            return Others.TryGetValue(name, out LandingSight other) ? other
+                : holds.TryGetValue(name, out int held) ? held == 0 ? new(LandingThere.Folder) : new(LandingThere.File, Hash(held))
+                : name.Length == 0 || holds.Keys.Any(one => one.StartsWith(name + "/", StringComparison.Ordinal)) ? new(LandingThere.Folder) : new(LandingThere.Nothing);
+        }
+
+        public LeftWhy? Barred(string path) => Bars.TryGetValue(NameOf(path), out LeftWhy why) ? why : null;
+
+        public string? Told(string path) => null;
+    }
+
+    private static string NameOf(string path) => PathNames.Slashed(path[Top.Length..]).TrimStart('/');
+
+    /// <summary>A file's landing: what it holds where the workspace has it, and is to hold.</summary>
+    private static Landing File(int id, string? from, int stands, string? to, int brings, int version = 3, int next = 5) =>
+        new(id, ItemType.File, from is null ? null : new($"$/Shop/{from}", At(from), version), to is null ? null : new($"$/Shop/{to}", At(to), next))
+        {
+            Stands = stands == 0 ? null : Hash(stands),
+            Brings = brings == 0 ? null : Hash(brings),
+        };
+
+    private static Landing Folder(int id, string? from, string? to) =>
+        new(id, ItemType.Folder, from is null ? null : new($"$/Shop/{from}", At(from), 3), to is null ? null : new($"$/Shop/{to}", At(to), 5));
+
+    /// <summary>A plan in a few words: each unit's paths, what goes and comes there, and its rows, a lowered one marked.</summary>
+    private static string Told(LandingPlan plan)
+    {
+        static string Number(Md5? hash) => hash is { } known ? $"{NumberOf(known)}" : "?";
+        static string Path(JournalPath path) => $"{NameOf(path.At)}:{(path.Before is { } before ? $"-{Number(before.Hash)}{(before.IsServers ? null : "!")}" : null)}"
+            + $"{(path.After is { } after ? $"{(path.Stands ? "=" : "+")}{Number(after.Hash)}" : null)}{path.Folder switch { true => "+/", false => "-/", _ => null }}{(path.Was is { } was ? $"~{NameOf(was)}" : null)}";
+        static string Row(JournalRow row) => $"{row.ItemId}:{row.From?.Path}>{row.To?.Path}{(row.Lowers ? "v" : null)}";
+        return string.Join(" | ", plan.Units.Select(unit => $"{string.Join(' ', unit.Paths.Select(Path))} ({string.Join(' ', unit.Rows.Select(Row))})"))
+            + string.Concat(plan.Left.Select(left => $" ; {left.Landing.ItemId} {left.Why}"));
+    }
+
+    private static string Planned(Dictionary<string, int> disk, params Landing[] landings) => Told(LandingPlanner.Plan(landings, new Disk(disk)));
+
+    [Fact]
+    public void Items_that_share_a_path_are_one_unit()
+    {
+        Assert.Equal("new:+1 (1:>0)", Planned([], File(1, null, 0, "new", 1)));
+        Assert.Equal("a:-1+2 (1:0>0) | b:-3+4 (2:0>0)", Planned(new() { ["b"] = 3, ["a"] = 1 }, File(2, "b", 3, "b", 4), File(1, "a", 1, "a", 2)));
+        Assert.Equal("a:-1 (1:0>)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, null, 0)));
+        Assert.Equal("a:-1 d/b:+2 (1:0>1)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "d/b", 2)));
+        Assert.Equal("a:-1+2 b:-2+1 (1:0>1v 2:1>0v)", Planned(new() { ["a"] = 1, ["b"] = 2 }, File(1, "a", 1, "b", 1), File(2, "b", 2, "a", 2)));
+        Assert.Equal("a:-1 b:-2+1 c:+2 (1:0>1 2:1>2v)", Planned(new() { ["a"] = 1, ["b"] = 2 }, File(1, "a", 1, "b", 1), File(2, "b", 2, "c", 2)));
+        Assert.Equal("a:-1+3 b:-2+1 c:-3+2 (1:0>1v 2:1>2v 3:2>0v)", Planned(new() { ["a"] = 1, ["b"] = 2, ["c"] = 3 }, File(1, "a", 1, "b", 1), File(2, "b", 2, "c", 2), File(3, "c", 3, "a", 3)));
+        Assert.Equal("a:-1+2 (1:0>v 2:>0)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, null, 0), File(2, null, 0, "a", 2)));
+    }
+
+    [Fact]
+    public void A_version_that_goes_down_is_told_first()
+    {
+        Assert.Equal("a:-1+2 (1:0>0v)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "a", 2, version: 5, next: 3)));
+        Assert.Equal("a:-1!+2 (1:0>0)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "a", 2, version: 3, next: 3) with { StandsIsServers = false }));
+    }
+
+    [Fact]
+    public void What_stands_right_is_only_told()
+    {
+        Assert.Equal("a:=1 (1:0>0)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "a", 1)));
+        Assert.Equal("a:=2 (1:0>0)", Planned(new() { ["a"] = 2 }, File(1, "a", 1, "a", 2)));
+        Assert.Equal("a:=2 (1:>0)", Planned(new() { ["a"] = 2 }, File(1, null, 0, "a", 2)));
+        Assert.Equal("a:-1 b:=1 (1:0>1)", Planned(new() { ["a"] = 1, ["b"] = 1 }, File(1, "a", 1, "b", 1)));
+        Assert.Equal("a:-1!+? (1:0>0)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "a", 0) with { StandsIsServers = false }));
+        Assert.Equal("a:-1! b:+1 (1:0>1)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "b", 0) with { Carries = true, StandsIsServers = false }));
+    }
+
+    [Fact]
+    public void A_file_not_there_any_more_is_brought_or_told()
+    {
+        Assert.Equal("a:+2 (1:0>0)", Planned([], File(1, "a", 1, "a", 2)));
+        Assert.Equal("a: (1:0>)", Planned([], File(1, "a", 1, null, 0)));
+        Assert.Equal(" ; 1 EditedHere", Planned([], File(1, "a", 1, "b", 1) with { Carries = true }));
+    }
+
+    [Fact]
+    public void What_cannot_be_landed_is_left_with_all_that_depends_on_it()
+    {
+        Assert.Equal(" ; 1 EditedHere", Planned(new() { ["a"] = 9 }, File(1, "a", 1, "a", 2)));
+        Assert.Equal(" ; 1 InTheWay", Planned(new() { ["a"] = 9 }, File(1, null, 0, "a", 2)));
+        Assert.Equal(" ; 1 InTheWay", Planned(new() { ["a"] = 0 }, File(1, null, 0, "a", 2)));
+        Assert.Equal(" ; 1 InTheWay", Planned(new() { ["a"] = 9 }, Folder(1, null, "a")));
+        Assert.Equal(" ; 1 InTheWay", Planned(new() { ["a"] = 9 }, File(1, null, 0, "a/b", 2)));
+        Assert.Equal(" ; 1 InTheWay", Planned(new() { ["a"] = 1, ["b"] = 9 }, File(1, "a", 1, "b", 1)));
+        Assert.Equal(" ; 1 Conflict ; 2 Conflict", Planned([], File(1, null, 0, "a", 1), File(2, null, 0, "a", 2)));
+        Assert.Equal("d:+4 (3:>0) ; 1 EditedHere ; 2 EditedHere", Planned(new() { ["a"] = 1, ["b"] = 9 }, File(1, "a", 1, "b", 1), File(2, "b", 2, "c", 2), File(3, null, 0, "d", 4)));
+
+        Disk disk = new(new() { ["a"] = 1, ["b"] = 2 }) { Others = { ["l"] = new(LandingThere.Link), ["p"] = new(LandingThere.Other), ["r"] = new(LandingThere.File) }, Bars = { ["b"] = LeftWhy.CheckedOut, ["x"] = LeftWhy.OutsideMapping } };
+        Assert.Equal("r:-3+4 (6:0>0) ; 1 IsLink ; 5 IsLink ; 2 Refused ; 3 CheckedOut ; 4 OutsideMapping", Told(LandingPlanner.Plan(
+            [File(1, "l", 1, null, 0), File(2, "p", 1, "p", 2), File(3, "b", 2, null, 0), File(4, "a", 1, "x", 1), File(5, "c", 1, "l", 1), File(6, "r", 3, "r", 4)], disk)));
+    }
+
+    [Fact]
+    public void What_changes_between_file_and_folder_goes_with_all_below_it()
+    {
+        Dictionary<string, int> folder = new() { ["p"] = 0, ["p/a"] = 1, ["p/q"] = 0, ["p/q/b"] = 2, ["z"] = 8 };
+        Assert.Equal("z:-8+9 (6:0>0) | p:+3-/ p/a:-1 p/q:-/ p/q/b:-2 (1:0>v 2:1> 3:2> 4:3> 5:>0)", Planned(folder,
+            Folder(1, "p", null), File(2, "p/a", 1, null, 0), Folder(3, "p/q", null), File(4, "p/q/b", 2, null, 0), File(5, null, 0, "p", 3), File(6, "z", 8, "z", 9)));
+        Assert.Equal("p:-1+/ p/a:+2 p/b:+3 (1:0>v 2:>0 3:>1 4:>2)", Planned(new() { ["p"] = 1 },
+            File(1, "p", 1, null, 0), Folder(2, null, "p"), File(3, null, 0, "p/a", 2), File(4, null, 0, "p/b", 3)));
+        Assert.Equal("p:-1+/ p/a:+2 (1:0> 3:>1)", Planned(new() { ["p"] = 1 }, File(1, "p", 1, null, 0), File(3, null, 0, "p/a", 2)));
+        Assert.Equal(" ; 1 EditedHere ; 2 EditedHere ; 3 EditedHere", Planned(new() { ["p"] = 0, ["p/a"] = 9 }, Folder(1, "p", null), File(2, "p/a", 1, null, 0), File(3, null, 0, "p", 3)));
+    }
+
+    /// <summary>A folder goes only once it is empty, so after all it held, in whichever batch that is.</summary>
+    [Fact]
+    public void Folders_to_be_there_come_first_and_those_to_go_last_the_deepest_first()
+    {
+        Assert.Equal("m:+/ (9:>0) | a/b/x:-1 n/b/x:+1 (3:0>1) | a/y:-2 n/y:+2 (4:0>1) | a/b:-/ n/b:+/ (2:0>1) | a:-/ n:+/ (1:0>1)", Planned(new() { ["a"] = 0, ["a/b"] = 0, ["a/b/x"] = 1, ["a/y"] = 2 },
+            Folder(1, "a", "n"), Folder(2, "a/b", "n/b"), File(3, "a/b/x", 1, "n/b/x", 1), File(4, "a/y", 2, "n/y", 2), Folder(9, null, "m")));
+    }
+
+    /// <summary>Any change of a tree into another: each path is in one unit, and its units done one after the other, each
+    /// taking away all it has to before it puts anything, make the one tree of the other.</summary>
+    [Fact]
+    public void Any_tree_becomes_any_other()
+    {
+        Random random = new(20270101);
+        for (int round = 0; round < 400; round++)
+        {
+            (Dictionary<int, (string Path, int Holds)> had, Dictionary<int, (string Path, int Holds)> has) = (Tree(random, 0), Tree(random, 100));
+            Landing[] landings = [.. had.Keys.Union(has.Keys).Order().Select(id => LandingOf(id, had.TryGetValue(id, out (string, int) from) ? from : null, has.TryGetValue(id, out (string, int) to) ? to : null))];
+            random.Shuffle(landings);
+            Dictionary<string, int> disk = had.Values.ToDictionary(one => one.Path, one => one.Holds);
+            LandingPlan plan = LandingPlanner.Plan(landings, new Disk(new(disk)));
+            Assert.Empty(plan.Left);
+            Assert.Equal(landings.Length, plan.Count);
+            Assert.Equal(plan.Units.Sum(unit => unit.Paths.Length), plan.Units.SelectMany(unit => unit.Paths).Select(path => path.At).Distinct(PathNames.Comparer).Count());
+            foreach (LandingUnit unit in plan.Units)
+            {
+                Do(unit, disk);
+            }
+            foreach (LandingUnit unit in plan.Units)
+            {
+                // Two that each held what the other had to take away: as in one batch, whose folders go after all its files.
+                Remove(unit, disk);
+            }
+            Assert.Equal(has.Values.Select(one => (one.Path, one.Holds)).Order(), disk.Select(one => (one.Key, one.Value)).Order());
+        }
+    }
+
+    private static void Do(LandingUnit unit, Dictionary<string, int> disk)
+    {
+        foreach (JournalPath path in unit.Paths.Where(path => path.Before is not null))
+        {
+            Assert.True(disk.Remove(NameOf(path.At), out int held) && Hash(held) == path.Before!.Hash, $"{NameOf(path.At)} isn't what was to go: {Told(new LandingPlan([unit], []))}");
+        }
+        Remove(unit, disk);
+        foreach (JournalPath path in unit.Paths.Where(path => path.Folder == true || path.After is not null))
+        {
+            string name = NameOf(path.At);
+            Assert.False(name.Contains('/') && disk.GetValueOrDefault(name[..name.LastIndexOf('/')]) != 0, $"{name} is put below a file");
+            int holds = path.After is { } after ? NumberOf(after.Hash!.Value) : 0;
+            Assert.Equal(path.Stands || (path.Folder == true && disk.ContainsKey(name)), disk.ContainsKey(name));
+            disk[name] = holds;
+        }
+    }
+
+    private static void Remove(LandingUnit unit, Dictionary<string, int> disk)
+    {
+        foreach (string folder in unit.Paths.Where(path => path.Folder == false).Select(path => NameOf(path.At)).Reverse())
+        {
+            if (disk.GetValueOrDefault(folder, 1) == 0 && !disk.Keys.Any(name => name.StartsWith(folder + "/", StringComparison.Ordinal)))
+            {
+                disk.Remove(folder);
+            }
+        }
+    }
+
+    private static Landing LandingOf(int id, (string Path, int Holds)? from, (string Path, int Holds)? to)
+    {
+        bool isFolder = (from ?? to)!.Value.Holds == 0;
+        return isFolder ? Folder(id, from?.Path, to?.Path) : File(id, from?.Path, from?.Holds ?? 0, to?.Path, to?.Holds ?? 0);
+    }
+
+    /// <summary>A few items, folders by even numbers, each in a folder there is; another tree has some of the same.</summary>
+    private static Dictionary<int, (string Path, int Holds)> Tree(Random random, int holds)
+    {
+        Dictionary<int, (string Path, int Holds)> tree = [];
+        HashSet<string> names = [];
+        int[] ids = [.. Enumerable.Range(1, 12)];
+        random.Shuffle(ids);
+        foreach (int id in ids.Take(random.Next(1, 12)))
+        {
+            string[] folders = [.. tree.Values.Where(one => one.Holds == 0).Select(one => one.Path + "/"), ""];
+            string path = folders[random.Next(folders.Length)] + (char)('a' + random.Next(4));
+            if (names.Add(path))
+            {
+                tree.Add(id, (path, id % 2 == 0 ? 0 : 1 + random.Next(3) + holds * random.Next(2)));
+            }
+        }
+        return tree;
+    }
+}

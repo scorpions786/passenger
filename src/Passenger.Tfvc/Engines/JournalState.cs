@@ -19,8 +19,6 @@ internal sealed record JournalBatch(StageLine Stage)
 
     public ImmutableArray<JournalBrought> Brought { get; private init; } = [];
 
-    public ImmutableArray<JournalStamp> Stamps { get; private init; } = [];
-
     public ImmutableArray<JournalLitter> Litter { get; private init; } = [];
 
     /// <summary>Its lines as they stand, the newest of each kind: what a journal begun anew takes over.</summary>
@@ -33,17 +31,14 @@ internal sealed record JournalBatch(StageLine Stage)
         [.. Paths.Select(path => new LandingPath(path.Unit, path.Before is not null, path.After is not null && !path.Stands, path.Before is not { IsServers: false }))],
         [.. Stage.Rows.Select(row => new LandingRow(row.From?.Path, row.To?.Path, row.Lowers))]);
 
-    /// <summary>What a path is to hold, by what the server said or what was brought; null where that isn't known.</summary>
-    public Md5? HashOf(int path) => Paths[path].After?.Hash ?? Brought.FirstOrDefault(brought => brought.Path == path).Hash;
-
     /// <summary>Whether it is changing a path, or its process ended as it was.</summary>
     public bool Claims(string path) => Last == LandingLine.Claim && Paths.Any(one => !Backs[one.Unit] && (PathNames.Same(one.At, path) || (one.Was is { } was && PathNames.Same(was, path))));
 
     /// <summary>It with one more of its lines; null where that can't come next.</summary>
     public JournalBatch? With(BatchLine line) => line switch
     {
-        ClaimLine claim when Last == LandingLine.Stage => this with { Last = LandingLine.Claim, Backs = Without(claim.Left), Brought = claim.Brought, Lines = Lines.Add(line) },
-        LandedLine landed when Last == LandingLine.Claim => this with { Last = LandingLine.Landed, Backs = Without(landed.Backs), Stamps = landed.Stamps, Lines = Lines.Add(line) },
+        ClaimLine claim when Last is LandingLine.Stage or LandingLine.Done => this with { Last = LandingLine.Claim, Backs = Without(claim.Left), Brought = claim.Brought, Litter = [], Lines = [Stage, line] },
+        LandedLine landed when Last == LandingLine.Claim => this with { Last = LandingLine.Landed, Backs = Without(landed.Backs), Lines = Lines.Add(line) },
         DoneLine done when Last != LandingLine.Claim => this with { Last = LandingLine.Done, Litter = done.Litter, Lines = Lines[^1] is DoneLine ? Lines.SetItem(Lines.Length - 1, line) : Lines.Add(line) },
         _ => null,
     };

@@ -30,16 +30,16 @@ public sealed class JournalTests : IDisposable
             rows.Add(new JournalRow(paths.Count + 7, new($"$/Shop/{name}", paths.Count, 3), new($"$/Shop/{name}", paths.Count, 5)));
             paths.Add(new JournalPath(At(name), paths.Count, 0) { Before = new(Hash(1), true), After = new(paths.Count == 0 ? null : Hash(2), true, Written: DateTimeOffset.UnixEpoch) });
         }
-        return new StageLine(id, [new JournalHome(root, 1, ulong.MaxValue)], [.. paths], [.. rows]);
+        return new StageLine(id, [root], [new JournalHome(root, 1, ulong.MaxValue)], [.. paths], [.. rows]);
     }
 
     /// <summary>Every kind of line, in the order an operation and a check-out beside it write them.</summary>
     private ImmutableArray<JournalLine> Every() =>
     [
         Stage("one", "a b.cs", "日本語.cs", "😀.cs"),
-        new ClaimLine("one", [2], [new(0, 12, Hash(9)), new(1, 13)]),
+        new ClaimLine("one", [2], [new(0, 12, 100, DateTime.UnixEpoch, Hash(9)), new(1, 13, 200, DateTime.UnixEpoch)]),
         new EditLine([new EditedPath(At("x.cs"), "$/Shop/x.cs", 9, 4, Hash(4)), new EditedPath(At("y.cs"), "$/Shop/y.cs", 10, 4, null)]),
-        new LandedLine("one", [], [new(0, 100, DateTime.UnixEpoch)]),
+        new LandedLine("one", []),
         new FreeLine([At("x.cs")]),
         new DoneLine("one", [new(1, LandingName.Aside)]),
         Stage("two", "b.cs"),
@@ -60,7 +60,7 @@ public sealed class JournalTests : IDisposable
 
         JournalState state = reader.Read();
         JournalBatch one = state.Batch("one")!;
-        Assert.Equal((Hash(9), Hash(2)), (one.HashOf(0), one.HashOf(1)));
+        Assert.Equal([(12UL, Hash(9)), (13UL, null)], one.Brought.Select(brought => (brought.File, brought.Hash)));
         Assert.Equal([false, false, true], one.Backs);
         Assert.Equal(At("日本語.cs"), one.Paths[1].At);
         Assert.Equal(["one", "two"], state.Open.Select(batch => batch.Id));
@@ -81,7 +81,7 @@ public sealed class JournalTests : IDisposable
         JournalState claimed = journal.Write(_ => new ClaimLine("one", [1], []));
         Assert.Equal(("one", null), (claimed.ClaimOf(At("a.cs"))?.Id, claimed.ClaimOf(At("b.cs"))));
         Assert.Null(claimed.LandedAt(At("a.cs")));
-        JournalState landed = journal.Write(_ => new LandedLine("one", [1], []));
+        JournalState landed = journal.Write(_ => new LandedLine("one", [1]));
         Assert.Null(landed.ClaimOf(At("a.cs")));
         Assert.Equal((5, null), (landed.LandedAt(At("a.cs"))?.To?.Version, landed.LandedAt(At("b.cs"))));
         Assert.Null(journal.Write(_ => new DoneLine("one", [])).LandedAt(At("a.cs")));
@@ -110,7 +110,7 @@ public sealed class JournalTests : IDisposable
         Assert.Equal(ends.Length + 1, told.Distinct().Count());
 
         File.WriteAllBytes(Journal, [.. whole[..(ends[^2] + 40)], .. new byte[100], (byte)'\n', .. new byte[30]]);
-        LandedLine landed = new("one", [0], []);
+        LandedLine landed = new("one", [0]);
         Assert.Equal(LandingLine.Landed, Open().Write(_ => landed).Batch("one")?.Last);
         Assert.Equal([.. whole[..ends[^2]], .. JournalText.Written(landed)], File.ReadAllBytes(Journal));
         Assert.Equal(LandingLine.Landed, journal.Read().Batch("one")?.Last);
@@ -164,7 +164,7 @@ public sealed class JournalTests : IDisposable
             journal.Write(_ => Stage(id, many));
             other.Read();
             journal.Write(_ => new ClaimLine(id, [], []));
-            journal.Write(_ => new LandedLine(id, [], []));
+            journal.Write(_ => new LandedLine(id, []));
             string before = Told(journal.Write(_ => new DoneLine(id, [])));
             journal.Tidy();
             Assert.Equal(before, Told(journal.Read()));

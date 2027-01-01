@@ -28,13 +28,15 @@ internal sealed record BegunLine(int Form, string Log, Guid Collection, string W
 internal abstract record BatchLine(string Id) : JournalLine;
 
 /// <summary>A batch is to be brought: the files it may make and the rows it may lower. It claims nothing yet.</summary>
-internal sealed record StageLine(string Id, ImmutableArray<JournalHome> Homes, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows) : BatchLine(Id);
+/// <param name="Tops">The workspace's folders its homes lie in, looked through where a home is no longer where it was.</param>
+internal sealed record StageLine(string Id, ImmutableArray<string> Tops, ImmutableArray<JournalHome> Homes, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows) : BatchLine(Id);
 
-/// <summary>Its files are about to be changed, but those of the units left.</summary>
+/// <summary>Its files are about to be changed, but those of the units left. After its last line it takes the batch up again,
+/// where the disk turns out to have lost what it did.</summary>
 internal sealed record ClaimLine(string Id, ImmutableArray<int> Left, ImmutableArray<JournalBrought> Brought) : BatchLine(Id);
 
 /// <summary>Each unit is in its places, or left as it was, or back. Its paths are claimed no more.</summary>
-internal sealed record LandedLine(string Id, ImmutableArray<int> Backs, ImmutableArray<JournalStamp> Stamps) : BatchLine(Id);
+internal sealed record LandedLine(string Id, ImmutableArray<int> Backs) : BatchLine(Id);
 
 /// <summary>The server knows of it, and nothing of it is left but the files named.</summary>
 internal sealed record DoneLine(string Id, ImmutableArray<JournalLitter> Litter) : BatchLine(Id);
@@ -80,15 +82,13 @@ internal sealed record JournalAfter(Md5? Hash, bool ReadOnly, bool? Executable =
 internal sealed record JournalRow(int ItemId, JournalHad? From, JournalHad? To, bool Lowers = false);
 
 /// <summary>A version of an item at one of the batch's paths.</summary>
-internal sealed record JournalHad(string Item, int Path, int Version);
+/// <param name="Told">The path as the workspace names it, where a link makes that another than the disk does.</param>
+internal sealed record JournalHad(string Item, int Path, int Version, string? Told = null);
 
-/// <summary>A file brought for a path.</summary>
-/// <param name="File">Its number, by which it is told from another with the same bytes.</param>
+/// <summary>A file brought for a path, as its batch leaves it.</summary>
+/// <param name="File">Its number, by which, with its moment, it is told from another with the same bytes.</param>
 /// <param name="Hash">What it holds, where the server didn't say.</param>
-internal readonly record struct JournalBrought(int Path, ulong File, Md5? Hash = null);
-
-/// <summary>A file as it was put in its place, told by its size and moment without reading it.</summary>
-internal readonly record struct JournalStamp(int Path, long Length, DateTime Written);
+internal readonly record struct JournalBrought(int Path, ulong File, long Length, DateTime Written, Md5? Hash = null);
 
 internal readonly record struct JournalLitter(int Path, LandingName Name);
 
