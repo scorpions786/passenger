@@ -2487,6 +2487,31 @@ I database indicati dai suoi file</target>
         <target state="translated" state-qualifier="leveraged-mt">{setting} decide a quali server questo computer invia richieste: lo imposta la persona nelle Impostazioni, mai un agente</target>
         <note>An agent's settings_set of a setting ({setting}, as settings.json names it) deciding which servers Passenger asks of its own accord (the symbol servers a library's symbols are downloaded from).</note>
       </trans-unit>
+      <trans-unit id="TfvcSignInIsThePersons">
+        <source>Only the person signs in to a TFVC server, never an agent</source>
+        <target state="translated" state-qualifier="leveraged-mt">Solo la persona accede a un server TFVC, mai un agente</target>
+        <note>Why an AI agent opens no sign-in to a TFVC server, answers none, and never has one that refused a sign-in asked again.</note>
+      </trans-unit>
+      <trans-unit id="TfvcIsOffAt">
+        <source>TFVC is off: {place} turns it on</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC è disattivato: {place} lo attiva</target>
+        <note>Why Sign In to TFVC Server and Try TFVC Sign-in Again are greyed; {place} is where its row is (Settings | Version Control | Show TFVC server workspaces).</note>
+      </trans-unit>
+      <trans-unit id="InTfvcWorkspace">
+        <source>The folder is in the TFVC workspace {workspace}, which keeps its versions</source>
+        <target state="translated" state-qualifier="leveraged-mt">La cartella è nell’area di lavoro TFVC {workspace}, che ne conserva le versioni</target>
+        <note>Why Create Git Repository is greyed; {workspace} is the name of a workspace of Team Foundation Version Control.</note>
+      </trans-unit>
+      <trans-unit id="NoTfvcWorkspace">
+        <source>The folder is in no TFVC workspace that Passenger found on this computer</source>
+        <target state="translated" state-qualifier="leveraged-mt">La cartella non è in alcuna area di lavoro TFVC trovata da Passenger su questo computer</target>
+        <note>Why Pending Changes is greyed.</note>
+      </trans-unit>
+      <trans-unit id="NotForTfvc">
+        <source>The file is in the TFVC workspace {workspace}, and this works only in Git</source>
+        <target state="translated" state-qualifier="leveraged-mt">Il file è nell’area di lavoro TFVC {workspace} e questa azione funziona solo in Git</target>
+        <note>Why an action of Git's own (Annotate, Compare with Branch or Tag) is greyed for a file that Team Foundation Version Control keeps; {workspace} is the workspace's name.</note>
+      </trans-unit>
       <trans-unit id="CommandMadeByInstaller">
         <source>On Windows, Passenger's installer puts the {command} command on your Path, and uninstalling takes it off</source>
         <target state="translated" state-qualifier="leveraged-mt">Su Windows, il programma di installazione di Passenger mette il comando {command} nel Path, e la disinstallazione lo rimuove</target>

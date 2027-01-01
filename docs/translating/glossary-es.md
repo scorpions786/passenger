@@ -524,3 +524,7 @@ them with the Git word after it in a title: *Enviar (push)*, *Extraer (pull)*, *
 | display (X's, which a window opens on); desktop session; X forwarding | pantalla; sesión de escritorio; reenvío de X |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | diagrama de clases |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | compartimento |  | MapWords, KindCompartment |
+| personal access token | token de acceso personal |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | área de trabajo de servidor; cambios pendientes |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | proteger; desproteger; conjunto de cambios |  | SettingsWords, TfvcWords; Visual Studio's Spanish, where Git's check out stays hacer checkout |
+| collection (a TFVC server's set of projects) | colección |  | TfvcAppWords, NoAddress |

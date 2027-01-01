@@ -14,7 +14,8 @@ public enum TfvcFailureKind
     /// <summary>An account goes over plain http only once the person agreed to it for this server.</summary>
     PlainHttpUnagreed,
 
-    /// <summary>The server refused the sign-in, now or before; it is sent no more until the person changes it or asks again.</summary>
+    /// <summary>The server refused the sign-in, now or before, and it is sent no more until the person changes it or asks
+    /// again; or there is none.</summary>
     SignInRefused,
 
     /// <summary>This machine can make none of the sign-ins the server takes.</summary>
@@ -55,6 +56,9 @@ public enum TfvcFailureKind
 
     /// <summary>The content was destroyed at the server, which has the version still and nothing to bring for it.</summary>
     Destroyed,
+
+    /// <summary>What was asked for by the last reading of a workspace is no longer so: it is to be read again.</summary>
+    Outdated,
 }
 
 /// <summary>A refusal in a server's own words: its exception's name (<see cref="Code"/>), which tells one from another
@@ -73,6 +77,9 @@ public sealed class TfvcFailure(TfvcFailureKind kind, Words why, Exception? inne
 
     /// <summary>The server's own refusal, where it gave one.</summary>
     public TfvcFault? Fault { get; init; }
+
+    /// <summary>Whether the server has no such workspace: renamed or deleted since it was found.</summary>
+    public bool NoWorkspace => Fault?.Code == "WorkspaceNotFoundException";
 
     /// <summary>How long the server asks to be left alone.</summary>
     public TimeSpan? Wait { get; init; }

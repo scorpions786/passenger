@@ -16,7 +16,7 @@ namespace Passenger.App.Vcs;
 /// change bars against the last commit, and committing, pushing, switching branches and rolling back, after which the
 /// open files take what is on disk again. Its folder's session's: disposed with it, it lets go of the open files. A
 /// UI-thread object.</summary>
-public sealed class VcsController : IDisposable
+public sealed class VcsController : VersionedFolder, IDisposable
 {
     /// <summary>What a commit's work is held under, which the Commit window's button starts and no action names.</summary>
     public const string Committing = "vcs.commit";
@@ -24,9 +24,6 @@ public sealed class VcsController : IDisposable
     /// <summary>The window's work under way, which a push, update, fetch or commit shows itself in from its first moment
     /// until it ends: null with no window to show it in.</summary>
     public ActionWork? Work { get; set; }
-
-    /// <summary>The open files, their change bars, diffs and blame.</summary>
-    private readonly TrackedFiles files;
 
     /// <summary>The files as the last commit has them; null while the window has no working tree.</summary>
     private GitBaseTexts? texts;
@@ -249,6 +246,12 @@ public sealed class VcsController : IDisposable
     /// <summary>Raised when the branch or the changed files have been read again.</summary>
     public event EventHandler? Changed;
 
+    private void SayChanged()
+    {
+        Changed?.Invoke(this, EventArgs.Empty);
+        SayDiskLooked();
+    }
+
     /// <summary>How many reads of the status have begun, and how many of them waited for <see cref="ReadPause"/> first.</summary>
     public long StatusReads => readsBegun;
 
@@ -256,19 +259,19 @@ public sealed class VcsController : IDisposable
 
     /// <summary>How many times git has been asked for last-commit texts: once for all the open files together when HEAD
     /// moves, once for each file looked at since, and never by a refresh that finds HEAD where it was.</summary>
-    public int HeadReads => files.Reads;
+    public int HeadReads => Files.Reads;
 
     /// <summary>How many times an open file's text has been compared with its last commit's: once after each pause in
     /// typing and each new last-commit text, never again for a popup, a rollback or a diff of the text its bars are of.</summary>
-    public int Comparisons => files.Comparisons;
+    public int Comparisons => Files.Comparisons;
 
     /// <summary>The most memory one comparison has taken, in bytes allocated on its thread: a few times the file's text,
     /// however much of it differs.</summary>
-    public long LargestComparison => files.LargestComparison;
+    public long LargestComparison => Files.LargestComparison;
 
     /// <summary>The memory the latest comparison took, in bytes allocated on its thread: after the first of a text, a
     /// reference a line and the lines changed since the one before.</summary>
-    public long LastComparison => files.LastComparison;
+    public long LastComparison => Files.LastComparison;
 
     /// <summary>Raised after the whole tree was read again, as after a commit, a checkout or an update, when the
     /// history may have moved too (a save alone changes only the files).</summary>
@@ -356,11 +359,10 @@ public sealed class VcsController : IDisposable
     /// none, they stay, said so.</summary>
     public Func<Words, IReadOnlyList<string>, Task<IReadOnlyList<Words>>>? MoveToTrash { get; set; }
 
-    public VcsController()
-    {
-        // The status is read again before the blame of what was saved.
-        files = new TrackedFiles(() => IdeErrors.Observe(ReadAsync()));
-    }
+    /// <summary>The status is read again before the blame of what was saved.</summary>
+    private protected override void Saved() => IdeErrors.Observe(ReadAsync());
+
+    public override string? RootOf(string path) => git is { } repository && PathNames.Within(path, repository.Root) ? repository.Root : null;
 
     /// <summary>Done once the folder last opened is known to be in a working tree or not, so a question asked straight
     /// after a folder opens waits for that rather than hearing there is none.</summary>
@@ -424,7 +426,7 @@ public sealed class VcsController : IDisposable
     private void CompareWith(Git? repository)
     {
         texts = repository is null ? null : new GitBaseTexts(repository);
-        files.CompareWith(texts);
+        Files.CompareWith(texts);
         noneRead = false;
     }
 
@@ -485,12 +487,18 @@ public sealed class VcsController : IDisposable
         opened++;
         leaving.Cancel();
         Unwatch();
-        files.DetachAll();
+        Files.DetachAll();
     }
 
     /// <summary>Why Create Git Repository cannot run, or null where it can: no folder is open, the folder is in a working
     /// tree already, or git refuses the one it is in or is not installed.</summary>
-    public Words? WhyNotCreate => lookIn is null ? Refusals.NoFolder : git is not null ? Refusals.InRepository : Refused;
+    public Words? WhyNotCreate => lookIn is null ? Refusals.NoFolder : git is not null ? Refusals.InRepository : Refused ?? KeptElsewhere?.Invoke();
+
+    /// <summary>What else keeps the open folder's versions, in words that refuse Git a repository there; null where nothing does.</summary>
+    public Func<Words?>? KeptElsewhere { get; set; }
+
+    /// <summary>Done once <see cref="KeptElsewhere"/> knows, which a folder just opened may still be looked through for.</summary>
+    public Func<Task>? ElsewhereKnown { get; set; }
 
     /// <summary>Create Git Repository: the open folder made a working tree and read as it is when a folder opens, given
     /// first the .gitignore every repository Passenger makes is given where it has none (<see cref="RepositoryFiles.GitIgnoreAsync"/>),
@@ -512,6 +520,11 @@ public sealed class VcsController : IDisposable
         }
         using Working? held = work;
         using IDisposable busy = BackgroundWork.Scope();
+        await (ElsewhereKnown?.Invoke() ?? Task.CompletedTask);
+        if (KeptElsewhere?.Invoke() is { } kept)
+        {
+            return Report(false, kept);
+        }
         bool wrote = false;
         Words? unwritten = null;
         if (!ignoring)
@@ -720,9 +733,9 @@ public sealed class VcsController : IDisposable
             if (taken)
             {
                 noneRead = true;
-                files.ReadAgain();
+                Files.ReadAgain();
             }
-            Changed?.Invoke(this, EventArgs.Empty);
+            SayChanged();
             if (history)
             {
                 Refreshed?.Invoke(this, EventArgs.Empty);
@@ -816,14 +829,14 @@ public sealed class VcsController : IDisposable
             if (committed.Revision != status.Head)
             {
                 committed.HeadMoved(status.Head, status.Changes);
-                files.ReadAgain();
+                Files.ReadAgain();
             }
             else
             {
-                files.ReadAgain(committed.TakeRenames(status.Changes, files.Read));
+                Files.ReadAgain(committed.TakeRenames(status.Changes, Files.Read));
             }
         }
-        Changed?.Invoke(this, EventArgs.Empty);
+        SayChanged();
         if (!history)
         {
             return;
@@ -934,37 +947,29 @@ public sealed class VcsController : IDisposable
         ? git is { } held && PathNames.Same(tree.Root, held.Root) && PathNames.Same(tree.GitDir, held.GitDir)
         : git is null && found.Refused == Refused && found.Missing == GitMissing;
 
-    /// <summary>Starts showing a file's change bars, worked out again as it is edited.</summary>
-    public void Attach(OpenDocument document) => files.Attach(document);
-
-    public void Detach(OpenDocument document) => files.Detach(document);
-
     /// <summary>A file's one blame, which its annotations and its signposts' authors read, line by line as its text stands,
     /// or null while it has none (<see cref="TrackedFiles.BlameOf"/>).</summary>
-    public IReadOnlyList<BlameLine>? BlameOf(OpenDocument document) => files.BlameOf(document);
+    public IReadOnlyList<BlameLine>? BlameOf(OpenDocument document) => Files.BlameOf(document);
 
     /// <summary>Raised on the window's thread as a file's blame lands.</summary>
     public event EventHandler<OpenDocument>? Blamed
     {
-        add => files.Blamed += value;
-        remove => files.Blamed -= value;
+        add => Files.Blamed += value;
+        remove => Files.Blamed -= value;
     }
 
     /// <summary>Has a file blamed and kept so while its signposts want its authors, or lets go of that.</summary>
-    public void WantBlame(OpenDocument document, bool wanted) => files.WantBlame(document, wanted);
+    public void WantBlame(OpenDocument document, bool wanted) => Files.WantBlame(document, wanted);
 
     /// <summary>Whether a file's annotations are open, its blame shown or on its way.</summary>
-    public bool IsAnnotated(OpenDocument document) => files.IsAnnotated(document);
+    public bool IsAnnotated(OpenDocument document) => Files.IsAnnotated(document);
 
     /// <summary>Annotate with Git Blame, until <see cref="CloseAnnotations"/>. False, with nothing shown, when Git does not
     /// track the file.</summary>
-    public Task<bool> AnnotateAsync(OpenDocument document) => files.AnnotateAsync(document);
-
-    /// <summary>Close Annotations: the gutter's column goes.</summary>
-    public void CloseAnnotations(OpenDocument document) => files.CloseAnnotations(document);
+    public Task<bool> AnnotateAsync(OpenDocument document) => Files.AnnotateAsync(document);
 
     /// <summary>Every annotated file's labels made again in the language put in force.</summary>
-    public void FollowLanguage() => files.FollowLanguage();
+    public void FollowLanguage() => Files.FollowLanguage();
 
     /// <summary>Why the last commit cannot be amended now: git amends none while a merge or a cherry-pick is under way, until
     /// it is committed or aborted; null where it can be.</summary>
@@ -2601,25 +2606,12 @@ public sealed class VcsController : IDisposable
         }
     }
 
-    /// <summary>Back from another program, the open files take what was written to them meanwhile as
-    /// <see cref="ReloadOpenFiles"/> would, but read off the window's thread and only where a file's length or time moved
-    /// (<see cref="OpenDocument.TakeDiskTextAsync"/>): read on that thread, every open file would hold the window as it
-    /// comes back, on Windows long enough for a click on the taskbar to restore it to be refused.</summary>
-    public void TakeOpenFilesFromDisk()
-    {
-        UiThread.Check();
-        foreach (OpenDocument document in files.Documents.Where(d => d.HoldsText))
-        {
-            IdeErrors.Observe(document.TakeDiskTextAsync(CancellationToken.None));
-        }
-    }
-
     /// <summary>The open files take their text from disk again where something else changed it and they have no
     /// unsaved changes. A preview, with no text, is decoded again only when the folder watcher hears its file change.</summary>
     public void ReloadOpenFiles()
     {
         UiThread.Check();
-        foreach (OpenDocument document in files.Documents.Where(d => d.HoldsText))
+        foreach (OpenDocument document in Files.Documents.Where(d => d.HoldsText))
         {
             document.Reload();
         }
@@ -2736,7 +2728,7 @@ public sealed class VcsController : IDisposable
     {
         try
         {
-            return File.Exists(path) ? FileText.Load(path, files.Documents.FirstOrDefault(d => d.Path == path)?.Encoding) : null;
+            return File.Exists(path) ? FileText.Load(path, Files.Documents.FirstOrDefault(d => d.Path == path)?.Encoding) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -2851,11 +2843,7 @@ public sealed class VcsController : IDisposable
 
     /// <summary>A file's text as the last commit has it, or null when it has none (new, or outside the tree) or it is
     /// binary there (<see cref="TrackedFiles.StoredAsync"/>).</summary>
-    public async Task<string?> HeadTextAsync(string path) => (await files.StoredAsync(path))?.Text;
-
-    /// <summary>Whether git stores a file's lines alike whichever of LF and CRLF ends them, as it stores the last commit's
-    /// (<see cref="Git.BreaksStoredAlikeAsync"/>).</summary>
-    public Task<bool> BreaksStoredAlikeAsync(string path) => files.BreaksStoredAlikeAsync(path);
+    public Task<string?> HeadTextAsync(string path) => StoredTextAsync(path);
 
     /// <summary>Whether git stores a file's lines alike whichever of LF and CRLF ends them, as it stores a revision's
     /// <paramref name="version"/> of it, which it has at <paramref name="stored"/>.</summary>
@@ -2864,14 +2852,6 @@ public sealed class VcsController : IDisposable
         UiThread.Check();
         return git is { } repository && version.Stored is { } text && await repository.BreaksStoredAlikeAsync(revision, [stored], path, text);
     }
-
-    /// <summary>How a file's bytes differ from the last commit's where either is binary, which have no lines to compare;
-    /// null where both are text, or the file is in neither.</summary>
-    public Task<BinaryChange?> BinaryChangeAsync(string path) => files.BinaryChangeAsync(path);
-
-    /// <summary>How a file's encoding or byte order mark differs from the last commit's, in words, the open file's as its
-    /// save would write it; null where both are stored alike, or either is missing or binary.</summary>
-    public Task<Words?> EncodingChangeAsync(string path) => files.EncodingChangeAsync(path);
 
     /// <summary>A file as a revision has it, read in the open file's encoding, or null when the revision has no such
     /// file.</summary>
@@ -2882,7 +2862,7 @@ public sealed class VcsController : IDisposable
         {
             return null;
         }
-        System.Text.Encoding? encoding = files.EncodingOf(readAs);
+        System.Text.Encoding? encoding = Files.EncodingOf(readAs);
         return await TrackedFiles.ReadAsync(repository.StoredAtAsync(revision, [path]), encoding, readAs);
     }
 
@@ -2901,7 +2881,7 @@ public sealed class VcsController : IDisposable
     public void Moved(string from, string to)
     {
         texts?.Moved(from, to);
-        files.Forget();
+        Files.Forget();
         if (git is not { } repository)
         {
             return;
@@ -2960,14 +2940,6 @@ public sealed class VcsController : IDisposable
     /// <summary>Where a file is in the last commit: where it is, unless it was renamed or moved since
     /// (<see cref="GitBaseTexts.Origin"/>).</summary>
     public string Origin(string path) => texts?.Origin(path) ?? path;
-
-    /// <summary>An open file's text as it is now compared with the last commit's, or null when that has no such file or the
-    /// file is open as its bytes; what its change bars came from where they are of this text.</summary>
-    public Task<FileDiff?> DiffAsync(OpenDocument document) => files.DiffAsync(document);
-
-    /// <summary>A changed file's text compared with the last commit's: its open text where it is open, else what the disk
-    /// holds, a side with no text (new, gone, binary, unreadable) empty.</summary>
-    public Task<FileDiff> WorkingDiffAsync(string path) => files.WorkingDiffAsync(path);
 }
 
 /// <summary>A conflicted file's versions as the merge window shows them: the one both sides came from, yours (left) and

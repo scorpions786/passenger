@@ -596,3 +596,7 @@ takes it off by that character); never …… or ...
 | display (X's, which a window opens on); desktop session; X forwarding | X 显示; 桌面会话; X 转发 |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | 类图 |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | 分区 |  | MapWords, KindCompartment |
+| personal access token | 个人访问令牌 |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | 服务器工作区; 挂起的更改 |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | 签入; 签出; 变更集 |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | 集合 |  | TfvcAppWords, NoAddress |

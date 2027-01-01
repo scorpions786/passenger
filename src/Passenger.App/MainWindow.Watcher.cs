@@ -282,6 +282,7 @@ public partial class MainWindow
         {
             IdeErrors.Observe(session.Vcs.FolderChangedAsync(changes.Git || changes.Lost, changes.Paths, changes.Lost));
         }
+        session.Tfvc.FolderChanged(changes);
         // Another repository the folder holds hears what changed under its top, its own Git's folder among it.
         foreach (VcsController other in session.Others)
         {

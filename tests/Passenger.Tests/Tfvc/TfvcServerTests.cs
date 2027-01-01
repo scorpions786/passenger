@@ -248,7 +248,13 @@ public class TfvcServerTests
         released.SetResult();
         Assert.All(await Task.WhenAll([sent, .. waiting]), lost => Assert.Equal((TfvcFailureKind.Lost, false), (lost.Kind, lost.MayHaveRun)));
         Assert.Equal(3, tfvc.FailedLogOns);
-        Assert.Equal(TfvcFailureKind.SignInRefused, (await RefusedAsync(other)).Kind);
+
+        // Nor does what is asked for later, by any of the sign-in's connections, until the person asks for it to go again.
+        using TfvcConnection later = Connection(tfvc, wrong, theirs);
+        Assert.All(await Task.WhenAll(RefusedAsync(other), RefusedAsync(beside), RefusedAsync(later)), unsent => Assert.Equal((TfvcFailureKind.Lost, false), (unsent.Kind, unsent.MayHaveRun)));
+        Assert.Equal(3, tfvc.FailedLogOns);
+        later.SendAgain();
+        Assert.Equal(TfvcFailureKind.SignInRefused, (await RefusedAsync(beside)).Kind);
         Assert.Equal(4, tfvc.FailedLogOns);
     }
 
@@ -279,7 +285,8 @@ public class TfvcServerTests
     public async Task A_question_out_as_its_connection_closes_ends_with_it_and_not_with_a_sign_in_tried_beside_it()
     {
         await using StandInTfvc tfvc = Shop(StandInSignIn.Token(Token));
-        TfvcSignIns signIns = new(TestFolders.Create("signins"));
+        string kept = TestFolders.Create("signins");
+        TfvcSignIns signIns = new(kept);
         using TfvcConnection closing = Connection(tfvc, signIns: signIns);
         using TfvcConnection beside = Connection(tfvc, signIns: signIns);
         TfvcServer server = await TfvcServer.ConnectAsync(closing, Cancel);
@@ -299,9 +306,33 @@ public class TfvcServerTests
         Assert.Equal(TfvcFailureKind.Lost, (await Assert.ThrowsAsync<TfvcFailure>(() => tried)).Kind);
 
         // Had the question ended only with the attempt, that would have been given up by now, and nobody told of its refusal.
+        Task settled = closing.SettledAsync();
+        Assert.False(settled.IsCompleted, "A process that waits for its sign-ins ends before the server answered this one");
         held.Dispose();
+        await settled;
+        Assert.True(new TfvcSignIns(kept).Refused(closing.Collection, TfvcCredentials.Token(Token, Saved).Who), "The next start sends the refused sign-in again");
         Assert.Equal(TfvcFailureKind.SignInRefused, (await next).Kind);
         Assert.Equal(2, tfvc.FailedLogOns);
+    }
+
+    [Fact]
+    public async Task A_sign_in_that_waited_its_turn_is_not_sent_for_a_folder_trusted_no_longer()
+    {
+        await using StandInTfvc tfvc = Shop(StandInSignIn.Token(Token));
+        TfvcSignIns signIns = new(null);
+        bool trusted = true;
+        using TfvcConnection first = Connection(tfvc, signIns: signIns);
+        using TfvcConnection second = Connection(tfvc, TfvcCredentials.Token(Token, Saved.AddDays(1)), signIns, () => trusted);
+        StandInHeldAnswer held = tfvc.Hold("Connect");
+        Task<TfvcServer> signing = TfvcServer.ConnectAsync(first, Cancel);
+        await held.Reached;
+        Task<TfvcServer> waiting = TfvcServer.ConnectAsync(second, Cancel);
+        trusted = false;
+        held.Dispose();
+        await signing;
+        int asked = tfvc.Asked.Count;
+        Assert.Equal(TfvcFailureKind.Untrusted, (await Assert.ThrowsAsync<TfvcFailure>(() => waiting)).Kind);
+        Assert.Equal(asked, tfvc.Asked.Count);
     }
 
     [Fact]
@@ -425,7 +456,7 @@ public class TfvcServerTests
         {
             // The account is one for the whole server, so another of its collections, asked by any Passenger, isn't sent it.
             Uri another = new(tfvc.Collection, "../Another/");
-            foreach (TfvcSignIns known in (TfvcSignIns[])[signIns, new(kept)])
+            foreach (TfvcSignIns known in (TfvcSignIns[])[signIns, new(kept), new(kept, keeps: false)])
             {
                 using TfvcConnection beside = new(another, account, known, () => true, overHttp: true);
                 Assert.Equal(TfvcFailureKind.SignInRefused, await KindAsync(beside));
@@ -433,6 +464,13 @@ public class TfvcServerTests
             Assert.Equal(1, tfvc.FailedLogOns);
             string[] files = Directory.GetFiles(kept);
             Assert.DoesNotContain(files, file => (file + File.ReadAllText(file)).Contains("ben", StringComparison.OrdinalIgnoreCase));
+
+            // One nobody is at reads what others keep and writes nothing of its own, sending a refused account once all the same.
+            string read = TestFolders.Create("signins-read");
+            using TfvcConnection unkept = Connection(tfvc, account, new TfvcSignIns(read, keeps: false), overHttp: true);
+            Assert.Equal([TfvcFailureKind.SignInRefused, TfvcFailureKind.SignInRefused], [await KindAsync(unkept), await KindAsync(unkept)]);
+            Assert.Equal(2, tfvc.FailedLogOns);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(read));
         }
     }, row => $"{row.Name} by {string.Join(" or ", row.Ways)}");
 
@@ -473,6 +511,7 @@ public class TfvcServerTests
         tfvc.Drop(StandInTfvc.RefusedSignIn, StandInDrop.After);
         Assert.Equal(TfvcFailureKind.Lost, (await Assert.ThrowsAsync<TfvcFailure>(() => server.SettingsAsync(Cancel))).Kind);
         Assert.Equal(2, tfvc.FailedLogOns);
+        connection.SendAgain();
         tfvc.Drop(StandInTfvc.RefusedSignIn, StandInDrop.After);
         Assert.Equal(TfvcFailureKind.Lost, (await Assert.ThrowsAsync<TfvcFailure>(() => server.DownloadAsync(file, Stream.Null, null, Cancel))).Kind);
         Assert.Equal(3, tfvc.FailedLogOns);
@@ -939,9 +978,10 @@ public class TfvcServerTests
         await using StandInTfvc tfvc = Shop(StandInSignIn.Token(Token));
         using TfvcConnection connection = Connection(tfvc);
 
-        // The first answer a sign-in gets among them: it refuses nobody.
+        // The first answer a sign-in gets among them refuses nobody, though the person may have to ask for it to go again.
         tfvc.AnswerOnce("Connect", row.Status, row.Body, row.Type, row.Headers);
         Assert.Equal(row.Kind, await KindAsync(connection));
+        connection.SendAgain();
         TfvcServer server = await TfvcServer.ConnectAsync(connection, Cancel);
         tfvc.AnswerOnce("QueryWorkspaces", row.Status, row.Body, row.Type, row.Headers);
         TfvcFailure read = await Assert.ThrowsAsync<TfvcFailure>(() => server.WorkspacesAsync(User, null, Cancel));

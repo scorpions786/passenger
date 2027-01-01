@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">Ce que fait l’extraction d’une branche ou d’un commit avec les modifications pas encore commitées : on vous le demande, ou elles sont emportées, ou remisées, puis réappliquées quand la branche sur laquelle elles ont été laissées est de nouveau extraite, ou laissées dans la liste des remises. Si la branche extraite modifie un fichier qu’elles modifient aussi, git ne peut pas les emporter, et on vous le demande. Ne plus demander dans la question définit ce paramètre. L’extraction par un agent les emporte, sauf s’il demande une remise.</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">Afficher les espaces de travail serveur TFVC</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Un aperçu : un dossier d’un espace de travail serveur TFVC affiche ses modifications en attente, ce qui a changé dans ses fichiers et leur historique. Passenger n’y change rien : il n’extrait rien, n’archive rien et ne récupère rien. Il n’interroge qu’un serveur auquel vous vous êtes connecté, et seulement pour un dossier que vous approuvez.</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">« Émettre des signaux sonores » est réglé sur « Jamais »</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">extraire extraction changer basculer branche révision modifications non commitées locales remiser remise abandonner emporter conserver contrôle de version</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops contrôle de version espace de travail archiver extraire archivage extraction modifications en attente ensemble de modifications</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

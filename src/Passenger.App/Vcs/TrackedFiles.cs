@@ -323,6 +323,21 @@ internal sealed class TrackedFiles(Action saved)
         return read.Version;
     }
 
+    /// <summary>Why a file's stored text could not be read, null where it was or the file has none: what has no stored text
+    /// is new, and one whose text is not known is not.</summary>
+    public async Task<Words?> WhyUnreadAsync(string path)
+    {
+        UiThread.Check();
+        Task<FileVersion?> version = StoredAsync(path);
+        BaseText? text = texts.GetValueOrDefault(path)?.Text;
+        await version;
+        return text is null ? null : await text.Unread;
+    }
+
+    /// <summary>The files whose stored texts could not be read, to be read again once they may be.</summary>
+    public IReadOnlyList<string> Unread =>
+        [.. texts.Where(t => t.Value.Text.Unread is { IsCompletedSuccessfully: true } told && told.Result is not null).Select(t => t.Key)];
+
     /// <summary>Whether the file's lines are stored alike whichever of LF and CRLF ends them, as its stored text is
     /// (<see cref="IBaseTexts.BreaksStoredAlikeAsync"/>): asked once of that text as read, until it moves or the open file's
     /// encoding changes, never of an edit.</summary>
@@ -354,6 +369,7 @@ internal sealed class TrackedFiles(Action saved)
         (IBaseTexts? of, BaseText? text) = (bases, texts.GetValueOrDefault(path)?.Text);
         await version;
         StoredBytes? stored = text is null ? null : await text.Bytes;
+        await RefuseUnreadAsync(text);
         return stored is { IsBinary: true } ? await of!.BinaryChangeAsync(path, text!) : await Git.BinaryChangeAsync(stored?.Text, path);
     }
 
@@ -438,9 +454,20 @@ internal sealed class TrackedFiles(Action saved)
         {
             return diff;
         }
-        string stored = (await StoredAsync(path))?.Text ?? string.Empty;
+        Task<FileVersion?> version = StoredAsync(path);
+        BaseText? read = texts.GetValueOrDefault(path)?.Text;
+        string stored = (await version)?.Text ?? string.Empty;
+        await RefuseUnreadAsync(read);
         TextSnapshot text = Holding(path)?.Text.Snapshot ?? await BackgroundWork.Run(() => Editors.EditorArea.Read(path)) ?? TextSnapshot.From(string.Empty);
         return await BackgroundWork.Run(() => FileDiff.Compare(stored, text));
+    }
+
+    private static async Task RefuseUnreadAsync(BaseText? text)
+    {
+        if (text is not null && await text.Unread is { } why)
+        {
+            throw new RefusedOperationException(why);
+        }
     }
 
     private async Task<FileDiff> CompareAsync(string stored, FileDiff? earlier, TextSnapshot text)

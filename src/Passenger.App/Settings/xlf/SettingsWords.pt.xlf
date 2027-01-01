@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">O que fazer check-out de um branch ou commit faz com as alterações ainda sem commit: você é consultado, ou elas são levadas junto, ou vão para o stash e são aplicadas de novo quando o branch em que ficaram recebe check-out outra vez, ou ficam na lista de stash. Quando o branch que recebe check-out altera um arquivo que elas também alteram, o git não consegue levá-las, e você é consultado. Não perguntar novamente, na pergunta, define isso. O check-out feito por um agente as leva junto, a menos que ele peça um stash.</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">Mostrar espaços de trabalho do servidor TFVC</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">Uma versão prévia: uma pasta de um espaço de trabalho do servidor TFVC mostra suas alterações pendentes, o que mudou nos arquivos dela e o histórico deles. O Passenger não altera nada lá: não faz check-out nem check-in e não obtém nada. Ele só consulta um servidor em que você entrou, e só para uma pasta em que você confia.</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">“Reproduzir sinais sonoros” está como Nunca</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">check-out fazer check-out trocar branch revisão alterações sem commit modificações locais stash descartar levar manter inteligente</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops controle de versão espaço de trabalho check-in check-out alterações pendentes conjunto de alterações</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

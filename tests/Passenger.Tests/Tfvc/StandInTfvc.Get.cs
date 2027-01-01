@@ -47,7 +47,7 @@ public sealed partial class StandInTfvc
     {
         const int Overwrite = 1, All = 2, Preview = 4, NoAutoResolve = 16;
         NoFilters(asked);
-        StandInWorkspace workspace = Workspace(asked);
+        StandInWorkspace workspace = Modelled(asked);
         int given = Options(asked, "options", Overwrite | All | Preview | NoAutoResolve);
         int left = Int(asked, "maxResults") is var most and > 0 ? most : int.MaxValue;
         if (left < int.MaxValue && (given & All) != 0)
@@ -204,24 +204,25 @@ public sealed partial class StandInTfvc
     /// <summary>Holds what a workspace maps under a path as a changeset left it, for a test that starts from there.</summary>
     internal bool SetHeld(StandInWorkspace workspace, string serverPath, int version)
     {
-        foreach (StandInItem item in items.Values)
+        StandInPendIndex pending = new(workspace.Pends);
+        foreach (StandInItem item in items.Values.Where(item => StandInPaths.Under((item.At(version) ?? item.Latest).Path, serverPath)))
         {
-            StandInRevision? at = item.At(version);
-            string path = at?.Path ?? item.Latest.Path;
-            if (!StandInPaths.Under(path, serverPath))
-            {
-                continue;
-            }
-            if (at is { DeletionId: 0 } && workspace.LocalFor(workspace.TargetOf(path)) is { } local)
-            {
-                workspace.Rows[item.Id] = new StandInHeldRow(item, at.Changeset, local);
-            }
-            else
-            {
-                workspace.Rows.Remove(item.Id);
-            }
+            Hold(workspace, pending, item, version);
         }
         return true;
+    }
+
+    /// <summary>Holds one item as a changeset left it; no more where it wasn't there then, or stands nowhere.</summary>
+    private static void Hold(StandInWorkspace workspace, StandInPendIndex pending, StandInItem item, int version)
+    {
+        if (item.At(version) is { DeletionId: 0 } at && workspace.LocalFor(pending.TargetOf(at.Path)) is { } local)
+        {
+            workspace.Rows[item.Id] = new StandInHeldRow(item, at.Changeset, local);
+        }
+        else
+        {
+            workspace.Rows.Remove(item.Id);
+        }
     }
 
     private XElement QueryConflicts(XElement asked)

@@ -2752,6 +2752,21 @@
         <target state="translated" state-qualifier="leveraged-mt">Stash’i Uygula…</target>
         <note>The title of the action app.vcs.unstash, as the menus, Find Action and its tips show it.</note>
       </trans-unit>
+      <trans-unit id="SignInToTfvc">
+        <source>Sign In to TFVC Server…</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC Sunucusunda Oturum Aç…</target>
+        <note>The title of the action app.vcs.signInToTfvc, as the Git menu, Find Action and its tips show it: signs in to a server of Team Foundation Version Control.</note>
+      </trans-unit>
+      <trans-unit id="TryTfvcAgain">
+        <source>Try TFVC Sign-in Again</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC Oturumunu Yeniden Dene</target>
+        <note>The title of the action app.vcs.tryTfvcAgain, as Find Action and its tips show it: lets a TFVC server that refused the sign-in be asked with it again.</note>
+      </trans-unit>
+      <trans-unit id="ShowPendingChanges">
+        <source>Pending Changes</source>
+        <target state="translated" state-qualifier="leveraged-mt">Bekleyen Değişiklikler</target>
+        <note>The title of the action app.vcs.showPendingChanges, as the Git menu and Find Action show it, and of the Commit window's tab it opens: the changes pending in the folder's TFVC workspaces.</note>
+      </trans-unit>
       <trans-unit id="CloneRepository">
         <source>Clone Repository…</source>
         <target state="translated" state-qualifier="leveraged-mt">Depoyu Klonla…</target>

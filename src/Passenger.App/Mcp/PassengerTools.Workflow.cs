@@ -34,6 +34,10 @@ public sealed partial class PassengerTools
         "text when it is open (unsaved changes included), else the file on disk, then what the index holds apart.")]
     public Task<object> VcsStatus(string? path = null, CancellationToken cancel = default) => OnUi<object>(cancel, async () =>
     {
+        if (await WorkspacesAsync(path) is ({ Count: > 0 } workspaces, var within))
+        {
+            return await TfvcStatusAsync(workspaces, within, cancel);
+        }
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         // Read now, so a rename made a moment ago is measured from where the file was.
@@ -107,6 +111,7 @@ public sealed partial class PassengerTools
         "rebase.")]
     public Task<string> VcsResolve(string path, string? take = null, string? text = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
+        await GitAloneAsync(McpTools.VcsResolve);
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         await vcs.RefreshAsync();
@@ -131,27 +136,19 @@ public sealed partial class PassengerTools
     private async Task<string> VcsDiffAsync(string full, CancellationToken cancel)
     {
         FileChange? change = Session.Vcs.Changes.FirstOrDefault(c => PathNames.Same(c.Path, full));
-        string name = Named(full);
+        string name = DiffName(full);
         // A renamed file's diff names where it was as well as where it is.
-        string? from = change?.From is { } origin ? Named(origin) : null;
+        string? from = change?.From is { } origin ? DiffName(origin) : null;
         // Git's own words for a change of mode come first, as its diff says it.
         string? mode = change?.Mode?.Unified;
-        if (await Session.Vcs.BinaryChangeAsync(full) is { } binary)
+        (bool binary, string?[] said) = await DiffedAsync(Session.Vcs, full, change?.From, cancel);
+        if (binary)
         {
-            return Joined(mode, binary.Same ? null : binary.Unified(name, from));
+            return Joined([mode, .. said]);
         }
-        // A side with no file (one new since the last commit, or one deleted) is /dev/null, as git names it.
-        string? head = await Session.Vcs.HeadTextAsync(full);
-        string? encoding = (await Session.Vcs.EncodingChangeAsync(full))?.English;
-        bool breaksAlike = await Session.Vcs.BreaksStoredAlikeAsync(full);
-        Passenger.App.Editors.OpenTexts texts = Editors.Texts();
-        // Reading and comparing a large file would hold the person's window: the thread pool does both.
-        (string diff, string? separators) = await BackgroundWork.Run(() =>
-        {
-            string? mine = texts.Text(full) ?? (File.Exists(full) ? string.Empty : null);
-            return (LineDiff.Unified(head, mine, name, from, carriageReturns: !breaksAlike), LineDiff.SeparatorChanges(head ?? string.Empty, mine ?? string.Empty, breaksAlike)?.English);
-        }, cancel);
         // What git's index holds of it, where it holds a change the person or a tool staged.
+        string? head = await Session.Vcs.StoredTextAsync(full);
+        bool breaksAlike = await Session.Vcs.BreaksStoredAlikeAsync(full);
         string? staged = change is { HoldsStaged: true } && await Session.Vcs.IndexTextAsync(full) is { } index
             ? await BackgroundWork.Run(() => LineDiff.Unified(head, index, name, from, carriageReturns: !breaksAlike), cancel) : null;
         await Session.HeldBack.ReadAgainAsync();
@@ -162,12 +159,36 @@ public sealed partial class PassengerTools
                 $"Held back in the Commit window, left out of a commit naming no file: {Plural.Listed([.. part.Select(PartialCommit.Placed)])}",
             _ => "Held back whole in the Commit window, left out of a commit naming no file",
         };
-        return Joined(held, mode, encoding, separators, diff.Length == 0 ? null : diff, staged is { Length: > 0 } ? $"Staged, git's index against the last commit:\n{staged}" : null);
-
-        string Named(string path) => Session.Folder is { } folder && PathNames.Relative(path, folder) is { } below ? below : path;
-
-        static string Joined(params string?[] parts) => parts.OfType<string>().ToArray() is { Length: > 0 } said ? string.Join('\n', said) : "No changes";
+        return Joined([held, mode, .. said, staged is { Length: > 0 } ? $"Staged, git's index against the last commit:\n{staged}" : null]);
     }
+
+    /// <summary>A file compared with the version it is of, each thing that differs in words, null where that does not: its
+    /// bytes alone where either is binary, else its encoding, its line separators and its lines as a unified diff.</summary>
+    private async Task<(bool Binary, string?[] Said)> DiffedAsync(VersionedFolder versioned, string full, string? origin, CancellationToken cancel)
+    {
+        string name = DiffName(full);
+        string? from = origin is null ? null : DiffName(origin);
+        if (await versioned.BinaryChangeAsync(full) is { } binary)
+        {
+            return (true, [binary.Same ? null : binary.Unified(name, from)]);
+        }
+        // A side with no file (one new since that version, or one deleted) is /dev/null, as git names it.
+        string? stored = await versioned.StoredTextAsync(full);
+        string? encoding = (await versioned.EncodingChangeAsync(full))?.English;
+        bool breaksAlike = await versioned.BreaksStoredAlikeAsync(full);
+        Passenger.App.Editors.OpenTexts texts = Editors.Texts();
+        // Reading and comparing a large file would hold the person's window: the thread pool does both.
+        (string diff, string? separators) = await BackgroundWork.Run(() =>
+        {
+            string? mine = texts.Text(full) ?? (File.Exists(full) ? string.Empty : null);
+            return (LineDiff.Unified(stored, mine, name, from, carriageReturns: !breaksAlike), LineDiff.SeparatorChanges(stored ?? string.Empty, mine ?? string.Empty, breaksAlike)?.English);
+        }, cancel);
+        return (false, [encoding, separators, diff.Length == 0 ? null : diff]);
+    }
+
+    private string DiffName(string path) => Session.Folder is { } folder && PathNames.Relative(path, folder) is { } below ? below : path;
+
+    private static string Joined(IEnumerable<string?> parts) => parts.OfType<string>().ToArray() is { Length: > 0 } said ? string.Join('\n', said) : "No changes";
 
     [McpServerTool(Name = McpTools.VcsCommit, Title = "Commit", Destructive = true), Description(
         "Commits the paths given (a folder's, every change under it, new files too), else all changes but the unversioned and those held back (saved first), each staged file as the index holds it, with message; amend changes the " +
@@ -183,6 +204,7 @@ public sealed partial class PassengerTools
         {
             throw new ArgumentException("movesFirst is empty: it is the message of the moves' own commit", nameof(movesFirst));
         }
+        await GitAloneAsync(McpTools.VcsCommit);
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         await vcs.RefreshAsync();
@@ -343,12 +365,12 @@ public sealed partial class PassengerTools
     public Task<ModelContextProtocol.Protocol.CallToolResult> VcsLog(int count = 20, string? path = null, int? startLine = null, int? endLine = null,
         string? before = null, CancellationToken cancel = default) => OnUi(cancel, async () =>
     {
-        await Session.Vcs.Opened;
-        Git repository = Session.Vcs.Repository ?? throw new InvalidOperationException(Session.Vcs.NoRepository.English);
-        if (count < 1)
+        if (await WorkspacesAsync(path) is ({ Count: > 0 } workspaces, var within))
         {
-            throw new ArgumentException($"count is {Numbers.Said(count)}: vcs_log lists 1 or more", nameof(count));
+            return await TfvcLogAsync(workspaces, within, Counted(count), startLine is not null || endLine is not null, before, cancel);
         }
+        Git repository = Session.Vcs.Repository ?? throw new InvalidOperationException(Session.Vcs.NoRepository.English);
+        Counted(count);
         int most = Math.Min(count, 500);
         (int, int)? lines = (startLine, endLine) switch
         {
@@ -404,6 +426,8 @@ public sealed partial class PassengerTools
 
         static string ReadOn(VcsCommit last) => $"before {last.Hash} reads on";
 
+        static int Counted(int count) => count >= 1 ? count : throw new ArgumentException($"count is {Numbers.Said(count)}: vcs_log lists 1 or more", nameof(count));
+
         VcsCommit Commit(CommitInfo commit, IReadOnlyList<FileChange>? changes)
         {
             (IReadOnlyList<FileChange> listed, string? more) = changes is null ? ([], null)
@@ -431,6 +455,7 @@ public sealed partial class PassengerTools
         {
             throw new ArgumentException($"No changes '{changes}'; there are bring and stash", nameof(changes));
         }
+        await GitAloneAsync(McpTools.VcsCheckout);
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         // A branch named that git has not, nor a remote's of that name it would track, is said in words an agent goes on from.
@@ -479,6 +504,7 @@ public sealed partial class PassengerTools
         {
             throw new ArgumentException("A message names the stash push puts away: give action push, as list (the default) stashes nothing", nameof(message));
         }
+        await GitAloneAsync(McpTools.VcsStash);
         VcsController vcs = Session.Vcs;
         await vcs.Opened;
         if (vcs.Repository is null)

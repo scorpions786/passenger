@@ -42,5 +42,8 @@ public static class HiddenBanner
     /// <summary>The banner saying MSBuild reaches no node it starts, by what it says of why, in English.</summary>
     public const string Nodes = "nodes";
 
+    /// <summary>The banner asking to sign in to a TFVC server, by the collection and what it says, in English.</summary>
+    public const string Tfvc = "tfvc";
+
     public static string Key(string banner, string said) => $"{banner}:{said}";
 }

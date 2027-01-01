@@ -508,3 +508,7 @@ Microsoft's Turkish would not write.
 | display (X's, which a window opens on); desktop session; X forwarding | ekran; masaüstü oturumu; X yönlendirmesi |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | sınıf diyagramı |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | bölme |  | MapWords, KindCompartment |
+| personal access token | kişisel erişim belirteci |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | sunucu çalışma alanı; bekleyen değişiklikler |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | iade et; kullanıma al; değişiklik kümesi |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | koleksiyon |  | TfvcAppWords, NoAddress |

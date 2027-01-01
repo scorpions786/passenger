@@ -167,14 +167,21 @@ public sealed class CommitFolder(string key, string name, int depth, IReadOnlyLi
 /// for whether it goes in (changes in, new files out until chosen), a file unticked whole or in part under Held Back at the
 /// foot (kept for the repository, <see cref="HeldBack"/>), files in conflict above them under Merge Conflicts, with its
 /// Resolve link and no box; git's index moves no file nor box and a box never changes it, a file it holds changes of
-/// tagged staged and going in as staged (<see cref="VcsController.GoesInAsStaged"/>). Its Changes and Stashes tabs in the
-/// header (<see cref="Pages"/>); Amend, Sign-off (kept for the folder), whether and with which key this commit is signed
-/// (git's config, turned for one commit) and the message history, then the message (a merge's own while one is under
-/// way); Commit and Commit and Push. Group By | Directory lists each group's files under their folders, each folder with a
-/// box for every file under it. Double-click opens a file's diff or a conflicted file's merge; Rollback puts the chosen
-/// ones back. In a folder of no repository it shows its empty state alone.</summary>
+/// tagged staged and going in as staged (<see cref="VcsController.GoesInAsStaged"/>). Its tabs stand in the header
+/// (<see cref="Pages"/>), a third for a TFVC workspace's <see cref="PendingChangesView"/>; Amend, Sign-off (kept for the
+/// folder), whether and with which key this commit is signed (git's config, turned for one commit) and the message history,
+/// then the message (a merge's own while one is under way); Commit and Commit and Push. Double-click opens a file's diff or
+/// a conflicted file's merge; Rollback puts the chosen ones back. In a folder of no repository it shows its empty state.</summary>
 public sealed class CommitView : DockPanel, IOwnKeys
 {
+    /// <summary>What its tabs show: Git's changes with the commit's form, its stashes, a TFVC workspace's pending changes.</summary>
+    public enum Page
+    {
+        Changes,
+        Stashes,
+        Pending,
+    }
+
     /// <summary>A check box's box, as the theme draws one with no words.</summary>
     private const double CheckWidth = 20;
 
@@ -203,7 +210,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
     /// <summary>The groups and folders the person closed, by their keys, kept closed as the list is filled again.</summary>
     private readonly HashSet<string> closed = [];
     private readonly TreeList list;
-    private readonly ToolTabs.Strip<bool> pages = new();
+    private readonly ToolTabs.Strip<Page> pages = new();
 
     /// <summary>The repositories the folder holds, one tab each, while it holds more than one; the one chosen is listed.</summary>
     private readonly ToolTabs.Strip<VcsController> repositories = new();
@@ -214,6 +221,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
     private readonly Grid changes;
     private readonly StackPanel tools;
     private StashesView? stashes;
+    private PendingChangesView? pending;
     private readonly TextBox message;
     private readonly CheckBox amend;
     private readonly CheckBox signOff;
@@ -441,10 +449,11 @@ public sealed class CommitView : DockPanel, IOwnKeys
                 groupBy.Button,
             },
         };
-        pages.Add(false, ToolWindowWords.ChangesTab, name: "commitChangesTab");
-        pages.Add(true, ToolWindowWords.StashesTab, name: "commitStashesTab");
-        pages.Choice = false;
-        pages.Chosen += (_, shown) => ShowStashes(shown);
+        pages.Add(Page.Changes, ToolWindowWords.ChangesTab, name: "commitChangesTab");
+        pages.Add(Page.Stashes, ToolWindowWords.StashesTab, name: "commitStashesTab");
+        pages.Add(Page.Pending, ActionTitles.ShowPendingChanges, name: "commitPendingTab").IsVisible = false;
+        pages.Choice = Page.Changes;
+        pages.Chosen += (_, shown) => Show(shown);
         bar = new ToolFlow { Margin = new Thickness(Gaps.Small, Gaps.Hair), Children = { tools } };
         Border top = ToolBars.Top(bar);
         // The files first, so Tab goes from them to the form under them, whose message still takes the keys as the window shows.
@@ -490,6 +499,40 @@ public sealed class CommitView : DockPanel, IOwnKeys
         pagesShown.Children.Add(made);
         return made;
     }
+
+    /// <summary>The Pending Changes tab: the changes of the folder's TFVC workspaces; built as there first is one.</summary>
+    public PendingChangesView? Pending => pending;
+
+    /// <summary>The folder's TFVC workspaces, whose tab stands only while there is one, and is shown first in a folder of no
+    /// repository; <paramref name="made"/> is given the tab as it is built.</summary>
+    public void ShowWorkspaces(IReadOnlyList<TfvcController> open, Action<PendingChangesView> made)
+    {
+        bool had = pages[Page.Pending].IsVisible;
+        if (pending is null && open.Count > 0)
+        {
+            pending = new PendingChangesView { IsVisible = false };
+            pending.Tools.IsVisible = false;
+            pending.ActionRequested += (_, action) => ActionRequested?.Invoke(this, action);
+            bar.Children.Add(pending.Tools);
+            pagesShown.Children.Add(pending);
+            made(pending);
+        }
+        pages[Page.Pending].IsVisible = open.Count > 0;
+        pending?.Show(open);
+        if (open.Count == 0 && Shown is Page.Pending)
+        {
+            Show(Page.Changes);
+        }
+        else if (!had && open.Count > 0 && vcs.Repository is null)
+        {
+            Show(Page.Pending);
+        }
+        OfferRepository();
+    }
+
+    /// <summary>Offers Create Git Repository over an empty list where one can be made: not in a TFVC workspace.</summary>
+    private void OfferRepository() =>
+        placeholder.Offer(vcs.Repository is null && vcs.WhyNotCreate is null ? AppActions.CreateRepository : null, ActionTitles.CreateRepository);
 
     /// <summary>The repository whose changes are listed and committed.</summary>
     public VcsController Vcs => vcs;
@@ -563,25 +606,37 @@ public sealed class CommitView : DockPanel, IOwnKeys
         return repository.Changes.Count > 0 ? ToolWindowWords.RepositoryTabCounted(name, branch, repository.Changes.Count) : ToolWindowWords.RepositoryTab(name, branch);
     }
 
-    /// <summary>The Changes and Stashes tabs, for the window's header, where they give way as every header's tabs do.</summary>
+    /// <summary>The Changes, Stashes and Pending Changes tabs, for the window's header, where they give way as every header's tabs do.</summary>
     public Control Pages => pages;
 
     /// <summary>The Stashes tab's own toggle in the window's header.</summary>
-    public Avalonia.Controls.Primitives.ToggleButton StashesTab => pages[true];
+    public Avalonia.Controls.Primitives.ToggleButton StashesTab => pages[Page.Stashes];
 
-    /// <summary>Whether the Stashes tab is shown, else the changes and the commit's form.</summary>
-    public bool ShowsStashes => pages.Choice;
+    /// <summary>The Pending Changes tab's own toggle there, not shown while the folder is in no TFVC workspace.</summary>
+    public Avalonia.Controls.Primitives.ToggleButton PendingTab => pages[Page.Pending];
 
-    /// <summary>The Changes or the Stashes tab shown, with its toolbar's buttons.</summary>
-    public void ShowStashes(bool shown)
+    /// <summary>The tab shown.</summary>
+    public Page Shown => pages.Choice;
+
+    public bool ShowsStashes => Shown is Page.Stashes;
+
+    public void ShowStashes(bool shown) => Show(shown ? Page.Stashes : Page.Changes);
+
+    /// <summary>Shows a tab, with its toolbar's buttons.</summary>
+    public void Show(Page page)
     {
-        pages.Choice = shown;
-        changes.IsVisible = !shown;
-        tools.IsVisible = !shown;
-        if (shown || stashes is not null)
+        pages.Choice = page;
+        changes.IsVisible = page is Page.Changes;
+        tools.IsVisible = page is Page.Changes;
+        if (page is Page.Stashes || stashes is not null)
         {
-            Stashes.IsVisible = shown;
-            Stashes.Tools.IsVisible = shown;
+            Stashes.IsVisible = page is Page.Stashes;
+            Stashes.Tools.IsVisible = page is Page.Stashes;
+        }
+        if (pending is not null)
+        {
+            pending.IsVisible = page is Page.Pending;
+            pending.Tools.IsVisible = page is Page.Pending;
         }
     }
 
@@ -740,7 +795,8 @@ public sealed class CommitView : DockPanel, IOwnKeys
 
     /// <summary>Show Diff's keys, as the Commit window takes them (<see cref="AppActions.KeysIn"/>), ahead of what they run
     /// elsewhere while a file is chosen.</summary>
-    public bool TakesKey(KeyEventArgs e) => list.IsKeyboardFocusWithin && list.SelectedItem is CommitRow && AppActions.Presses(AppActions.ShowDiff, e);
+    public bool TakesKey(KeyEventArgs e) => pending?.TakesKey(e) == true
+        || (list.IsKeyboardFocusWithin && list.SelectedItem is CommitRow && AppActions.Presses(AppActions.ShowDiff, e));
 
     /// <summary>What a double-click or Enter opens: a conflicted file's merge, any other file's diff; a group or folder
     /// opens or closes.</summary>
@@ -805,6 +861,10 @@ public sealed class CommitView : DockPanel, IOwnKeys
     /// false where the choice is no file, or none comes after it that way.</summary>
     public bool StepChoice(int step)
     {
+        if (Shown is Page.Pending)
+        {
+            return pending!.StepChoice(step);
+        }
         CommitRow[] files = [.. rows.OfType<CommitRow>().Where(r => r.Change.Kind != ChangeKind.Conflicted)];
         int at = list.SelectedItem is CommitRow chosen ? Array.IndexOf(files, chosen) : -1;
         if (at < 0 || at + step < 0 || at + step >= files.Length)
@@ -1161,8 +1221,7 @@ public sealed class CommitView : DockPanel, IOwnKeys
             }
         }
         placeholder.Say(vcs.Repository is null ? vcs.NoRepository : ToolWindowWords.NoChanges);
-        bool creates = vcs.Repository is null && vcs.WhyNotCreate is null;
-        placeholder.Offer(creates ? AppActions.CreateRepository : null, ActionTitles.CreateRepository);
+        OfferRepository();
         placeholder.IsVisible = rows.Count == 0;
         // Nothing of the form can be used before there is a repository, and the window is its empty state's.
         form.IsVisible = vcs.Repository is not null;

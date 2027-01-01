@@ -542,3 +542,7 @@ uses for branch.
 | display (X's, which a window opens on); desktop session; X forwarding | schermo; sessione desktop; inoltro X |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | diagramma delle classi |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | compartimento |  | MapWords, KindCompartment |
+| personal access token | token di accesso personale |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | area di lavoro server; modifiche in sospeso |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | archiviare; estrarre; insieme di modifiche |  | SettingsWords, TfvcWords; Visual Studio's Italian, where Git's check out stays esegui il checkout |
+| collection (a TFVC server's set of projects) | raccolta |  | TfvcAppWords, NoAddress |

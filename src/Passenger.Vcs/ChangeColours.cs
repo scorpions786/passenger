@@ -15,22 +15,31 @@ public sealed class ChangeColours
     /// <summary>The latest reading's number, which every colour it found carries.</summary>
     private int reading;
 
+    /// <summary>The lists it took, which never change once given.</summary>
+    private IReadOnlyList<IChangedFile>[] taken = [];
+
     /// <summary>A file's colour, or null for one that did not change or was deleted, which no row shows.</summary>
     public ChangeKind? Of(string path) => colours.TryGetValue(path, out Colour held) ? held.Kind : null;
 
     /// <summary>Takes in the changes of each of <paramref name="repositories"/>, a file two list as the later one has it, and
-    /// answers the files whose colour differs from before, those that have none any more among them.</summary>
-    public IReadOnlySet<string> Take(IReadOnlyList<IReadOnlyList<FileChange>> repositories)
+    /// answers the files whose colour differs from before, those that have none any more among them. Lists it has taken
+    /// already are not gone through again.</summary>
+    public IReadOnlySet<string> Take(IReadOnlyList<IReadOnlyList<IChangedFile>> repositories)
     {
+        if (Taken(repositories))
+        {
+            return None;
+        }
+        taken = [.. repositories];
         reading++;
         HashSet<string>? differ = null;
         int listed = 0;
         for (int r = 0; r < repositories.Count; r++)
         {
-            IReadOnlyList<FileChange> changes = repositories[r];
+            IReadOnlyList<IChangedFile> changes = repositories[r];
             for (int i = 0; i < changes.Count; i++)
             {
-                FileChange change = changes[i];
+                IChangedFile change = changes[i];
                 if (change.Kind is ChangeKind.Deleted)
                 {
                     continue;
@@ -62,6 +71,18 @@ public sealed class ChangeColours
             }
         }
         return differ ?? None;
+    }
+
+    private bool Taken(IReadOnlyList<IReadOnlyList<IChangedFile>> lists)
+    {
+        for (int i = 0; i < lists.Count; i++)
+        {
+            if (i >= taken.Length || !ReferenceEquals(lists[i], taken[i]))
+            {
+                return false;
+            }
+        }
+        return lists.Count == taken.Length;
     }
 
     /// <summary>A file's colour, the one the reading before the latest to list it gave it, and that latest's number.</summary>

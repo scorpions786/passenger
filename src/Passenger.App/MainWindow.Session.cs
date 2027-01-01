@@ -62,7 +62,12 @@ public partial class MainWindow
         GodotHeadlessAtOpen = GodotHeadlessAtOpen,
         Unseen = Unseen,
         HeadStart = headStart,
+        TfvcAccounts = TfvcAccounts,
+        Clock = Clock,
     };
+
+    /// <summary>What the time is where a server is asked again after a while: the computer's, unless a test says otherwise.</summary>
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
 
     /// <summary>The opening of the folder the process was started on, begun before the window was built, which the first
     /// session of the window takes up (<see cref="SessionSetup.HeadStart"/>); a windowless Passenger's. None for a person's

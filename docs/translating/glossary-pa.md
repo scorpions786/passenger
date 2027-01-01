@@ -480,3 +480,7 @@ postposition after it. Where an argument's gender would change a verb, prefer a 
 | display (X's, which a window opens on); desktop session; X forwarding | ਡਿਸਪਲੇ; ਡੈਸਕਟਾਪ ਸੈਸ਼ਨ; X ਫਾਰਵਰਡਿੰਗ | translit | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | ਕਲਾਸ ਡਾਇਗ੍ਰਾਮ |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | ਖੰਡ |  | MapWords, KindCompartment |
+| personal access token | ਪਰਸਨਲ ਐਕਸੈਸ ਟੋਕਨ |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | ਸਰਵਰ ਵਰਕਸਪੇਸ; ਬਕਾਇਆ ਤਬਦੀਲੀਆਂ |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | ਚੈੱਕ-ਇਨ ਕਰੋ; ਚੈੱਕਆਊਟ ਕਰੋ; ਚੇਂਜਸੈੱਟ |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | ਕਲੈਕਸ਼ਨ |  | TfvcAppWords, NoAddress |

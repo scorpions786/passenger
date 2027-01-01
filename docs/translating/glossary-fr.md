@@ -614,3 +614,7 @@ where the word alone could leave it in doubt.
 | display (X's, which a window opens on); desktop session; X forwarding | affichage; session de bureau; transfert X |  | CommandLineWords, NoDisplaySet |
 | class diagram (a .cd file, shown in the Dependency Map) | diagramme de classes |  | MapWords, DiagramHeading |
 | compartment (a type's box's group of fields, properties, methods or events) | compartiment |  | MapWords, KindCompartment |
+| personal access token | jeton d’accès personnel |  | TfvcAppWords, WayToken |
+| server workspace; pending changes (TFVC) | espace de travail serveur; modifications en attente |  | SettingsWords, TfvcNote |
+| check in; check out; changeset (TFVC) | archiver; extraire; ensemble de modifications |  | SettingsWords, TfvcWords |
+| collection (a TFVC server's set of projects) | collection |  | TfvcAppWords, NoAddress |

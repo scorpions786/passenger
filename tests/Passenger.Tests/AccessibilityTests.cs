@@ -17,6 +17,7 @@ using Passenger.App.Explorer;
 using Passenger.App.Migrations;
 using Passenger.App.Packages;
 using Passenger.App.Settings;
+using Passenger.App.State;
 using Passenger.App.ToolWindows;
 using Passenger.App.Vcs;
 using Passenger.App.Workspace;
@@ -769,6 +770,10 @@ public sealed class AccessibilityTests : IDisposable
         Named(new MigrationScriptDialog([new MigrationRow("1", "Initial", true)], "ShopContext"), "From", "To");
         Named(new GitQuestionDialog(new GitQuestion(GitQuestionKind.User, "Username for 'https://example.com': ", "https://example.com"), null), "User", "Password");
         Named(new GitQuestionDialog(new GitQuestion(GitQuestionKind.Passphrase, "Enter passphrase for key '/keys/id': ", "/keys/id"), null), "Passphrase");
+        Uri collection = new("https://dev.azure.com/shop/");
+        TfvcAccounts accounts = new(() => folder, () => null);
+        Named(new TfvcSignInDialog(accounts, collection), "Sign in with", "Token");
+        Named(new TfvcSignInDialog(accounts, null, new TfvcKnownServer { Way = TfvcSignInWay.Account }), "Server", "Sign in with", "User name", "Password");
         Named(new CommitSigningDialog(new SigningSetup(false, SigningFormat.Ssh, null), null, Path.Combine(folder, "allowed_signers")), "Key");
         Named(new CloneDialog(folder), "URL", "Directory");
         BreakpointStore store = new();

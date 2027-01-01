@@ -30,6 +30,9 @@ public sealed partial class TfvcConnection
     /// <summary>When that attempt's request went (<see cref="HostSignIns.Moment"/>).</summary>
     private long went;
 
+    /// <summary>What goes on to its end whoever stops waiting for it.</summary>
+    private Task under = Task.CompletedTask;
+
     private bool disposed;
 
     /// <summary>Where what became of the sign-in holds: an account is one for its whole server, whichever collections are
@@ -39,6 +42,9 @@ public sealed partial class TfvcConnection
     /// <summary>Where a refusal of the sign-in may be kept: an account's for its server, or for this collection alone.</summary>
     private IEnumerable<Uri> Scopes => new[] { Scope, Collection }.Distinct();
 
+    /// <summary>Lets a sign-in go again whose answer was lost, as only the person's own asking does: it may have been refused.</summary>
+    public void SendAgain() => signIns.SendAgain(Scope, credentials.Who);
+
     /// <summary>Lets a refused sign-in go to the server again: the person's own asking.</summary>
     public async Task TryAgainAsync(CancellationToken cancel)
     {
@@ -46,6 +52,18 @@ public sealed partial class TfvcConnection
         {
             await signIns.ForgetAsync(told, cancel).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Ends, never failing, once no sign-in is on its way: what a process waits for a little before it ends, so that
+    /// a refusal is written down and the refused password not sent once more by the next.</summary>
+    public async Task SettledAsync()
+    {
+        Task now;
+        lock (gate)
+        {
+            now = under;
+        }
+        await now.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public void Dispose()
@@ -74,17 +92,18 @@ public sealed partial class TfvcConnection
 
     private async Task<HttpResponseMessage> SignedAsync(Uri address, Func<HttpRequestMessage> making, Asks asks, CancellationToken cancel)
     {
-        Allow(address);
-        if (closed.IsCancellationRequested)
-        {
-            throw Closed();
-        }
-        if (!IsOwn(address))
-        {
-            return await ElsewhereAsync(address, making, asks, cancel).ConfigureAwait(false);
-        }
         while (true)
         {
+            // Asked again after each wait: what was trusted as it began may not be by now.
+            Allow(address);
+            if (closed.IsCancellationRequested)
+            {
+                throw Closed();
+            }
+            if (!IsOwn(address))
+            {
+                return await ElsewhereAsync(address, making, asks, cancel).ConfigureAwait(false);
+            }
             if (Ready() is { } ready)
             {
                 long sent = signIns.Moment();
@@ -106,9 +125,13 @@ public sealed partial class TfvcConnection
                 }
                 continue;
             }
+            if (signIns.WhyUnsent(Scope, credentials.Who) is { } unsent)
+            {
+                throw unsent;
+            }
             UnheardSignIn unheard = signIns.Unheard(Scope, credentials.Who);
             IDisposable turn = await TurnAsync(cancel).ConfigureAwait(false);
-            if (Ready() is not null)
+            if (Ready() is not null || !trusted())
             {
                 turn.Dispose();
                 continue;
@@ -172,6 +195,7 @@ public sealed partial class TfvcConnection
             }
             if (signIns.Unheard(Scope, credentials.Who).Since(unheard, Server) is { } lost)
             {
+                signIns.NotHeard(Scope, credentials.Who, lost, beside: true);
                 throw lost;
             }
             using CancellationTokenSource settled = new();
@@ -208,7 +232,7 @@ public sealed partial class TfvcConnection
         return signing is { Client: { } client, Answer: { } answer } ? Taken(client, answer)
             : signing.Refused ? throw RefusedNow()
             // Linux alone signs a named account in by NTLM through a package of its own.
-            : throw NoWay(OperatingSystem.IsLinux() && ways.Contains("NTLM") && credentials.Who != HostSignIns.OwnAccount ? TfvcWords.NeedsNtlm(Server)
+            : throw NoWay(OperatingSystem.IsLinux() && ways.Contains("NTLM") && !credentials.IsOwn ? TfvcWords.NeedsNtlm(Server)
                 : ways.Contains("Negotiate") ? TfvcWords.NoTicket(Server) : TfvcWords.NoNtlm(Server));
     }
 
@@ -275,6 +299,10 @@ public sealed partial class TfvcConnection
         {
             signIns.NotHeard(Scope, credentials.Who, Failure(answer, Asks.Reads));
         }
+        else
+        {
+            SendAgain();
+        }
         lock (gate)
         {
             HostTaking? taking = knows ? signIns.Take(Scope, credentials.Who, Collection, went) : null;
@@ -319,6 +347,7 @@ public sealed partial class TfvcConnection
         Uri where = signIns.Took(Scope, credentials.Who) is { } taking && !taking.By(Collection) ? Collection : Scope;
         signIns.Refuse(where, credentials.Who);
         signIns.Keep(where, credentials.Who);
+        SendAgain();
         return Refused(where);
     }
 
@@ -335,6 +364,10 @@ public sealed partial class TfvcConnection
     /// answer nobody takes is let go of.</summary>
     private async Task<T> SeenToAsync<T>(Task<T> work, Asks asks, CancellationToken cancel)
     {
+        lock (gate)
+        {
+            under = under.IsCompleted ? work : Task.WhenAll(under, work);
+        }
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancel, closed);
         try
         {
@@ -359,7 +392,7 @@ public sealed partial class TfvcConnection
     /// <summary>The refusal as it is told, <paramref name="where"/> it holds: the whole server, or one of its collections.</summary>
     private TfvcFailure Refused(Uri where) => new(TfvcFailureKind.SignInRefused, credentials.Header is not null ? TfvcWords.TokenRefused(Server)
         : where != Scope ? TfvcWords.RefusedHere(server: Server, collection: Words.Verbatim(Collection.AbsoluteUri))
-        : credentials.Who == HostSignIns.OwnAccount ? TfvcWords.OwnAccountRefused(Server) : TfvcWords.AccountRefused(Server));
+        : credentials.IsOwn ? TfvcWords.OwnAccountRefused(Server) : TfvcWords.AccountRefused(Server));
 
     /// <summary>Whether an answer refuses the sign-in: by its status, by sending on to the server's sign-in page, or by being
     /// that, each with the server's own headers, which a proxy's or a hotel's page does not carry.</summary>

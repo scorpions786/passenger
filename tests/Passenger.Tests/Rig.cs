@@ -254,6 +254,8 @@ public sealed class TestRun : IAsyncDisposable
         Environment.SetEnvironmentVariable(Passenger.App.Database.SshFiles.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "ssh-home")).FullName);
         // Nor the person's agents: what a window finds installed and connected is read from the run's empty home.
         Environment.SetEnvironmentVariable(Passenger.App.Agents.AgentMachine.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "agents-home")).FullName);
+        // Nor the person's TFVC workspaces, as Visual Studio wrote them down: the run knows those its rigs name (TfvcRig) alone.
+        Environment.SetEnvironmentVariable(Passenger.Tfvc.KnownWorkspaces.Variable, Directory.CreateDirectory(Path.Combine(Root, "tfvc-home")).FullName);
         // AWS's files and keys are the run's own: none of the person's profiles, keys or sign-ins is read.
         Environment.SetEnvironmentVariable(Passenger.App.Database.AwsProfiles.HomeVariable, Directory.CreateDirectory(Path.Combine(Root, "aws-home")).FullName);
         foreach (string aws in (string[])["AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",

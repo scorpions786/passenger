@@ -11,6 +11,14 @@ public sealed partial class StandInTfvc
     private readonly Dictionary<string, Queue<Planned>> plans = new(StringComparer.Ordinal);
     private readonly List<StandInFailure> failuresPlanned = [];
 
+    /// <summary>Whether the server is away until this is false again: each connection is closed at its request, which is
+    /// counted and neither done nor held to a sign-in, and what is planned waits.</summary>
+    public bool Away
+    {
+        get => Volatile.Read(ref field);
+        set => Volatile.Write(ref field, value);
+    }
+
     /// <summary>Holds the next answer of an operation, which is done first, until disposed.</summary>
     public StandInHeldAnswer Hold(string operation)
     {

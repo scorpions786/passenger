@@ -239,7 +239,7 @@ public sealed class GitCommandsTests : IDisposable
                 () => $"Shop.cs new in lib and gone from the folder's own, where lib lists {Listed(inner)} and the folder's own {Listed(window.Vcs)}");
         });
         Assert.True(writes.Length == 0 && (Index(folder), Index(Lib)) == before, $"A move from one repository to another was written to an index by git {Said(writes)}: a commit there would hold a file the other tracks");
-        Assert.True(document.Path == to && window.Session.VcsFor(document) == inner, "Shop.cs, now lib's, still follows the folder's own repository");
+        Assert.True(document.Path == to && window.Session.VersionedBy(document) == inner, "Shop.cs, now lib's, still follows the folder's own repository");
         Assert.False(window.Vcs.IsAnnotated(document) || document.GutterAnnotations.Count > 0, "Shop.cs keeps the annotations of the repository it left");
         TypeOnLineFive(window);
         Ui.Settle();
@@ -251,7 +251,7 @@ public sealed class GitCommandsTests : IDisposable
         TakeBack(window, "the move", from: to, () => File.Exists(at));
         Ui.WaitFor(() => inner.Changes.Count == 0 && window.Vcs.Changes.Count == 0, () => $"both unchanged once the move is undone, where lib lists {Listed(inner)} and the folder's own {Listed(window.Vcs)}");
         Assert.True((Index(folder), Index(Lib)) == before, "Undo of a move between repositories changed an index");
-        Assert.True(window.Session.VcsFor(document) == window.Vcs, "Shop.cs, back in the folder's own repository, still follows lib");
+        Assert.True(window.Session.VersionedBy(document) == window.Vcs, "Shop.cs, back in the folder's own repository, still follows lib");
         Ui.Landed(() => window.Vcs.BlameOf(document) is not null, "Shop.cs blamed again for its signposts' authors once it is back");
     }
 
@@ -272,14 +272,14 @@ public sealed class GitCommandsTests : IDisposable
         File.WriteAllText(ignore, Ignored.Replace("/lib/\n", string.Empty, StringComparison.Ordinal));
         Directory.Move(git, aside);
         Ui.WaitFor(() => inner.Repository is null && window.Vcs.Changes.Any(c => c.Path == held), () => $"Lib.cs listed by the folder's own, where that lists {Listed(window.Vcs)} and lib is {(inner.Repository is null ? "gone" : "still found")}");
-        Assert.True(window.Session.VcsFor(left) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
+        Assert.True(window.Session.VersionedBy(left) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
 
         string[] writes = Started(null, "update-index", () =>
         {
             Assert.Null(Ui.Await(window.RenameAsync(at, "Store.cs"), "the rename"));
             Ui.Await(window.Session.MovesIndexed, "the move in the index");
         });
-        Assert.True(writes.Length == 1 && window.Session.VcsFor(document) == window.Vcs && window.Vcs.IsAnnotated(document),
+        Assert.True(writes.Length == 1 && window.Session.VersionedBy(document) == window.Vcs && window.Vcs.IsAnnotated(document),
             $"Shop.cs, renamed in the folder's own repository, lost its annotations or follows the one gone, its index written by git {Said(writes)}");
         TakeBack(window, "the rename", from: to, () => File.Exists(at));
 
@@ -299,7 +299,7 @@ public sealed class GitCommandsTests : IDisposable
         Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once a file in it is saved");
         Ui.Run(window, EditorActions.Undo);
         window.EditorArea.SaveAll();
-        Assert.True(window.Session.VcsFor(left) == inner && window.Session.VcsFor(document) == window.Vcs, "An open file follows another repository than the one holding it");
+        Assert.True(window.Session.VersionedBy(left) == inner && window.Session.VersionedBy(document) == window.Vcs, "An open file follows another repository than the one holding it");
         Ui.WaitFor(() => !window.Vcs.Changes.Any(c => c.Path == held), () => $"Lib.cs listed by lib alone again, where the folder's own lists {Listed(window.Vcs)}");
         File.WriteAllText(ignore, Ignored);
     }
@@ -315,10 +315,10 @@ public sealed class GitCommandsTests : IDisposable
         Ui.WaitFor(() => inner.Repository is { } its && PathNames.Same(its.GitDir, elsewhere), () => $"lib's Git found elsewhere, where it is at {inner.Repository?.GitDir ?? "no place"}");
         File.Move(named, aside);
         Ui.WaitFor(() => inner.Repository is null, "the second repository let go with the file naming its Git gone");
-        Assert.True(window.Session.VcsFor(document) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
+        Assert.True(window.Session.VersionedBy(document) == window.Vcs, "Lib.cs, the folder's own with lib's Git gone, still follows that");
         File.Move(aside, named);
         Ui.WaitFor(() => inner.Repository is not null, "the second repository found again once the file naming its Git is back");
-        Assert.True(window.Session.VcsFor(document) == inner, "Lib.cs, lib's again, follows another repository");
+        Assert.True(window.Session.VersionedBy(document) == inner, "Lib.cs, lib's again, follows another repository");
         File.Delete(named);
         Directory.Move(elsewhere, named);
         Ui.WaitFor(() => inner.Repository is { } its && PathNames.Same(its.GitDir, named), () => $"lib's Git found in lib again, where it is at {inner.Repository?.GitDir ?? "no place"}");
@@ -333,11 +333,11 @@ public sealed class GitCommandsTests : IDisposable
         Assert.Null(Ui.Await(window.RenameAsync(Lib, "lib2"), "the folder's rename"));
         Assert.Equal(Path.Combine(away, "Lib.cs"), document.Path);
         Ui.WaitFor(() => inner.Repository is null, "the second repository found gone from its folder");
-        Assert.True(window.Session.VcsFor(document) == window.Vcs, "Lib.cs, in a folder of the folder's own repository now, still follows the one gone");
+        Assert.True(window.Session.VersionedBy(document) == window.Vcs, "Lib.cs, in a folder of the folder's own repository now, still follows the one gone");
 
         TakeBack(window, "the folder's rename", from: away, () => Directory.Exists(Lib));
         Ui.WaitFor(() => inner.Repository is not null, "the second repository found again, with nothing in it saved");
-        Assert.True(window.Session.VcsFor(document) == inner, "Lib.cs, back in lib, follows another repository");
+        Assert.True(window.Session.VersionedBy(document) == inner, "Lib.cs, back in lib, follows another repository");
         TypeOnLineFive(window);
         Ui.Landed(() => document.ChangeMarks is [{ Line: 4 }], "the bar of the line changed once lib is back");
         Ui.Run(window, EditorActions.Undo);

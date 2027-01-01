@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">किसी ब्रांच या कमिट को चेकआउट करना अभी तक कमिट न किए गए बदलावों के साथ क्या करता है: आपसे पूछा जाता है, या वे साथ लाए जाते हैं, या स्टैश किए जाते हैं, फिर जिस ब्रांच पर वे छोड़े गए थे उसे फिर से चेकआउट करने पर अनस्टैश किए जाते हैं, या स्टैश सूची में छोड़े जाते हैं। जहाँ चेकआउट की गई ब्रांच कोई ऐसी फ़ाइल बदलती है जिसे वे भी बदलते हैं, वहाँ git उन्हें नहीं ला सकता, और आपसे पूछा जाता है। प्रश्न का “फिर से न पूछें” इसे सेट करता है। एजेंट का चेकआउट उन्हें साथ लाता है जब तक वह स्टैश न माँगे।</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC सर्वर वर्कस्पेस दिखाएँ</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">प्रीव्यू: TFVC सर्वर वर्कस्पेस का फ़ोल्डर अपने लंबित बदलाव, उसकी फ़ाइलों में क्या बदला और उनका इतिहास दिखाता है। Passenger वहाँ कुछ नहीं बदलता: न कुछ चेकआउट या चेक-इन करता है, न कुछ लाता है। यह केवल उसी सर्वर से पूछता है जिसमें आपने साइन इन किया है, और केवल उस फ़ोल्डर के लिए जिस पर आप भरोसा करते हैं।</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">ध्वनि संकेत चलाएँ “कभी नहीं” पर है</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">चेकआउट ब्रांच बदलें रिविज़न बिना कमिट बदलाव स्टैश साथ लाएँ रखें</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops वर्शन कंट्रोल वर्कस्पेस सर्वर चेक-इन चेकआउट लंबित बदलाव चेंजसेट</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

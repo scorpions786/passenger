@@ -12,6 +12,9 @@ public sealed record DiffContent(Words Title, string Key, string Path, OpenDocum
     /// Settings opens diffs; null where its versions are fixed (a commit's), which <see cref="Make"/> shows again.</summary>
     public Func<Task<IDiffHost?>>? Again { get; init; }
 
+    /// <summary>What keeps the version its left side is, where that is the one the file is of: a file may be in two.</summary>
+    public VersionedFolder? Of { get; init; }
+
     /// <summary>What is kept of it to show it again once its tab has closed (Reopen Closed Tab, Back): one asked for afresh
     /// keeps its title, key and <see cref="Again"/>, none of its texts or its file; one of fixed versions is kept whole, as
     /// only its own view shows it again.</summary>

@@ -82,6 +82,16 @@ public sealed partial class StandInTfvc
 
     private StandInWorkspace Workspace(XElement asked) => Workspace(Str(asked, "workspaceName"), Str(asked, "ownerName") ?? Str(asked, "workspaceOwner"));
 
+    /// <summary>The workspace of a request that goes by all that is pending there, each of it pended by a request too: what
+    /// becomes of a row a test set (<see cref="StandInChange.Branch"/>) nothing says.</summary>
+    private StandInWorkspace Modelled(XElement asked)
+    {
+        StandInWorkspace workspace = Workspace(asked);
+        return workspace.Pends.Find(pend => pend.Told is not null) is { } told
+            ? throw new NotModelledException($"{asked.Name.LocalName} in a workspace with a pending {Named(told.Types)}, {told.Target}")
+            : workspace;
+    }
+
     /// <summary>The workspace a request may name for its local paths; null where it names none.</summary>
     private StandInWorkspace? WorkspaceIfNamed(XElement asked) =>
         string.IsNullOrEmpty(Str(asked, "workspaceName")) ? null : Workspace(asked);
@@ -111,6 +121,13 @@ public sealed record StandInHeld(int ItemId, string ServerPath, int Version, str
 /// <param name="Lock">None, Checkin or CheckOut.</param>
 /// <param name="Uploaded">Its content uploaded last; null where none was.</param>
 public sealed record StandInPending(int Id, string ServerPath, string? Source, string Types, string Lock, string? Local, int Encoding, int Version, byte[]? Uploaded);
+
+/// <summary>What stands on a workspace's disk as its client left it.</summary>
+/// <param name="Path">Where, as this computer writes it.</param>
+/// <param name="Bytes">A file's, those of its pending change where it has them; null for a folder.</param>
+/// <param name="IsWritable">Whether a file isn't read-only: its content's change is pending, an add's too, or the workspace
+/// is a local one (TEE's GetEngine).</param>
+public sealed record StandInStanding(string Path, byte[]? Bytes, bool IsWritable);
 
 /// <summary>A conflict not resolved.</summary>
 /// <param name="Type">What found it: Get or Checkin.</param>
@@ -156,6 +173,12 @@ public sealed class StandInWorkspace
     public IReadOnlyList<StandInPending> Pending => server.InState<IReadOnlyList<StandInPending>>(() => [.. Pends.Select(pend => new StandInPending(
         pend.Id, pend.Target, pend.Source, StandInTfvc.Named(pend.Types), pend.Lock, pend.Local, pend.Encoding, pend.Version, pend.Uploaded?.Bytes))]);
 
+    /// <summary>What stands on its client's disk, folders before what is in them. A file pended without its content, as a
+    /// client's own add is, isn't among it: the server doesn't know it.</summary>
+    public IReadOnlyList<StandInStanding> Standing => server.InState<IReadOnlyList<StandInStanding>>(() => [.. Seen()
+        .Where(seen => seen.Local is not null && (seen.Item.IsFolder || seen.Content is not null))
+        .Select(seen => new StandInStanding(StandInPaths.Native(seen.Local!), seen.Content?.Bytes, IsLocal || seen.Pend is { IsEdited: true }))]);
+
     public IReadOnlyList<StandInConflict> Conflicts => server.InState<IReadOnlyList<StandInConflict>>(() => [.. ConflictRows.Select(conflict =>
         new StandInConflict(conflict.Id, conflict.Type, conflict.Pend.Target, conflict.Theirs.Changeset, conflict.IsNamespace))]);
 
@@ -174,7 +197,8 @@ public sealed class StandInWorkspace
     /// <summary>Holds a file, or a folder with what is in it, as a changeset left it.</summary>
     public void Get(string serverPath, int version = int.MaxValue) => server.InState(() => server.SetHeld(this, serverPath, version));
 
-    /// <summary>Pends changes as its own client would, holding first what they change.</summary>
+    /// <summary>Pends changes as its own client would, holding first what they change. Files put one after another cost the
+    /// same each, however many; a change of another kind looks through the whole workspace.</summary>
     public void Pend(params StandInChange[] changes) => server.InState(() => server.SetPending(this, changes));
 
     /// <summary>Locks an item: Checkin or CheckOut, or None to unlock it.</summary>
@@ -209,25 +233,22 @@ public sealed class StandInWorkspace
     }
 
     /// <summary>The path a checked-in one has in this workspace, its pending renames done.</summary>
-    internal string TargetOf(string path)
-    {
-        StandInPend? moved = Pends.Where(pend => pend.IsRenamed && StandInPaths.Under(path, pend.Source!)).MaxBy(pend => pend.Source!.Length);
-        return moved is null ? path : StandInPaths.Moved(path, moved.Source!, moved.Target);
-    }
+    internal string TargetOf(string path) => new StandInPendIndex(Pends.Where(pend => pend.IsRenamed)).TargetOf(path);
 
     /// <summary>Everything in the workspace: what it holds, what its pending changes took away, what is pending beside.</summary>
     internal IReadOnlyList<StandInSeen> Seen()
     {
+        StandInPendIndex pending = new(Pends);
         Dictionary<int, StandInSeen> seen = [];
         foreach ((StandInHeldRow row, bool isHeld) in Rows.Values.Select(row => (row, true)).Concat(Pends.SelectMany(pend => pend.Covered).Select(row => (row, false))))
         {
-            StandInPend? pend = Pends.FirstOrDefault(pend => pend.Item == row.Item);
-            string target = pend?.Target ?? TargetOf(row.Path);
-            seen.TryAdd(row.Item.Id, new StandInSeen(row.Item, row, isHeld, target, pend, Pends.Any(other => other.IsDeleted && StandInPaths.Under(target, other.Target))));
+            StandInPend? pend = pending.Of(row.Item);
+            string target = pend?.Target ?? pending.TargetOf(row.Path);
+            seen.TryAdd(row.Item.Id, new StandInSeen(row.Item, row, isHeld, target, pend, pending.IsDeleted(target)));
         }
         foreach (StandInPend pend in Pends)
         {
-            seen.TryAdd(pend.Item.Id, new StandInSeen(pend.Item, null, false, pend.Target, pend, Pends.Any(other => other.IsDeleted && StandInPaths.Under(pend.Target, other.Target))));
+            seen.TryAdd(pend.Item.Id, new StandInSeen(pend.Item, null, false, pend.Target, pend, pending.IsDeleted(pend.Target)));
         }
         return [.. seen.Values.OrderBy(one => one.Target, StandInPaths.TopDown)];
     }
@@ -255,6 +276,9 @@ internal sealed record StandInSeen(StandInItem Item, StandInHeldRow? Row, bool I
     public string? Local => IsHeld ? Row!.Local : Pend is { IsAdded: true } ? Pend.Local : null;
 
     public string? Source => Row?.Path;
+
+    /// <summary>A file's content on the disk; null for a folder, and where the server doesn't know it.</summary>
+    public StandInContent? Content => Pend is null ? Row!.Revision.Content : Pend.Uploaded ?? Pend.Original;
 }
 
 /// <summary>A pending change as the server keeps it.</summary>
@@ -286,7 +310,12 @@ internal sealed class StandInPend(int id, StandInItem item, string target, strin
     /// <summary>What a deletion took away, or a rename out of the workspace's folders, which undoing it brings back.</summary>
     public List<StandInHeldRow> Covered { get; } = [];
 
+    /// <summary>What a test said of a change no request pends; null for any other.</summary>
+    public StandInTold? Told { get; set; }
+
     public bool IsAdded => source is null;
+
+    public bool IsEdited => (Types & 2) != 0;
 
     public bool IsRenamed => source is not null && (Types & 8) != 0;
 
@@ -294,6 +323,60 @@ internal sealed class StandInPend(int id, StandInItem item, string target, strin
 
     /// <summary>The item as the change was made of it; null for one added.</summary>
     public StandInRevision? Base => source is null ? null : item.At(Version);
+
+    /// <summary>The content the change was made of, another file's for a branch; null for an add's and a folder's.</summary>
+    public StandInContent? Original => Told?.Content ?? Base?.Content;
+}
+
+/// <summary>What a pending change's row says that a test set.</summary>
+/// <param name="From">What a branch is of, checked in at <paramref name="FromVersion"/>.</param>
+/// <param name="DeletionId">The deletion an undelete ends.</param>
+/// <param name="Content">The content it brings to where there was none.</param>
+internal sealed record StandInTold(string? From = null, int FromVersion = 0, int DeletionId = 0, StandInContent? Content = null);
+
+/// <summary>Pending changes found by item and by path, as they are when this is made: a workspace of thousands is looked
+/// through once for them, not once for each of its items.</summary>
+internal sealed class StandInPendIndex
+{
+    private readonly Dictionary<StandInItem, StandInPend> items = [];
+    private readonly Dictionary<string, StandInPend> renamed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> deleted = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> folders = new(StringComparer.OrdinalIgnoreCase);
+
+    public StandInPendIndex(IEnumerable<StandInPend> pends)
+    {
+        foreach (StandInPend pend in pends)
+        {
+            items.TryAdd(pend.Item, pend);
+            if (pend.IsRenamed)
+            {
+                renamed.TryAdd(pend.Source!, pend);
+            }
+            if (pend.IsDeleted)
+            {
+                deleted.Add(pend.Target);
+            }
+            if (pend.Item.IsFolder)
+            {
+                folders[pend.Target] = folders.GetValueOrDefault(pend.Target) | pend.Types;
+            }
+        }
+    }
+
+    public StandInPend? Of(StandInItem item) => items.GetValueOrDefault(item);
+
+    /// <summary>The path a checked-in one has, the pending renames done: by the closest folder's, or its own.</summary>
+    public string TargetOf(string path)
+    {
+        StandInPend? moved = renamed.Count == 0 ? null : StandInPaths.Upward(path).Select(folder => renamed.GetValueOrDefault(folder)).FirstOrDefault(pend => pend is not null);
+        return moved is null ? path : StandInPaths.Moved(path, moved.Source!, moved.Target);
+    }
+
+    /// <summary>Whether a path is pending its deletion, by itself or with a folder it is in.</summary>
+    public bool IsDeleted(string target) => deleted.Count > 0 && StandInPaths.Upward(target).Any(deleted.Contains);
+
+    /// <summary>The kinds pending on the folders a path is in.</summary>
+    public int Around(string target) => folders.Count == 0 ? 0 : StandInPaths.Upward(target).Skip(1).Aggregate(0, (sum, folder) => sum | folders.GetValueOrDefault(folder));
 }
 
 /// <summary>A conflict as the server keeps it.</summary>

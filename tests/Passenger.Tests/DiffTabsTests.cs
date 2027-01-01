@@ -577,7 +577,7 @@ public sealed class DiffTabsTests : IClassFixture<DiffTabsTests.Template>, IDisp
         SettingsDialog dialog = window.ShowSettings();
         Ui.Settle();
         dialog.Page = SettingsDialog.VersionControlPage;
-        Assert.Equal(["Open diffs in", "Highlighting differences", "Soft-wrap diffs and merges", "Uncommitted changes at a checkout"], dialog.Shown);
+        Assert.Equal(["Open diffs in", "Highlighting differences", "Soft-wrap diffs and merges", "Uncommitted changes at a checkout", "Show TFVC server workspaces"], dialog.Shown);
         dialog.Change(s => s with { OpenDiffsIn = DiffPlace.Tab });
         dialog.Ok();
         Ui.Settle();
@@ -658,6 +658,12 @@ public sealed class DiffTabsTests : IClassFixture<DiffTabsTests.Template>, IDisp
         Ui.Landed(() => window.EditorArea.Diffs.Count == 1 && window.EditorArea.Active?.Diff is not null, "the closed diff's tab opened again by Reopen Closed Tab");
         DiffView again = Assert.IsType<DiffView>(window.EditorArea.ActiveGroup.Diff);
         Ui.WaitFor(() => again.Hunks.Count == 2, () => $"the reopened diff to show Shop.cs's two changes, where it has {string.Join(", ", again.Hunks)}");
+
+        // One compared with a revision keeps how that is asked for, in the class the compiler makes for the call's lambdas.
+        IDiffHost compared = Ui.Await(window.CompareWithAsync(Path.Combine(folder, "Shop.cs"), "HEAD", "HEAD", Path.Combine(folder, "Shop.cs")), "Shop.cs compared with a revision")!;
+        object keeps = compared.Shown.Kept.Again!.Target!;
+        Assert.DoesNotContain(keeps.GetType().GetFields(), field => field.GetValue(keeps) is Passenger.Vcs.FileVersion);
+        compared.Close();
     }
 
     /// <summary>Shop.cs's diff shown from the Commit window as a tab, closed, then Shop.cs's own tab: the file held only weakly here.</summary>

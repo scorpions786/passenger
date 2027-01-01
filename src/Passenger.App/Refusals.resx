@@ -1993,6 +1993,26 @@ The databases its files name</value>
     <value>{setting} decides which servers this machine sends requests to: the person sets it in Settings, never an agent</value>
     <comment>An agent's settings_set of a setting ({setting}, as settings.json names it) deciding which servers Passenger asks of its own accord (the symbol servers a library's symbols are downloaded from).</comment>
   </data>
+  <data name="TfvcSignInIsThePersons" xml:space="preserve">
+    <value>Only the person signs in to a TFVC server, never an agent</value>
+    <comment>Why an AI agent opens no sign-in to a TFVC server, answers none, and never has one that refused a sign-in asked again.</comment>
+  </data>
+  <data name="TfvcIsOffAt" xml:space="preserve">
+    <value>TFVC is off: {place} turns it on</value>
+    <comment>Why Sign In to TFVC Server and Try TFVC Sign-in Again are greyed; {place} is where its row is (Settings | Version Control | Show TFVC server workspaces).</comment>
+  </data>
+  <data name="InTfvcWorkspace" xml:space="preserve">
+    <value>The folder is in the TFVC workspace {workspace}, which keeps its versions</value>
+    <comment>Why Create Git Repository is greyed; {workspace} is the name of a workspace of Team Foundation Version Control.</comment>
+  </data>
+  <data name="NoTfvcWorkspace" xml:space="preserve">
+    <value>The folder is in no TFVC workspace that Passenger found on this computer</value>
+    <comment>Why Pending Changes is greyed.</comment>
+  </data>
+  <data name="NotForTfvc" xml:space="preserve">
+    <value>The file is in the TFVC workspace {workspace}, and this works only in Git</value>
+    <comment>Why an action of Git's own (Annotate, Compare with Branch or Tag) is greyed for a file that Team Foundation Version Control keeps; {workspace} is the workspace's name.</comment>
+  </data>
   <data name="CommandMadeByInstaller" xml:space="preserve">
     <value>On Windows, Passenger's installer puts the {command} command on your Path, and uninstalling takes it off</value>
     <comment>Add or Remove of Passenger's shell command ({command}) on Windows, where the installer makes it.</comment>

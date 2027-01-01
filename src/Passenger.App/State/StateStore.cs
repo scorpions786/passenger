@@ -14,8 +14,8 @@ namespace Passenger.App.State;
 
 /// <summary>The IDE's own state, in one folder: the app's documents at its top (the settings, the person's one layout
 /// every folder opens on, where the window last stood, the recent solutions, the release last announced, Find in
-/// Files' mask, Rename's options, the folders trusted),
-/// and each folder's under <c>workspaces/&lt;name&gt;-&lt;hash&gt;/</c>, held only while a window has the folder open. Only
+/// Files' mask, Rename's options, the folders trusted, the TFVC servers signed in to), and each folder's under
+/// <c>workspaces/&lt;name&gt;-&lt;hash&gt;/</c>, held only while a window has the folder open. Only
 /// the windows a person uses keep one, all of a process's windows over the same folder sharing it (<see cref="Open"/>), so
 /// each document is held once and what one window keeps another reads at once; a headless IDE starts on the defaults,
 /// keeping only its folders' caches, and those only on a state of its own (<see cref="NamedApart"/>): with none it reads
@@ -33,6 +33,9 @@ public sealed class StateStore
 
     /// <summary>The file of what New Solution made for Git with the last solution (<see cref="NewSolution"/>).</summary>
     public const string NewSolutionFile = "newSolution.json";
+
+    /// <summary>The file of the TFVC servers signed in to (<see cref="TfvcServers"/>).</summary>
+    public const string TfvcServersFile = "tfvcServers.json";
 
     /// <summary>The stores open in this process by their folder, each shared by the windows keeping their state there. UI
     /// thread only.</summary>
@@ -64,6 +67,7 @@ public sealed class StateStore
         NewSolution = documents.Of<Passenger.App.Templates.RepositoryChoices>(NewSolutionFile);
         FirstTimeAnswers = documents.Of<Settings.FirstTimeAnswersState>("firstTimeAnswers.json");
         AgentOffers = documents.Of<Agents.AgentOffersState>("agentOffers.json");
+        TfvcServers = documents.Of<TfvcServersState>(TfvcServersFile);
         // Before this process writes any: a change is written a moment after it is made, and only through this store.
         UsedBefore = new[] { Path.Combine(root, SettingsFile), Layout.Path, Recent.Path, Updates.Path }.Any(File.Exists)
             || Directory.Exists(Path.Combine(root, "workspaces"));
@@ -231,6 +235,9 @@ public sealed class StateStore
 
     /// <summary>The agents the offer to connect them has named, and whether it is never to come again.</summary>
     public StateDocument<Agents.AgentOffersState> AgentOffers { get; }
+
+    /// <summary>The TFVC servers the person signed in to, and the workspaces of this computer each listed.</summary>
+    public StateDocument<TfvcServersState> TfvcServers { get; }
 
     /// <summary>A folder's own documents, held for a window that has the folder open or is opening it until it lets them go
     /// (<see cref="LetGo"/>); every window holding the folder shares them.</summary>

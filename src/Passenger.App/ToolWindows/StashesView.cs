@@ -367,28 +367,9 @@ public sealed class StashesView : DockPanel
 
     /// <summary>A row for whichever stash or file the list hands its container: a stash's chevron, its message, and the
     /// branch it was made on and when, muted; a file's line as every list of changed files shows one.</summary>
-    private Control Row()
+    private Control Row() => ChangedFileRow.Under<StashNode>(Toggle, (node, file) => file.Show(node.File!, vcs.Repository), (node, message, detail) =>
     {
-        RowExpander chevron = RowExpander.Of<StashNode>(Toggle);
-        TextBlock message = new() { VerticalAlignment = VerticalAlignment.Center };
-        TextBlock detail = ListRow.BesideText();
-        ShrinkingRow stashLine = new() { Height = ListRow.Height, Children = { chevron, message, detail } };
-        ChangedFileRow file = new();
-        Panel row = new() { Children = { stashLine, file.Line } };
-        return row.Showing<StashNode>(node =>
-        {
-            row.Margin = ListRow.Indent(node.Depth);
-            stashLine.IsVisible = node.File is null;
-            file.Line.IsVisible = node.File is not null;
-            if (node.File is { } changed)
-            {
-                file.Show(changed, vcs.Repository);
-                return;
-            }
-            chevron.Expands = true;
-            chevron.IsOpen = node.IsExpanded;
-            message.Text = node.Said.Message;
-            ShownWords.Set(detail, TextBlock.TextProperty, node.Said.Branch is { } branch ? ToolWindowWords.StashedOn(branch, Moments.Words(node.Stash.Time, MomentParts.Recent)) : Moments.Words(node.Stash.Time, MomentParts.Recent));
-        });
-    }
+        message.Text = node.Said.Message;
+        ShownWords.Set(detail, TextBlock.TextProperty, node.Said.Branch is { } branch ? ToolWindowWords.StashedOn(branch, Moments.Words(node.Stash.Time, MomentParts.Recent)) : Moments.Words(node.Stash.Time, MomentParts.Recent));
+    });
 }

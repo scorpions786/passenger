@@ -50,7 +50,7 @@ public sealed partial class StandInTfvc : IAsyncDisposable
     /// <summary>The address a client is given: a collection's, or an organization's when hosted.</summary>
     public Uri Collection => new($"{http.Root}{CollectionPath}");
 
-    public Guid InstanceId { get; } = new("7a3e6c52-1d0b-4c0e-9f43-5f2d6f0b8e11");
+    public Guid InstanceId => options.InstanceId;
 
     /// <summary>The connections clients have made to it.</summary>
     public int Connections => http.Connections;
@@ -65,6 +65,9 @@ public sealed partial class StandInTfvc : IAsyncDisposable
     public IReadOnlyList<string> NotModelled => Kept(notModelled);
 
     private string CollectionPath => options.Hosted ? $"/{options.Organization}" : "/tfs/DefaultCollection";
+
+    /// <summary>The requests since there were so many of them, in order: what was asked during what a test did in between.</summary>
+    public IReadOnlyList<StandInAsked> AskedSince(int count) => [.. Asked.Skip(count)];
 
     /// <summary>The requests of one operation, in order.</summary>
     public IReadOnlyList<StandInAsked> AskedOf(string operation) => [.. Asked.Where(request => request.Operation == operation)];
@@ -119,6 +122,11 @@ public sealed partial class StandInTfvc : IAsyncDisposable
         lock (gate)
         {
             asked.Add(entry);
+        }
+        if (Away)
+        {
+            exchange.Stream.Close();
+            return;
         }
         Reply? refusal = Unsigned(exchange);
         Planned? planned = refusal is { IsLogOn: false } ? null : TakePlanned(refusal is null ? operation : RefusedSignIn);
@@ -444,6 +452,10 @@ public sealed record StandInTfvcOptions
     /// <summary>Whether it answers as the hosted service: an organization's address, its services' addresses whole. A
     /// company's own server has them relative to its web application, /tfs.</summary>
     public bool Hosted { get; init; }
+
+    /// <summary>The collection's own id, by which a client knows it again at any address: one for each server where a test
+    /// has several.</summary>
+    public Guid InstanceId { get; init; } = new("7a3e6c52-1d0b-4c0e-9f43-5f2d6f0b8e11");
 
     /// <summary>The hosted service's organization, the first part of its path.</summary>
     public string Organization { get; init; } = "fabrikam";

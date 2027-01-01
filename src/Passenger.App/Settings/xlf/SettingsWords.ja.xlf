@@ -1212,6 +1212,16 @@
         <target state="translated" state-qualifier="leveraged-mt">ブランチやコミットをチェックアウトするときに、まだコミットしていない変更をどうするかです: 確認する、持ち越す、スタッシュして元のブランチを再度チェックアウトしたときに戻す、またはスタッシュ一覧に残す、のいずれかです。チェックアウトするブランチが同じファイルを変更している場合、git は変更を持ち越せないため確認します。確認の [今後このメッセージを表示しない] でこれが設定されます。エージェントによるチェックアウトでは、スタッシュを求めない限り変更を持ち越します。</target>
         <note>Settings row note: ChangesAtCheckout.</note>
       </trans-unit>
+      <trans-unit id="TfvcLabel">
+        <source>Show TFVC server workspaces</source>
+        <target state="translated" state-qualifier="leveraged-mt">TFVC サーバー ワークスペースを表示</target>
+        <note>Settings row label: Tfvc.</note>
+      </trans-unit>
+      <trans-unit id="TfvcNote">
+        <source>A preview: a folder of a TFVC server workspace shows its pending changes, what changed in its files and their history. Passenger changes nothing there: it checks nothing out or in, and gets nothing. It asks only a server you signed in to, for a folder you trust.</source>
+        <target state="translated" state-qualifier="leveraged-mt">プレビュー機能です: TFVC サーバー ワークスペースのフォルダーでは、保留中の変更、ファイルの変更内容とその履歴が表示されます。Passenger はそこで何も変更しません: チェックアウトもチェックインも取得も行いません。問い合わせるのは、サインインしたサーバーに対してのみ、信頼したフォルダーについてのみです。</target>
+        <note>Settings row note: Tfvc. TFVC is Team Foundation Version Control, of Azure DevOps and Team Foundation Server; a server workspace is one whose server knows what it has and which files are checked out.</note>
+      </trans-unit>
       <trans-unit id="SoundCuesNever">
         <source>Play sound cues is Never</source>
         <target state="translated" state-qualifier="leveraged-mt">サウンド キューの再生が [しない] です</target>
@@ -2091,6 +2101,11 @@
         <source>checkout check out switch branch revision uncommitted changes local modifications stash shelve discard bring carry keep smart git vcs</source>
         <target state="translated" state-qualifier="leveraged-mt">チェックアウト 切り替え ブランチ リビジョン コミットされていない 変更 ローカル スタッシュ 破棄 持ち越し 保持</target>
         <note>Settings' search: the words that find the row “Uncommitted changes at a checkout”, apart by spaces; add your language's own words for it.</note>
+      </trans-unit>
+      <trans-unit id="TfvcWords">
+        <source>tfvc tfs team foundation server azure devops version control workspace check in check out pending changes changeset vcs</source>
+        <target state="translated" state-qualifier="leveraged-mt">tfvc tfs team foundation server azure devops バージョン管理 ワークスペース サーバー チェックイン チェックアウト 保留中の変更 変更セット</target>
+        <note>Settings' search: the words that find the row “Show TFVC server workspaces”, apart by spaces; add your language's own words for it.</note>
       </trans-unit>
       <trans-unit id="FoldFileHeaderWords">
         <source>{pageWords} comments licence license copyright top</source>

@@ -54,6 +54,33 @@ public sealed class ChangedFileRow
         Line = new ShrinkingRow { Height = ListRow.Height, Margin = new Thickness(Inset, 0, 0, 0), Children = { icon, name, letter, staged, submodule, came, folder } };
     }
 
+    /// <summary>A row of a list that shows changed files under what holds them, as a stash or a workspace does: the holder's
+    /// chevron, its name and what is said beside it, by <paramref name="showHolder"/>, else a file's line, by <paramref name="showFile"/>.</summary>
+    public static Control Under<T>(Action<T> toggle, Action<T, ChangedFileRow> showFile, Action<T, TextBlock, TextBlock> showHolder)
+        where T : class, ITreeRow
+    {
+        RowExpander chevron = RowExpander.Of(toggle);
+        TextBlock name = new() { VerticalAlignment = VerticalAlignment.Center };
+        TextBlock beside = ListRow.BesideText();
+        ShrinkingRow holder = new() { Height = ListRow.Height, Children = { chevron, name, beside } };
+        ChangedFileRow file = new();
+        Panel row = new() { Children = { holder, file.Line } };
+        return row.Showing<T>(shown =>
+        {
+            row.Margin = ListRow.Indent(shown.Depth);
+            holder.IsVisible = shown.Expands;
+            file.Line.IsVisible = !shown.Expands;
+            if (!shown.Expands)
+            {
+                showFile(shown, file);
+                return;
+            }
+            chevron.Expands = true;
+            chevron.IsOpen = shown.IsExpanded;
+            showHolder(shown, name, beside);
+        });
+    }
+
     /// <summary>The line, <see cref="Inset"/> from its list's edge (none where a box comes before it).</summary>
     public ShrinkingRow Line { get; }
 
@@ -114,6 +141,59 @@ public sealed class ChangedFileRow
         ShownWords.Set(came, TextBlock.TextProperty, Words.Verbatim("← " + Came(relative ?? change.Path, was)));
         came.IsVisible = true;
         came[ShownWords.TipProperty] = InPlace(relative ?? change.Path, was) ? VcsWords.RenamedFrom(Words.Verbatim(was)) : VcsWords.MovedFrom(Words.Verbatim(was));
+    }
+
+    /// <summary>Shows a change that a server keeps, its folder from <paramref name="top"/> (its whole path where null) and, where
+    /// it was renamed or branched, what from; its letter's tip says each thing the change is.</summary>
+    public void Show(VersionedChange change, string? top)
+    {
+        string shown = Placed(change.Path);
+        Show(change.Path, change.Kind, Folder(shown));
+        if (change.IsFolder)
+        {
+            icon.DataKey = FileIcons.FolderKey(change.Name, open: false);
+            icon.ForegroundKey = FileIcons.FolderBrushKey(change.Name);
+        }
+        letter[ShownWords.TipProperty] = WordsOf(change);
+        letter[ShownWords.NameProperty] = WordsOf(change);
+        if (change.From is { } from)
+        {
+            string was = Placed(from);
+            ShownWords.Set(came, TextBlock.TextProperty, Words.Verbatim("← " + Came(shown, was)));
+            came.IsVisible = true;
+            came[ShownWords.TipProperty] = change.Is(ChangeTraits.Renamed)
+                ? InPlace(shown, was) ? VcsWords.RenamedFrom(Words.Verbatim(was)) : VcsWords.MovedFrom(Words.Verbatim(was))
+                : TfvcAppWords.BranchedFrom(Words.Verbatim(was));
+        }
+
+        string Placed(string path) => top is not null && PathNames.Relative(path, top) is { } below ? below : path;
+    }
+
+    /// <summary>What a change that a server keeps is, each thing in a word: "modified and renamed", "added and locked".</summary>
+    public static Words WordsOf(VersionedChange change)
+    {
+        List<Words> said = [WordOf(change.Kind)];
+        void Say(ChangeTraits trait, Words word)
+        {
+            if (change.Is(trait))
+            {
+                said.Add(word);
+            }
+        }
+        if (change.Kind is ChangeKind.Renamed)
+        {
+            Say(ChangeTraits.Edited, VcsWords.ChangeModified);
+        }
+        else if (change.Kind is not ChangeKind.Deleted)
+        {
+            Say(ChangeTraits.Renamed, VcsWords.ChangeRenamed);
+        }
+        Say(ChangeTraits.Merged, TfvcAppWords.ChangeMerged);
+        Say(ChangeTraits.Encoding, TfvcAppWords.ChangeEncoding);
+        Say(ChangeTraits.Locked, TfvcAppWords.ChangeLocked);
+        Say(ChangeTraits.NotPending, TfvcAppWords.ChangeNotPending);
+        Say(ChangeTraits.Elsewhere, TfvcAppWords.ChangeElsewhere);
+        return Plural.Listed(said);
     }
 
     /// <summary>Where a submodule's commit moved, in words, the commits it moved past below, each marked as git's submodule

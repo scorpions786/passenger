@@ -82,7 +82,11 @@ public partial class MainWindow
         }
         Add(Item(A.ToggleBreakpoint));
         Add(separator, Sub("Local History", Item(A.ShowLocalHistory), separator, Item(A.ShowProjectHistory), Item(A.RecentChanges), Item(A.PutLabel)));
-        if (session.Vcs.Repository is not null)
+        if (session.TfvcFor(active.Path) is not null)
+        {
+            Add(Sub("TFVC", Item(A.ShowDiff), Item(A.CompareWithRevision), Item(A.ShowHistory), separator, Item(A.RollbackLines)));
+        }
+        else if (session.Vcs.Repository is not null)
         {
             Add(Sub("Git", Item(A.Annotate), Item(A.ShowDiff), Item(A.CompareWithRevision), Item(A.CompareWithBranch), Item(A.GetFromBranch), separator,
                 Item(A.ShowHistory), Item(A.ShowHistoryForSelection), separator, Item(A.RollbackLines)));

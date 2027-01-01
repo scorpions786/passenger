@@ -2212,6 +2212,18 @@
     <value>Unstash Changes…</value>
     <comment>The title of the action app.vcs.unstash, as the menus, Find Action and its tips show it.</comment>
   </data>
+  <data name="SignInToTfvc" xml:space="preserve">
+    <value>Sign In to TFVC Server…</value>
+    <comment>The title of the action app.vcs.signInToTfvc, as the Git menu, Find Action and its tips show it: signs in to a server of Team Foundation Version Control.</comment>
+  </data>
+  <data name="TryTfvcAgain" xml:space="preserve">
+    <value>Try TFVC Sign-in Again</value>
+    <comment>The title of the action app.vcs.tryTfvcAgain, as Find Action and its tips show it: lets a TFVC server that refused the sign-in be asked with it again.</comment>
+  </data>
+  <data name="ShowPendingChanges" xml:space="preserve">
+    <value>Pending Changes</value>
+    <comment>The title of the action app.vcs.showPendingChanges, as the Git menu and Find Action show it, and of the Commit window's tab it opens: the changes pending in the folder's TFVC workspaces.</comment>
+  </data>
   <data name="CloneRepository" xml:space="preserve">
     <value>Clone Repository…</value>
     <comment>The title of the action app.vcs.clone, as the menus, Find Action and its tips show it.</comment>
