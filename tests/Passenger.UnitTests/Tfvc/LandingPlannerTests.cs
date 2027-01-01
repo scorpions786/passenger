@@ -16,9 +16,11 @@ public sealed class LandingPlannerTests
 
     private static int NumberOf(Md5 hash) => hash[0];
 
-    /// <summary>A disk of files that hold a number each, and folders, which hold 0.</summary>
-    private sealed class Disk(Dictionary<string, int> holds) : ILandingSights
+    /// <summary>A disk of files that hold a number each, and folders, which hold 0. It tells names apart as this system's do.</summary>
+    private sealed class Disk(Dictionary<string, int> given) : ILandingSights
     {
+        private readonly Dictionary<string, int> holds = new(given, PathNames.Comparer);
+
         public Dictionary<string, LandingSight> Others { get; } = [];
 
         public Dictionary<string, LeftWhy> Bars { get; } = [];
@@ -144,6 +146,18 @@ public sealed class LandingPlannerTests
     {
         Dictionary<string, int> disk = new() { ["a"] = 0, ["a/s"] = 0, ["d"] = 0, ["d/x"] = 1 };
         Assert.Equal("a:+1-/ a/s:-/ d:-/ d/x:-1 (1:0>v 2:1> 3:2> 4:3>0)", Planned(disk, Folder(1, "a", null), Folder(2, "a/s", null), Folder(3, "d", null), File(4, "d/x", 1, "a", 1)));
+    }
+
+    /// <summary>A folder another comes to stays on the disk, so what is below it needn't wait, nor be left with what is
+    /// below it too.</summary>
+    [Fact]
+    public void Of_two_folders_that_swap_names_only_what_can_not_be_touched_is_left()
+    {
+        Dictionary<string, int> holds = new() { ["a"] = 0, ["a/s"] = 0, ["a/t"] = 0, ["b"] = 0, ["b/s"] = 0, ["b/t"] = 0 };
+        Landing[] swaps = [Folder(1, "a", "b"), Folder(2, "b", "a"), Folder(3, "a/s", "b/s"), Folder(4, "b/s", "a/s"), Folder(5, "a/t", "b/t"), Folder(6, "b/t", "a/t")];
+        LandingPlan plan = LandingPlanner.Plan(swaps, new Disk(holds) { Bars = { ["a/s"] = LeftWhy.IsLink } });
+        Assert.Equal([3, 4], plan.Left.Select(left => left.Landing.ItemId).Order());
+        Assert.Equal([2, 2], plan.Units.Select(unit => unit.Landings.Length));
     }
 
     /// <summary>Where the disk takes two spellings for one name, the file itself gets the other; else it is another file.</summary>

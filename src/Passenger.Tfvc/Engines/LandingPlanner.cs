@@ -193,6 +193,10 @@ internal sealed class LandingPlanner
     private int? GoingFrom(string path) =>
         from.TryGetValue(path, out int goes) && !(landings[goes].To is { } stays && PathNames.Same(stays.Local, path)) ? goes : null;
 
+    /// <summary>The landing that takes a folder off the disk: one another folder comes to stays there, whose item it is aside.</summary>
+    private int? TakenAway(string path) => GoingFrom(path) is { } goes && landings[goes].Type == ItemType.Folder
+        && !(to.TryGetValue(path, out int comes) && landings[comes].Type == ItemType.Folder) ? goes : null;
+
     private void JoinByPlace(int at)
     {
         if (landings[at].From is not { } place)
@@ -227,14 +231,14 @@ internal sealed class LandingPlanner
     /// other items too would come before some and after others, so what goes above any of its items goes with it.</summary>
     private void JoinGoingAbove()
     {
-        int[] goes = [.. Enumerable.Range(0, landings.Count).Where(at => landings[at] is { Type: ItemType.Folder, From: { } from } && GoingFrom(from.Local) == at)];
+        int[] goes = [.. Enumerable.Range(0, landings.Count).Where(at => landings[at].From is { } from && TakenAway(from.Local) == at)];
         HashSet<int> going = [.. goes.Select(UnitOf)];
         int[] members = [.. Enumerable.Range(0, landings.Count).Where(at => going.Contains(UnitOf(at))).GroupBy(UnitOf).Where(unit => unit.Skip(1).Any()).SelectMany(unit => unit)];
         foreach (string? local in members.Select(at => landings[at].From?.Local))
         {
             for (string? above = Path.GetDirectoryName(local); above is not null; above = Path.GetDirectoryName(above))
             {
-                if (GoingFrom(above) is { } folder && landings[folder].Type == ItemType.Folder)
+                if (TakenAway(above) is { } folder)
                 {
                     Join(from[local!], folder);
                 }

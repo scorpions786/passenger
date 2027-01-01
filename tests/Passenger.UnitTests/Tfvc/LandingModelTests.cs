@@ -23,6 +23,7 @@ public sealed class LandingModelTests(ITestOutputHelper output)
         ["moved over a deleted"] = ([new(1, 0), new(2, 1)], [new(0, 1), new(1, null, Lowers: true)], 34),
         ["swapped"] = ([new(1, 2), new(2, 1)], [new(0, 1, Lowers: true), new(1, 0, Lowers: true)], 62),
         ["two units"] = ([new(1, 2), new(3, 4, Unit: 1)], [new(0, 0), new(1, 1)], 64),
+        ["two units, one down"] = ([new(1, 2), new(3, 4, Unit: 1)], [new(0, 0, Version: 3, Next: 1, Lowers: true), new(1, 1)], 70),
         ["folder into file"] = ([new(0, 3), new(1, 0), new(2, 0)], [new(null, 0), new(1, null), new(2, null)], 37),
         ["chain"] = ([new(1, 0), new(2, 1), new(0, 2)], [new(0, 1), new(1, 2, Lowers: true)], 70),
         ["cycle"] = ([new(1, 3), new(2, 1), new(3, 2)], [new(0, 1, Lowers: true), new(1, 2, Lowers: true), new(2, 0, Lowers: true)], 167),
