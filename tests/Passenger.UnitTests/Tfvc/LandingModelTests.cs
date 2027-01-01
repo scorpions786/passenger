@@ -87,6 +87,7 @@ public sealed class LandingModelTests(ITestOutputHelper output)
             (LandingFaults.Overwrites, "new", acts, LandingRule.NewestStands),
             (LandingFaults.ProvesNothing, "replaced", acts, LandingRule.NewestStands),
             (LandingFaults.DeletesUnseen, "replaced", acts, LandingRule.NoByteIsLost),
+            (LandingFaults.DeletesAsSeen, "replaced", acts, LandingRule.NoByteIsLost),
             (LandingFaults.FlushesNothing, "going down", powerCut, LandingRule.NothingIsMissing),
             (LandingFaults.FlushesNothing, "replaced", powerCut, LandingRule.ServerIsNotAbove),
             (LandingFaults.TellsUnseen, "replaced", acts, LandingRule.ServerIsNotAbove),

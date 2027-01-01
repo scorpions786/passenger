@@ -140,13 +140,18 @@ internal sealed class LandingRun
         LandingPhase.Deciding => OrStop(answer, Cleaned),
         LandingPhase.Cleaning => Looked(answer),
         LandingPhase.Keeping => answer.Said == LandingSaid.Done ? new LandingRun(this) { Phase = LandingPhase.Cleaning, Tries = Tries + 1 } : Littered(),
-        LandingPhase.Deleting => answer.Said is LandingSaid.Done or LandingSaid.Gone ? Cleaning(At, Name + 1) : Littered(),
+        LandingPhase.Deleting => answer.Said switch
+        {
+            LandingSaid.Done or LandingSaid.Gone => Cleaning(At, Name + 1),
+            LandingSaid.Taken when Tries < MostKept => new LandingRun(this) { Phase = LandingPhase.Cleaning, Tries = Tries + 1 },
+            _ => Littered(),
+        },
         LandingPhase.Swept => OrStop(answer, () => IsTold || Shape.Rows.IsEmpty ? In(LandingPhase.Closing) : Asks ? In(LandingPhase.Asking) : Seeing(0)),
         LandingPhase.Asking => OrStop(answer, () => new LandingRun(this) { Known = answer.Rows, Wanted = answer.Rows }.Seeing(0)),
         LandingPhase.Seeing => Seen(LandingName.Place, answer.Holds).Seeing(At + 1),
-        LandingPhase.Telling => Told(answer.Said),
+        LandingPhase.Telling => OrStop(answer, () => Told(answer.Rows)),
         LandingPhase.SeeingAgain => Seen(LandingName.Place, answer.Holds).SeeingAgain(At + 1),
-        LandingPhase.Correcting => OrStop(answer, () => In(LandingPhase.Closing)),
+        LandingPhase.Correcting => OrStop(answer, () => In(answer.Rows.SequenceEqual(Wanted) ? LandingPhase.Closing : LandingPhase.Stopped)),
         LandingPhase.Closing => OrStop(answer, () => In(LandingPhase.Over)),
         _ => throw new UnreachableException(),
     };
@@ -326,13 +331,10 @@ internal sealed class LandingRun
     private int UnitOf(LandingRow row) => Shape.Paths[(row.From ?? row.To)!.Value].Unit;
 
     /// <summary>A version told is looked at once more: a program that put another there meanwhile, and told the server so
-    /// before it heard of this one, would otherwise be passed over.</summary>
-    private LandingRun Told(LandingSaid said) => said switch
-    {
-        LandingSaid.Done => SeeingAgain(0),
-        LandingSaid.Refused when Shape.Rows.Select((row, at) => Wanted[at] == Known[at] || LandingTeller.MayStay(row, Known[at])).All(stays => stays) => In(LandingPhase.Closing),
-        _ => In(LandingPhase.Stopped),
-    };
+    /// before it heard of this one, would otherwise be passed over. Rows it refused to hear of stay, where they may.</summary>
+    private LandingRun Told(ImmutableArray<RowStands> rows) =>
+        Shape.Rows.Select((row, at) => rows[at] == Wanted[at] || LandingTeller.MayStay(row, Known[at])).All(stays => stays)
+            ? new LandingRun(this) { Wanted = rows }.SeeingAgain(0) : In(LandingPhase.Stopped);
 
     private LandingRun SeeingAgain(int from)
     {

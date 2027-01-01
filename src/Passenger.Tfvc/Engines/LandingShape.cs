@@ -167,12 +167,14 @@ internal enum LandingVerb
 
     /// <summary>Copies a file to the kept ones.</summary>
     Keep,
+
+    /// <summary>Takes one of the landing's own files away, unless it changed since it was looked at (<see cref="LandingSaid.Taken"/>).</summary>
     Delete,
 
     /// <summary>Asks the server how it has the rows.</summary>
     Ask,
 
-    /// <summary>Tells the server each row that is wanted otherwise than known.</summary>
+    /// <summary>Tells the server each row that is wanted otherwise than known, and those of one it refuses by themselves.</summary>
     Tell,
 }
 
@@ -183,7 +185,7 @@ internal enum LandingSaid
 {
     Done,
 
-    /// <summary>Something stands where the file was to go.</summary>
+    /// <summary>Something stands where the file was to go, or the file is no longer what was looked at.</summary>
     Taken,
 
     /// <summary>The file isn't there.</summary>
@@ -202,6 +204,7 @@ internal enum LandingSaid
 
 /// <summary>How a step went.</summary>
 /// <param name="Kept">Whether the bytes seen are among the kept ones.</param>
+/// <param name="Rows">How the server has each row now, as it says or as it was told.</param>
 /// <param name="Left">Of files brought, or a claim: the units that don't go on, each for a reason of its own.</param>
 internal readonly record struct LandingAnswer(LandingSaid Said, LandingHolds Holds = default, bool Kept = false, ImmutableArray<RowStands> Rows = default, ImmutableArray<bool> Left = default);
 

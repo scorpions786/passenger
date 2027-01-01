@@ -18,6 +18,9 @@ internal enum LandingFaults
     /// <summary>A file is deleted without a look at what it holds.</summary>
     DeletesUnseen,
 
+    /// <summary>A file is deleted as it was looked at, whatever was written to it since.</summary>
+    DeletesAsSeen,
+
     /// <summary>The journal says a batch landed before the disk has it.</summary>
     FlushesNothing,
 
@@ -329,14 +332,17 @@ internal sealed partial class LandingModel
                 }
                 return null;
             case LandingVerb.Tell:
-                World told = world;
-                bool isTaken = IsTold(ref told, run);
-                Goes(isTaken ? told : world, isTaken ? LandingSaid.Done : LandingSaid.Refused);
+                (World told, int rowsAre) = Told(world, run, AllUnits);
+                Goes(told, LandingSaid.Done, rowsAre: rowsAre);
                 if (mayRefuse)
                 {
-                    Goes(Refused(world), LandingSaid.Refused);
+                    for (int units = 0; units < AllUnits; units++)
+                    {
+                        (World partly, rowsAre) = Told(world, run, units);
+                        Goes(Refused(partly), LandingSaid.Done, rowsAre: rowsAre);
+                    }
                     Goes(Lost(world), LandingSaid.Lost);
-                    Goes(Lost(isTaken ? told : world), LandingSaid.Lost);
+                    Goes(Lost(told), LandingSaid.Lost);
                 }
                 return null;
             default:
@@ -459,6 +465,11 @@ internal sealed partial class LandingModel
             goes(world, LandingSaid.Held);
             return null;
         }
+        if (content != 0 && step.Name != LandingName.New && world.Unseen(step.Path, step.Name) && faults is not (LandingFaults.DeletesAsSeen or LandingFaults.DeletesUnseen))
+        {
+            goes(world, LandingSaid.Taken);
+            return null;
+        }
         World gone = content == 0 ? world : Changing(world);
         gone.Put(step.Path, step.Name, 0);
         if (step.Name != LandingName.New)
@@ -476,17 +487,40 @@ internal sealed partial class LandingModel
             goes(Refused(world), LandingSaid.Refused);
         }
         return step.Name == LandingName.Place ? new(LandingRule.PlacesAreLeft, $"the landing deletes what stands at {step.Path}")
-            : content != 0 && step.Name != LandingName.New && (servers >> content & 1) == 0 && !world.Kept(content) && !world.Unseen(step.Path, step.Name)
+            : content != 0 && step.Name != LandingName.New && (servers >> content & 1) == 0 && !world.Kept(content)
                 ? new(LandingRule.NoByteIsLost, $"{step.Name} of {step.Path} is deleted with the only copy of {content}") : null;
     }
 
+    /// <summary>The server told of some units' rows: of all at once, or where it refuses that, of each unit by itself. What
+    /// it took is told with the world.</summary>
+    private (World World, int Rows) Told(World world, LandingRun run, int units)
+    {
+        int rowsAre = 0;
+        World told = world;
+        bool isWhole = IsTold(ref told, run, units);
+        for (int unit = 0; unit < shape.Units; unit++)
+        {
+            World one = isWhole ? told : world;
+            bool isTold = (units >> unit & 1) != 0 && (isWhole || IsTold(ref one, run, 1 << unit));
+            world = isTold ? one : world;
+            for (int row = 0; row < rows.Length; row++)
+            {
+                rowsAre |= UnitOf(row) == unit ? (int)(isTold ? run.Wanted : run.Known)[row] << (2 * row) : 0;
+            }
+        }
+        return (world, rowsAre);
+    }
+
+    private int UnitOf(int row) => paths[(rows[row].From ?? rows[row].To)!.Value].Unit;
+
     /// <summary>The server takes what is told of every row, or none: it refuses to hear that an item is gone which it no
     /// longer has where another stands now.</summary>
-    private bool IsTold(ref World world, LandingRun run)
+    private bool IsTold(ref World world, LandingRun run, int units)
     {
+        bool Tells(int row) => (units >> UnitOf(row) & 1) != 0 && run.Wanted[row] != run.Known[row];
         for (int row = 0; row < rows.Length; row++)
         {
-            if (run.Wanted[row] != RowStands.Gone || run.Known[row] == RowStands.Gone)
+            if (!Tells(row) || run.Wanted[row] != RowStands.Gone)
             {
                 continue;
             }
@@ -506,7 +540,7 @@ internal sealed partial class LandingModel
         }
         for (int row = 0; row < rows.Length; row++)
         {
-            if (run.Wanted[row] != run.Known[row] && run.Wanted[row] != RowStands.Gone)
+            if (Tells(row) && run.Wanted[row] != RowStands.Gone)
             {
                 Raise(ref world, row, run.Wanted[row], isOthers: false);
             }
@@ -728,7 +762,7 @@ internal sealed partial class LandingModel
 
     private bool Is(World world, int unit, Func<ModelPath, int> holds, Func<ModelRow, RowStands> stands) =>
         paths.Select((path, at) => path.Unit != unit || world.At(at, LandingName.Place) == holds(path)).All(one => one)
-            && rows.Select((row, at) => paths[(row.From ?? row.To)!.Value].Unit != unit || world.Row(at) == stands(row)).All(one => one);
+            && rows.Select((row, at) => UnitOf(at) != unit || world.Row(at) == stands(row)).All(one => one);
 
     private int Version(int row, RowStands stands) => stands switch
     {

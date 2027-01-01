@@ -47,8 +47,8 @@ internal readonly record struct ModelRow(int? From, int? To, int Version = 1, in
 /// <summary>What holds however a landing goes.</summary>
 internal enum LandingRule
 {
-    /// <summary>A file the landing deletes is one the server has or that is kept, but for what a program writes through a
-    /// handle it still has after the last look.</summary>
+    /// <summary>A file the landing deletes is one the server has or that is kept, but for what a program has yet to write
+    /// through a handle it still has.</summary>
     NoByteIsLost,
 
     /// <summary>The server believes no version above the one a text is or was made from: a check-in would undo unseen what
