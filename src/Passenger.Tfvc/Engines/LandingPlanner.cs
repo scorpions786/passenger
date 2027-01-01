@@ -55,6 +55,12 @@ internal sealed class LandingPlanner
     private readonly Dictionary<string, int> to = new(DiskNames.Comparer);
     private readonly Dictionary<string, int> toItem = new(ServerPaths.Comparer);
 
+    /// <summary>The landings whose place another has, by a name that is one with theirs to the disk: they come nowhere.</summary>
+    private readonly HashSet<int> lost = [];
+
+    /// <summary>The landings whose item is here by what the server says alone: the file is another's by such a name.</summary>
+    private readonly HashSet<int> absent = [];
+
     /// <summary>The paths that change between file and folder, and which they are to be.</summary>
     private readonly Dictionary<string, bool> turned = new(DiskNames.Comparer);
 
@@ -79,8 +85,11 @@ internal sealed class LandingPlanner
             }
             stays[at] = IsStaying(landing);
             Joins(from, landing.From?.Local, at);
-            Joins(to, landing.To?.Local, at);
-            Joins(toItem, landing.To?.Item, at);
+        }
+        for (int at = 0; at < landings.Count; at++)
+        {
+            Joins(to, landings[at].To?.Local, at);
+            Joins(toItem, landings[at].To?.Item, at);
         }
         for (int at = 0; at < landings.Count; at++)
         {
@@ -120,22 +129,47 @@ internal sealed class LandingPlanner
     private bool IsStaying(Landing landing) => landing is { From: { } before, To: { } after } && (DiskNames.Same(before.Local, after.Local)
         || (sights.At(after.Local).There is LandingThere.File or LandingThere.Folder && sights.AreOne(before.Local, after.Local)));
 
-    /// <summary>Notes who has a path. Two that are to have one depend on each other, and neither is landed; but where the
-    /// server has two names that are one to the disk, one of them can be: what is there already, or else the first.</summary>
+    /// <summary>Notes who has a path. Two that have one, or are to, depend on each other, and neither is landed, but where the
+    /// server has two names that are one to the disk alone.</summary>
     private void Joins(Dictionary<string, int> by, string? path, int at)
     {
         if (path is null || by.TryAdd(path, at))
         {
             return;
         }
-        if (by == to && to[path] is var other && !PathNames.Same(path, landings[other].To!.Local))
+        int other = by[path];
+        if (by == toItem || PathNames.Same(path, (by == to ? landings[other].To : landings[other].From)!.Local) || !AreTold(by, path, at, other))
         {
-            (int has, int not) = stays[at] && !stays[other] ? (at, other) : (other, at);
-            (to[path], left[not]) = (has, LeftWhy.InTheWay);
-            return;
+            left[at] = left[other] = LeftWhy.Conflict;
+            Join(at, other);
         }
-        left[at] = left[by[path]] = LeftWhy.Conflict;
-        Join(at, by[path]);
+    }
+
+    /// <summary>Tells two items apart whose names are one to the disk. Two folders are one there. Of others one comes, which
+    /// stays there already or else is the first, and one is there, the one that has what stands there: false for neither.</summary>
+    private bool AreTold(Dictionary<string, int> by, string path, int at, int other)
+    {
+        if (landings[at].Type == ItemType.Folder && landings[other].Type == ItemType.Folder)
+        {
+            Join(at, other);
+            return true;
+        }
+        if (by == to)
+        {
+            (int comes, int not) = stays[at] && !stays[other] ? (at, other) : (other, at);
+            (to[path], left[not]) = (comes, LeftWhy.InTheWay);
+            return lost.Add(not);
+        }
+        LandingSight sight = sights.At(path);
+        bool Has(int one) => sight.There == LandingThere.Nothing || (landings[one] is { Type: ItemType.Folder } ? sight.There == LandingThere.Folder
+            : sight.Hash is { } hash && (hash == landings[one].Stands || (stays[one] && hash == landings[one].Brings)));
+        if (!Has(at) && !Has(other))
+        {
+            return false;
+        }
+        (int has, int hasNot) = Has(other) ? (other, at) : (at, other);
+        (from[path], stays[hasNot]) = (has, false);
+        return absent.Add(hasNot);
     }
 
     private LeftWhy? WhyNot(Landing landing, int at)
@@ -144,7 +178,7 @@ internal sealed class LandingPlanner
         {
             return barred;
         }
-        return (landing.From is { } place ? WhyNotFrom(landing, sights.At(place.Local), stays[at]) : null)
+        return (landing.From is { } place ? WhyNotFrom(landing, absent.Contains(at) ? new LandingSight(LandingThere.Nothing) : sights.At(place.Local), stays[at]) : null)
             ?? (landing.To is { } target && !stays[at] ? WhyNotTo(landing, target.Local, at) : null);
     }
 
@@ -222,7 +256,8 @@ internal sealed class LandingPlanner
 
     private void JoinByPlace(int at)
     {
-        if (landings[at].From is not { } place)
+        // One that isn't here and doesn't come holds up nobody.
+        if (landings[at].From is not { } place || (absent.Contains(at) && lost.Contains(at)))
         {
             return;
         }
@@ -230,7 +265,7 @@ internal sealed class LandingPlanner
         {
             Join(at, comes);
         }
-        if (toItem.TryGetValue(place.Item, out int takes))
+        if (toItem.TryGetValue(place.Item, out int takes) && !lost.Contains(takes))
         {
             Join(at, takes);
         }
@@ -300,12 +335,12 @@ internal sealed class LandingPlanner
     private LandingUnit Made(List<int> unit)
     {
         SortedDictionary<string, JournalPath> paths = new(DiskNames.Comparer);
-        foreach ((Landing landing, bool isStaying) in unit.Select(at => (landings[at], stays[at])))
+        foreach ((Landing landing, bool isStaying, bool isAbsent) in unit.Select(at => (landings[at], stays[at], absent.Contains(at))))
         {
             if (landing.From is { } place && !isStaying)
             {
                 JournalPath path = paths.GetValueOrDefault(place.Local) ?? new JournalPath(place.Local, 0, 0);
-                paths[place.Local] = landing.Type == ItemType.Folder ? path with { Folder = path.Folder ?? false } : path with { Before = BeforeOf(landing, place.Local) };
+                paths[place.Local] = isAbsent ? path : landing.Type == ItemType.Folder ? path with { Folder = path.Folder ?? false } : path with { Before = BeforeOf(landing, place.Local) };
             }
             if (landing.To is { } target)
             {

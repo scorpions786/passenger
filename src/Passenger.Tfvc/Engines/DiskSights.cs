@@ -28,9 +28,11 @@ internal sealed class DiskSights : ILandingSights
     public static DiskSights Of(IReadOnlyList<Landing> landings, Mappings mappings, JournalState state, IEnumerable<string> away, CancellationToken cancel)
     {
         DiskSights sights = new(mappings, state, away);
-        HashSet<string> here = new(landings.Select(landing => landing.From?.Local).OfType<string>(), DiskNames.Comparer);
+        HashSet<string> here = new(DiskNames.Comparer);
+        // Where two items are told to be at one place, what stands there says whose it is.
+        HashSet<string> twice = new(landings.Select(landing => landing.From?.Local).OfType<string>().Where(place => !here.Add(place)), DiskNames.Comparer);
         string[] places = [.. here.Concat(landings.Select(landing => landing.To?.Local).OfType<string>()).Distinct(DiskNames.Comparer)];
-        ApartScheduler.ForEach("tfvc plan", places, AtOnce, cancel, place => sights.seen[place] = sights.Look(place, here.Contains(place)));
+        ApartScheduler.ForEach("tfvc plan", places, AtOnce, cancel, place => sights.seen[place] = sights.Look(place, here.Contains(place) && !twice.Contains(place)));
         return sights;
     }
 

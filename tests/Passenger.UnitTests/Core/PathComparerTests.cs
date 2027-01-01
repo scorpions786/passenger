@@ -33,12 +33,26 @@ public class PathComparerTests
     public void An_accent_written_apart_is_another_name_but_where_it_is_told_to_be_one()
     {
         const string One = "caf\u00e9", Two = "cafe\u0301";
-        PathComparer composing = new(folder => !Within(folder, At("cs")), isComposing: true);
+        PathComparer composing = new(folder => !Within(folder, At("cs")), folder => Within(folder, At("gone")) ? null : !Within(folder, At("nfs")));
         string[] same = [At("plain", One, "a"), At("plain", Two, "a"), At("plain", Two.ToUpperInvariant(), "A")];
         Assert.Single(new HashSet<string>(same, composing));
         Assert.All(same, path => Assert.Equal(0, composing.Compare(path, same[0])));
         Assert.Equal(3, new HashSet<string>([At("cs", One), At("cs", Two), At("cs", Two.ToUpperInvariant()), At("cs", "cafe")], composing).Count);
         Assert.Equal(2, new HashSet<string>(same, comparer).Count);
+        // A disk may tell them apart where the one it is mounted on doesn't, and is asked no more than it is for case.
+        Assert.Equal(3, new HashSet<string>([At("nfs", One), At("nfs", Two), At("nfs", One.ToUpperInvariant()), At("nfs", Two, "a")], composing).Count);
+        Assert.True(composing.Equals(At("gone", One), At("gone", Two)) && !composing.Equals(At("nfs", One, "a"), At("nfs", Two, "a")));
+        Assert.Equal((true, true, false), (DiskNames.IsUnder(At(One, "b", "a"), At(Two), composing), DiskNames.IsUnder(At(Two, "a"), At(One) + Path.DirectorySeparatorChar, composing), DiskNames.IsUnder(At(One), At(Two), composing)));
+        Assert.False(DiskNames.IsUnder(At("nfs", One, "a"), At("nfs", Two), composing));
+        // In whatever order they come, those that are one are found together among those that aren't.
+        string[] all = [.. ((string[])["plain", "cs", "nfs"]).SelectMany(disk => ((string[])[One, Two, One.ToUpperInvariant(), Two.ToUpperInvariant(), "cafe", "cafz"]).Select(name => At(disk, name)))];
+        Assert.All(all.SelectMany(one => all.SelectMany(two => all.Select(three => (one, two, three)))), of =>
+        {
+            (int first, int second) = (Math.Sign(composing.Compare(of.one, of.two)), Math.Sign(composing.Compare(of.two, of.three)));
+            Assert.Equal(first == 0, composing.Equals(of.one, of.two));
+            Assert.Equal(-first, Math.Sign(composing.Compare(of.two, of.one)));
+            Assert.True(first > 0 || second > 0 || Math.Sign(composing.Compare(of.one, of.three)) == Math.Min(first, second));
+        });
         // Half a character is in no name, and no reason to fail.
         Assert.False(composing.Equals(At("plain", "\ud83d"), At("plain", One)));
         Assert.Equal(OperatingSystem.IsMacOS(), DiskNames.Same(At(One), At(Two)));

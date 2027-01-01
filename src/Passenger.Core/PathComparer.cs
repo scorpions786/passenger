@@ -9,19 +9,15 @@ namespace Passenger.Core;
 /// ignoring case, which every answer agrees with.</summary>
 public sealed class PathComparer : StringComparer
 {
-    /// <summary>How many folders' answers are kept; one more forgets them all, so however long a session, few are.</summary>
-    private const int Kept = 1024;
-
-    private readonly Func<string, bool?> ignoresCase;
-    private readonly bool composes;
-
-    /// <summary>The folders asked and their answers, replaced whole and never changed, so read without a lock.</summary>
-    private (string Folder, bool Ignores)[] answers = [];
+    private readonly Answers ignoresCase;
+    private readonly Answers? composes;
 
     /// <param name="ignoresCaseIn">Whether a folder ignores case in its entries' names; null for one that is not there, for
     /// which the nearest folder above it that is answers. Where none is, case is ignored.</param>
-    /// <param name="isComposing">Whether a letter with its accent, and the letter with the accent after it, are one name.</param>
-    public PathComparer(Func<string, bool?> ignoresCaseIn, bool isComposing = false) => (ignoresCase, composes) = (ignoresCaseIn, isComposing);
+    /// <param name="composesIn">Whether a letter with its accent, and the letter with the accent after it, are one name in a
+    /// folder, asked likewise; without it they are two names everywhere.</param>
+    public PathComparer(Func<string, bool?> ignoresCaseIn, Func<string, bool?>? composesIn = null) =>
+        (ignoresCase, composes) = (new Answers(ignoresCaseIn), composesIn is null ? null : new Answers(composesIn));
 
     /// <summary>Whether two paths name one place.</summary>
     public bool Same(ReadOnlySpan<char> path, ReadOnlySpan<char> other)
@@ -30,7 +26,7 @@ public sealed class PathComparer : StringComparer
         {
             return true;
         }
-        if (composes && !(Ascii.IsValid(path) && Ascii.IsValid(other)))
+        if (IsComposed(path, other))
         {
             path = Composed(path.ToString());
             other = Composed(other.ToString());
@@ -38,12 +34,17 @@ public sealed class PathComparer : StringComparer
         return path.Equals(other, StringComparison.OrdinalIgnoreCase) && CaseIgnoredAlong(path, other);
     }
 
-    /// <summary>A path with each letter and its accent as one character, where such are one name.</summary>
-    internal string Composed(string path)
+    /// <summary>Whether the folder that holds the first names two paths differ in has a letter with its accent, and the letter
+    /// with the accent after it, as one.</summary>
+    private bool IsComposed(ReadOnlySpan<char> path, ReadOnlySpan<char> other) => composes is not null && !(Ascii.IsValid(path) && Ascii.IsValid(other))
+        && composes.In(path[..(path[..path.CommonPrefixLength(other)].LastIndexOfAny(PathNames.Separators) + 1)]);
+
+    /// <summary>A path with each letter and its accent as one character, where such may be one name.</summary>
+    private string Composed(string path)
     {
         try
         {
-            return composes ? path.Normalize(NormalizationForm.FormC) : path;
+            return composes is null ? path : path.Normalize(NormalizationForm.FormC);
         }
         catch (ArgumentException)
         {
@@ -58,38 +59,7 @@ public sealed class PathComparer : StringComparer
 
     /// <summary>Whether a folder ignores case in its entries' names, as it said when first asked; a relative path, which
     /// names no one folder, ignores it.</summary>
-    public bool IgnoresCaseIn(ReadOnlySpan<char> folder)
-    {
-        folder = Path.TrimEndingDirectorySeparator(folder);
-        if (!Path.IsPathFullyQualified(folder))
-        {
-            return true;
-        }
-        while (!folder.IsEmpty)
-        {
-            foreach ((string asked, bool ignores) in Volatile.Read(ref answers))
-            {
-                if (folder.SequenceEqual(asked))
-                {
-                    return ignores;
-                }
-            }
-            string named = folder.ToString();
-            if (ignoresCase(named) is { } told)
-            {
-                (string, bool)[] now, next;
-                do
-                {
-                    now = Volatile.Read(ref answers);
-                    next = now.Length >= Kept ? [(named, told)] : [.. now, (named, told)];
-                }
-                while (Interlocked.CompareExchange(ref answers, next, now) != now);
-                return told;
-            }
-            folder = Path.GetDirectoryName(folder);
-        }
-        return true;
-    }
+    public bool IgnoresCaseIn(ReadOnlySpan<char> folder) => ignoresCase.In(folder);
 
     public override bool Equals(string? x, string? y) => ReferenceEquals(x, y) || x is not null && y is not null && Same(x, y);
 
@@ -106,9 +76,14 @@ public sealed class PathComparer : StringComparer
         {
             return x is null ? y is null ? 0 : -1 : 1;
         }
-        (x, y) = (Composed(x), Composed(y));
-        int order = string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
-        return order != 0 ? order : Same(x, y) ? 0 : string.CompareOrdinal(x, y);
+        (string one, string two) = (Composed(x), Composed(y));
+        int order = string.Compare(one, two, StringComparison.OrdinalIgnoreCase);
+        if (order != 0 || Same(x, y))
+        {
+            return order;
+        }
+        (one, two) = IsComposed(x, y) ? (one, two) : (x, y);
+        return string.Compare(one, two, StringComparison.OrdinalIgnoreCase) is not 0 and var apart ? apart : string.CompareOrdinal(one, two);
     }
 
     /// <summary>Whether, of two paths alike but for case, every name differing lies in a folder that ignores case; a name
@@ -139,5 +114,51 @@ public sealed class PathComparer : StringComparer
             }
         }
         return true;
+    }
+
+    /// <summary>What folders say of the names in them, each asked once.</summary>
+    /// <param name="ask">Answers for a folder; null for one that is not there.</param>
+    private sealed class Answers(Func<string, bool?> ask)
+    {
+        /// <summary>How many folders' answers are kept; one more forgets them all, so however long a session, few are.</summary>
+        private const int Kept = 1024;
+
+        /// <summary>The folders asked and their answers, replaced whole and never changed, so read without a lock.</summary>
+        private (string Folder, bool Says)[] answers = [];
+
+        /// <summary>What a folder says, or the nearest above it that is there; yes where none is, and for a relative path, which
+        /// names no one folder.</summary>
+        public bool In(ReadOnlySpan<char> folder)
+        {
+            folder = Path.TrimEndingDirectorySeparator(folder);
+            if (!Path.IsPathFullyQualified(folder))
+            {
+                return true;
+            }
+            while (!folder.IsEmpty)
+            {
+                foreach ((string asked, bool says) in Volatile.Read(ref answers))
+                {
+                    if (folder.SequenceEqual(asked))
+                    {
+                        return says;
+                    }
+                }
+                string named = folder.ToString();
+                if (ask(named) is { } told)
+                {
+                    (string, bool)[] now, next;
+                    do
+                    {
+                        now = Volatile.Read(ref answers);
+                        next = now.Length >= Kept ? [(named, told)] : [.. now, (named, told)];
+                    }
+                    while (Interlocked.CompareExchange(ref answers, next, now) != now);
+                    return told;
+                }
+                folder = Path.GetDirectoryName(folder);
+            }
+            return true;
+        }
     }
 }

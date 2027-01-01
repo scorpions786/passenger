@@ -109,8 +109,8 @@ public sealed class LandingPlannerTests
         Assert.Equal($"{Two}:+/~{One} (1:0>0) | {Two}/a:=1~{One}/a (2:0>0) | {Two}/b:-2+3~{One}/b (3:0>0)", Planned(new() { [One] = 0, [One + "/a"] = 1, [One + "/b"] = 2 },
             Folder(1, One, Two), File(2, One + "/a", 1, Two + "/a", 1), File(3, One + "/b", 2, Two + "/b", 3)));
         Assert.Equal(" ; 1 EditedHere", Planned(new() { [One] = 9 }, File(1, One, 1, Two, 2)));
-        // Another item comes to what is its name by the other still: a disk that takes both for one can have both of them nowhere.
-        Assert.Equal(" ; 1 InTheWay ; 2 InTheWay", Planned(new() { [One] = 1 }, File(1, One, 1, Two, 1), File(2, null, 0, One, 2)));
+        // Another item comes to what is its name by the other still. Where the system takes both for one, the one there is kept up.
+        Assert.Equal(DiskNames.Same(One, Two) ? $"{Two}:-1+1~{One} (1:0>0v) ; 2 InTheWay" : " ; 1 InTheWay ; 2 InTheWay", Planned(new() { [One] = 1 }, File(1, One, 1, Two, 1), File(2, null, 0, One, 2)));
     }
 
     [Fact]
