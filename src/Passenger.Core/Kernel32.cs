@@ -255,6 +255,26 @@ public static partial class Kernel32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static unsafe partial bool GetFileInformationByHandleEx(SafeFileHandle file, int kind, void* information, uint size);
 
+    /// <summary>BY_HANDLE_FILE_INFORMATION, its times FILETIMEs of two halves.</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct FileInformation
+    {
+        public uint Attributes;
+        public long Created;
+        public long Accessed;
+        public long Written;
+        public uint VolumeSerialNumber;
+        public uint SizeHigh;
+        public uint SizeLow;
+        public uint Links;
+        public uint IndexHigh;
+        public uint IndexLow;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFileInformationByHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation information);
+
     [LibraryImport("kernel32.dll", EntryPoint = "CreateToolhelp32Snapshot", SetLastError = true)]
     private static partial SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint processId);
 

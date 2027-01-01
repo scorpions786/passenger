@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 using Passenger.Core;
@@ -10,7 +9,7 @@ namespace Passenger.Text;
 /// or who may reach it where the new file was not given that (<see cref="WindowsFileAccess"/>). Read from one handle that
 /// opens none of its content, so no scanner reads the file for it.</summary>
 [SupportedOSPlatform("windows")]
-internal static partial class WindowsFileMetadata
+internal static class WindowsFileMetadata
 {
     private const uint ReadControl = 0x00020000;
     private const uint ReadAttributes = 0x0080;
@@ -24,7 +23,7 @@ internal static partial class WindowsFileMetadata
     public static bool MoveKeeps(string target, string temporary)
     {
         using SafeFileHandle handle = Kernel32.CreateFile(target, ReadControl | ReadAttributes, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
-        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out FileInformation information) || information.Links != 1)
+        if (handle.IsInvalid || !Kernel32.GetFileInformationByHandle(handle, out Kernel32.FileInformation information) || information.Links != 1)
         {
             return false;
         }
@@ -61,24 +60,4 @@ internal static partial class WindowsFileMetadata
         using SafeFileHandle made = Kernel32.CreateFile(temporary, ReadControl, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
         return !made.IsInvalid && WindowsFileAccess.Of(made) is { } given && WindowsFileAccess.Keeps(kept, given);
     }
-
-    /// <summary>BY_HANDLE_FILE_INFORMATION, its times FILETIMEs of two halves.</summary>
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    private struct FileInformation
-    {
-        public uint Attributes;
-        public long Created;
-        public long Accessed;
-        public long Written;
-        public uint VolumeSerialNumber;
-        public uint SizeHigh;
-        public uint SizeLow;
-        public uint Links;
-        public uint IndexHigh;
-        public uint IndexLow;
-    }
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation information);
 }

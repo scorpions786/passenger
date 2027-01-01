@@ -113,6 +113,9 @@ public static partial class SystemFailures
         return first >= 0 && last > first + 1 ? message[(first + 1)..last] : null;
     }
 
+    /// <summary>Whether a file can't be written as its disk is one that is only read.</summary>
+    public static bool IsReadOnlyDisk(IOException refused) => Code(refused.HResult) == Kind.ReadOnly;
+
     private enum Kind
     {
         Other,

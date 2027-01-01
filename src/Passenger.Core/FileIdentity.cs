@@ -27,7 +27,16 @@ public static class FileIdentity
         using SafeFileHandle opened = Kernel32.CreateFile(PathNames.Openable(path), 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | LinkItself, IntPtr.Zero);
         // FILE_ID_INFO: the volume's serial number, then the file's in 16 bytes, of which NTFS uses the first 8.
         ulong* read = stackalloc ulong[3];
-        return !opened.IsInvalid && Kernel32.GetFileInformationByHandleEx(opened, IdInfo, read, 3 * sizeof(ulong)) ? new FileNumber(read[0], read[1] ^ read[2]) : null;
+        if (opened.IsInvalid)
+        {
+            return null;
+        }
+        if (Kernel32.GetFileInformationByHandleEx(opened, IdInfo, read, 3 * sizeof(ulong)))
+        {
+            return new FileNumber(read[0], read[1] ^ read[2]);
+        }
+        // FAT and a share of an older server know only the shorter numbers.
+        return Kernel32.GetFileInformationByHandle(opened, out Kernel32.FileInformation one) ? new FileNumber(one.VolumeSerialNumber, (ulong)one.IndexHigh << 32 | one.IndexLow) : null;
     }
 
     /// <summary>Whether this system tells files apart (<see cref="Of"/>).</summary>
