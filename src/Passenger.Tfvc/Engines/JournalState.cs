@@ -39,7 +39,18 @@ internal sealed record JournalBatch(StageLine Stage)
 
     /// <summary>Which of its paths one is, found without going through them: a person may check out the hundred thousand files
     /// of one unit at once, and nobody writes to the journal meanwhile.</summary>
-    public int? IndexOf(string path) => (places ??= Paths.Index().DistinctBy(one => one.Item.At, PathNames.Comparer).ToDictionary(one => one.Item.At, one => one.Index, PathNames.Comparer)).TryGetValue(path, out int at) ? at : null;
+    public int? IndexOf(string path) => (places ??= Placed()).TryGetValue(path, out int at) ? at : null;
+
+    /// <summary>Each of its paths by its name, and by the one it had where the disk takes both for one.</summary>
+    private Dictionary<string, int> Placed()
+    {
+        Dictionary<string, int> placed = new(Paths.Length, PathNames.Comparer);
+        foreach ((int at, string? name) in Paths.Index().Select(one => (one.Index, (string?)one.Item.At)).Concat(Paths.Index().Select(one => (one.Index, one.Item.Was))))
+        {
+            _ = name is not null && placed.TryAdd(name, at);
+        }
+        return placed;
+    }
 
     /// <summary>Whether it is changing a path, or its process ended as it was.</summary>
     public bool Claims(string path) => Last == LandingLine.Claim && IndexOf(path) is { } at && !Backs[Paths[at].Unit];
@@ -147,10 +158,13 @@ internal sealed record JournalState
         bool[] edited = new bool[batch.Backs.Length];
         foreach (JournalPath path in Edits.IsEmpty ? [] : batch.Paths)
         {
-            edited[path.Unit] |= Edits.ContainsKey(path.At);
+            edited[path.Unit] |= EditOf(path) is not null;
         }
         return [.. edited];
     }
+
+    /// <summary>A batch's path as it was checked out, by either of its names.</summary>
+    public EditedPath? EditOf(JournalPath path) => Edits.GetValueOrDefault(path.At) ?? (path.Was is { } was ? Edits.GetValueOrDefault(was) : null);
 
     /// <summary>The units a file checked out kept a batch from, so that the server has them as they are.</summary>
     public ImmutableArray<bool> KeptFrom(JournalBatch batch) => [.. batch.Unbegun.Zip(EditedIn(batch), (unbegun, edited) => unbegun && edited)];

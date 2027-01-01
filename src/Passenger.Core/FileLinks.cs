@@ -1,5 +1,7 @@
 using System.IO.Enumeration;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
 
 namespace Passenger.Core;
 
@@ -23,6 +25,27 @@ public static class FileLinks
     public static bool Is(FileSystemInfo info) => OperatingSystem.IsWindows()
         ? info.Attributes is var attributes && attributes != NotThere && (attributes & FileAttributes.ReparsePoint) != 0
         : info.LinkTarget is not null;
+
+    /// <summary>Whether a file or folder is a link that leads elsewhere, as <see cref="Is(FileSystemInfo)"/> but for what is
+    /// itself there and only has its bytes elsewhere: one Windows deduplicated, or that a cloud's folder holds.</summary>
+    public static bool Leads(FileSystemInfo info) => Is(info) && (!OperatingSystem.IsWindows() || TagOf(info.FullName) is not { } tag || (tag & NameSurrogate) != 0);
+
+    /// <summary>What kind of reparse point stands at a path; null where that can't be read.</summary>
+    [SupportedOSPlatform("windows")]
+    private static unsafe uint? TagOf(string path)
+    {
+        const uint ReadAttributes = 0x80;
+        const uint BackupSemantics = 0x02000000;
+        const uint LinkItself = 0x00200000;
+        const int AttributeTagInfo = 9;
+        using SafeFileHandle opened = Kernel32.CreateFile(PathNames.Openable(path), ReadAttributes, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | LinkItself, IntPtr.Zero);
+        // FILE_ATTRIBUTE_TAG_INFO: the attributes, then the tag.
+        uint* read = stackalloc uint[2];
+        return !opened.IsInvalid && Kernel32.GetFileInformationByHandleEx(opened, AttributeTagInfo, read, 2 * sizeof(uint)) ? read[1] : null;
+    }
+
+    /// <summary>The bit in a reparse point's tag that says it stands for another file or folder.</summary>
+    private const uint NameSurrogate = 0x20000000;
 
     /// <summary>Whether a file is there at a path once its links are followed: <see cref="File.Exists"/> says yes of a link
     /// that leads nowhere, which opens and starts as nothing.</summary>

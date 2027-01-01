@@ -67,10 +67,10 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
         });
     }
 
-    private static Landing Of(GetOperation operation, VersionedItem? held)
+    private Landing Of(GetOperation operation, VersionedItem? held)
     {
-        LandingPlace? from = operation is { SourceLocal: { } had, LocalVersion: > 0 } ? new(held!.CommittedServerItem ?? held.ServerItem, had, operation.LocalVersion) : null;
-        LandingPlace? to = operation is { TargetLocal: { } goes, ServerVersion: > 0, DeletionId: 0 } ? new(operation.SourceServerItem ?? operation.TargetServerItem, goes, operation.ServerVersion) : null;
+        LandingPlace? from = operation is { SourceLocal: { } had, LocalVersion: > 0 } ? At(held!.CommittedServerItem ?? held.ServerItem, had, operation.LocalVersion) : null;
+        LandingPlace? to = operation is { TargetLocal: { } goes, ServerVersion: > 0, DeletionId: 0 } ? At(operation.SourceServerItem ?? operation.TargetServerItem, goes, operation.ServerVersion) : null;
         return new Landing(operation.ItemId, operation.Type, from, to)
         {
             Stands = held?.Hash,
@@ -79,5 +79,6 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
             ReadOnly = (operation.Change & ChangeKinds.Edit) == 0,
             Change = operation.Change,
         };
+        LandingPlace At(string item, string told, int version) => new(item, Mapped.PlaceOf(item, told), version) { Told = told };
     }
 }

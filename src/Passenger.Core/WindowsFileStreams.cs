@@ -1,0 +1,73 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
+
+namespace Passenger.Core;
+
+/// <summary>The named streams a Windows file has beside its content, as extended attributes are elsewhere: where it came
+/// from (Zone.Identifier), what another program notes of it. A file written to take another's place has none of them but
+/// what it is given.</summary>
+[SupportedOSPlatform("windows")]
+internal static class WindowsFileStreams
+{
+    private const uint ReadAttributes = 0x0080;
+    private const int StreamInfo = 7;
+    private const int MoreData = 234;
+
+    /// <summary>How much is read of a file's streams' names before it is taken for one that says nothing sensible.</summary>
+    private const int MostRead = 1 << 20;
+
+    /// <summary>The stream every file has: its content.</summary>
+    private const string Content = "::$DATA";
+
+    /// <summary>The names of a file's streams but its content's, each as it follows the file's path; none where the file
+    /// system has no such, or doesn't say.</summary>
+    public static unsafe IReadOnlyList<string> Of(string path)
+    {
+        using SafeFileHandle opened = Kernel32.CreateFile(PathNames.Openable(path), ReadAttributes, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+        byte[] read = new byte[1024];
+        bool isRead = false;
+        while (!opened.IsInvalid && !isRead)
+        {
+            fixed (byte* start = read)
+            {
+                isRead = Kernel32.GetFileInformationByHandleEx(opened, StreamInfo, start, (uint)read.Length);
+            }
+            if (!isRead && (Marshal.GetLastPInvokeError() != MoreData || read.Length >= MostRead))
+            {
+                return [];
+            }
+            read = isRead ? read : new byte[read.Length * 4];
+        }
+        List<string> names = [];
+        // FILE_STREAM_INFO: the next entry's offset, the name's length in bytes, two sizes, then the name.
+        for (int at = 0, next = isRead ? -1 : 0; next != 0; at += next)
+        {
+            next = BitConverter.ToInt32(read, at);
+            string name = new(MemoryMarshal.Cast<byte, char>(read.AsSpan(at + 24, BitConverter.ToInt32(read, at + 4))));
+            if (name != Content)
+            {
+                names.Add(name);
+            }
+        }
+        return names;
+    }
+
+    /// <summary>Gives a file just made the streams another has. What the system refuses is left out.</summary>
+    public static void Give(string from, string made)
+    {
+        foreach (string name in Of(from))
+        {
+            try
+            {
+                using FileStream read = new(PathNames.Openable(from + name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using FileStream written = new(PathNames.Openable(made + name), FileMode.Create, FileAccess.Write, FileShare.Read);
+                read.CopyTo(written);
+                written.Flush(flushToDisk: true);
+            }
+            catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+}

@@ -16,7 +16,8 @@ public sealed class LandingPlannerTests
 
     private static int NumberOf(Md5 hash) => hash[0];
 
-    /// <summary>A disk of files that hold a number each, and folders, which hold 0. It tells names apart as this system's do.</summary>
+    /// <summary>A disk of files that hold a number each, and folders, which hold 0. It tells names apart as this system's do,
+    /// but takes é for e and its accent, as a Mac's disk does.</summary>
     private sealed class Disk(Dictionary<string, int> given) : ILandingSights
     {
         private readonly Dictionary<string, int> holds = new(given, PathNames.Comparer);
@@ -29,13 +30,15 @@ public sealed class LandingPlannerTests
         {
             string name = NameOf(path);
             return Others.TryGetValue(name, out LandingSight other) ? other
-                : holds.TryGetValue(name, out int held) ? held == 0 ? new(LandingThere.Folder) : new(LandingThere.File, Hash(held))
+                : holds.TryGetValue(name, out int held) || holds.TryGetValue(name.Normalize(), out held) ? held == 0 ? new(LandingThere.Folder) : new(LandingThere.File, Hash(held))
                 : name.Length == 0 || holds.Keys.Any(one => one.StartsWith(name + "/", StringComparison.Ordinal)) ? new(LandingThere.Folder) : new(LandingThere.Nothing);
         }
 
         public LeftWhy? Barred(string path) => Bars.TryGetValue(NameOf(path), out LeftWhy why) ? why : null;
 
         public string? Told(string path) => null;
+
+        public bool AreOne(string path, string other) => path.Normalize() == other.Normalize();
     }
 
     private static string NameOf(string path) => PathNames.Slashed(path[Top.Length..]).TrimStart('/');
@@ -95,6 +98,21 @@ public sealed class LandingPlannerTests
         Assert.Equal("a:-1! b:+1 (1:0>1)", Planned(new() { ["a"] = 1 }, File(1, "a", 1, "b", 0) with { Carries = true, StandsIsServers = false }));
     }
 
+    /// <summary>A file that gets another spelling of its name stays where it is: taken from the one it would be gone by the
+    /// other. One whose folder alone does so isn't moved at all.</summary>
+    [Fact]
+    public void What_the_disk_takes_for_the_same_name_stays()
+    {
+        const string One = "caf\u00e9", Two = "cafe\u0301";
+        Assert.Equal($"{Two}:-1+1~{One} (1:0>0)", Planned(new() { [One] = 1 }, File(1, One, 1, Two, 1)));
+        Assert.Equal($"{Two}:-1+2~{One} (1:0>0)", Planned(new() { [One] = 1 }, File(1, One, 1, Two, 2)));
+        Assert.Equal($"{Two}:+/~{One} (1:0>0) | {Two}/a:=1~{One}/a (2:0>0) | {Two}/b:-2+3~{One}/b (3:0>0)", Planned(new() { [One] = 0, [One + "/a"] = 1, [One + "/b"] = 2 },
+            Folder(1, One, Two), File(2, One + "/a", 1, Two + "/a", 1), File(3, One + "/b", 2, Two + "/b", 3)));
+        Assert.Equal(" ; 1 EditedHere", Planned(new() { [One] = 9 }, File(1, One, 1, Two, 2)));
+        // Another item comes to what is its name by the other still: a disk that takes both for one can have both of them nowhere.
+        Assert.Equal(" ; 1 InTheWay ; 2 InTheWay", Planned(new() { [One] = 1 }, File(1, One, 1, Two, 1), File(2, null, 0, One, 2)));
+    }
+
     [Fact]
     public void A_file_not_there_any_more_is_brought_or_told()
     {
@@ -115,9 +133,9 @@ public sealed class LandingPlannerTests
         Assert.Equal(" ; 1 Conflict ; 2 Conflict", Planned([], File(1, null, 0, "a", 1), File(2, null, 0, "a", 2)));
         Assert.Equal("d:+4 (3:>0) ; 1 EditedHere ; 2 EditedHere", Planned(new() { ["a"] = 1, ["b"] = 9 }, File(1, "a", 1, "b", 1), File(2, "b", 2, "c", 2), File(3, null, 0, "d", 4)));
 
-        Disk disk = new(new() { ["a"] = 1, ["b"] = 2 }) { Others = { ["l"] = new(LandingThere.Link), ["p"] = new(LandingThere.Other), ["r"] = new(LandingThere.File) }, Bars = { ["b"] = LeftWhy.CheckedOut, ["x"] = LeftWhy.OutsideMapping } };
-        Assert.Equal("r:-3+4 (6:0>0) ; 1 IsLink ; 5 IsLink ; 2 Refused ; 3 CheckedOut ; 4 OutsideMapping", Told(LandingPlanner.Plan(
-            [File(1, "l", 1, null, 0), File(2, "p", 1, "p", 2), File(3, "b", 2, null, 0), File(4, "a", 1, "x", 1), File(5, "c", 1, "l", 1), File(6, "r", 3, "r", 4)], disk)));
+        Disk disk = new(new() { ["a"] = 1, ["b"] = 2 }) { Others = { ["l"] = new(LandingThere.Link), ["p"] = new(LandingThere.Other), ["r"] = new(LandingThere.File), ["h"] = new(LandingThere.Held) }, Bars = { ["b"] = LeftWhy.CheckedOut, ["x"] = LeftWhy.OutsideMapping } };
+        Assert.Equal("r:-3+4 (6:0>0) ; 1 IsLink ; 5 IsLink ; 2 Refused ; 3 CheckedOut ; 4 OutsideMapping ; 7 HeldByAnother ; 8 InTheWay", Told(LandingPlanner.Plan(
+            [File(1, "l", 1, null, 0), File(2, "p", 1, "p", 2), File(3, "b", 2, null, 0), File(4, "a", 1, "x", 1), File(5, "c", 1, "l", 1), File(6, "r", 3, "r", 4), File(7, null, 0, "h", 1), Folder(8, null, "h/f")], disk)));
     }
 
     [Fact]

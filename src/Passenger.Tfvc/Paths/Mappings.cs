@@ -58,9 +58,10 @@ public sealed class Mappings
     /// <summary>Where the disk has an item that its server says is at <paramref name="told"/>.</summary>
     internal string PlaceOf(string item, string told) => Elsewhere(item, told) ?? ToHere(item)!;
 
-    /// <summary>A path as the workspace names it, which its server is told; null where that is as the disk does.</summary>
+    /// <summary>A path as the workspace names it, which its server is told; null where that is as the disk does. What is mapped
+    /// may be a whole drive, whose name ends with a separator.</summary>
     internal string? ToldOf(string path) => HereOf(path) is { Here: { } here, Mapped: { } mapped } && !string.Equals(here, mapped, StringComparison.Ordinal)
-        ? Path.Join(mapped, path.AsSpan(here.Length)) : null;
+        ? Path.Join(mapped, PathNames.Below(path, here)) : null;
 
     /// <summary>The deepest mapped folder a path lies in.</summary>
     private Folder? HereOf(string path)

@@ -19,6 +19,8 @@ internal sealed record LandingTools(Func<Func<JournalState, JournalLine?>, Journ
 
     /// <summary>How long a batch waits in all for other programs to let go of files.</summary>
     public TimeSpan MostWaiting { get; init; } = TimeSpan.FromSeconds(2);
+
+    public DiskRenames Renames { get; init; } = DiskRenames.Real;
 }
 
 /// <summary>A batch of units on its way to its places, or one another operation left: each step of its
@@ -59,11 +61,13 @@ internal sealed class LandingBatch : ILandingHands
     public LandingBatch(LandingTools tools, JournalBatch batch, CancellationToken cancel)
     {
         (this.tools, Stage, this.cancel) = (tools, batch.Stage, cancel);
-        ground = new DiskGround(batch.Stage, tools.Kept) { Brought = batch.Brought, MostWaiting = tools.MostWaiting };
+        ground = new DiskGround(batch.Stage, tools.Kept) { Brought = batch.Brought, MostWaiting = tools.MostWaiting, Renames = tools.Renames };
         why = new LeftWhy?[batch.Backs.Length];
         after = new LeftWhy?[batch.Backs.Length];
         later = new bool[batch.Backs.Length];
         litter = batch.Last == LandingLine.Done ? batch.Litter : default;
+        // What was waited for already and not let go of is only tried once more.
+        waited = batch.Last == LandingLine.Done ? tools.MostWaiting : default;
     }
 
     public StageLine Stage { get; }
@@ -89,6 +93,27 @@ internal sealed class LandingBatch : ILandingHands
             run = run.Take(await hands.DoAsync(run, run.Next()).ConfigureAwait(false));
         }
         return run;
+    }
+
+    /// <summary>Takes up once more, its wait all anew, a run that was stopped by a file held or refused as its unit went
+    /// back: what a later operation would do, so that the units after it aren't held up too. Another is as it was.</summary>
+    public LandingRun Again(LandingRun run)
+    {
+        if (!run.IsStopped || Failure is not null || ground.Refusal is null)
+        {
+            return run;
+        }
+        try
+        {
+            JournalState state = tools.Write(_ => null);
+            waited = default;
+            return state.Batch(Stage.Id) is { } now ? LandingRun.Resume(now.Shape, now.Last, now.Backs, state.KeptFrom(now)) : run;
+        }
+        catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
+        {
+            Failure = refused;
+            return run;
+        }
     }
 
     public async ValueTask<LandingAnswer> DoAsync(LandingRun run, LandingStep step)
@@ -124,7 +149,7 @@ internal sealed class LandingBatch : ILandingHands
             LandingSaid.Gone => phase == LandingPhase.Clearing ? LeftWhy.EditedHere : LeftWhy.Refused,
             LandingSaid.Taken => LeftWhy.InTheWay,
             LandingSaid.Held => LeftWhy.HeldByAnother,
-            LandingSaid.Refused => LeftWhy.Refused,
+            LandingSaid.Refused => ground.IsUnable ? LeftWhy.CannotHere : LeftWhy.Refused,
             _ => null,
         },
         _ => null,
@@ -159,7 +184,7 @@ internal sealed class LandingBatch : ILandingHands
             return seen;
         }
         JournalRow[] rows = [.. run.Shape.RowsAt(step.Path).Select(row => Stage.Rows[row])];
-        (int ItemId, int Version)[] edits = EditOf(path.At) is { } edit ? [edit] : PendingOn(rows);
+        (int ItemId, int Version)[] edits = EditOf(path) is { } edit ? [edit] : PendingOn(rows);
         if (path is { Stands: true, After: not null } && !wentBack)
         {
             // Nothing took its place, so nothing else tells the person that it isn't what it was taken for.
@@ -176,11 +201,11 @@ internal sealed class LandingBatch : ILandingHands
         return rows.Any(row => Is(row, row.To)) ? LandingHolds.After : rows.Any(row => Is(row, row.From)) ? LandingHolds.Before : LandingHolds.Other;
     }
 
-    private (int ItemId, int Version)? EditOf(string path)
+    private (int ItemId, int Version)? EditOf(JournalPath path)
     {
         try
         {
-            return tools.Write(_ => null).Edits.GetValueOrDefault(path) is { } edit ? (edit.ItemId, edit.Version) : null;
+            return tools.Write(_ => null).EditOf(path) is { } edit ? (edit.ItemId, edit.Version) : null;
         }
         catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
         {
@@ -195,7 +220,7 @@ internal sealed class LandingBatch : ILandingHands
 
     /// <summary>Whether the file a row speaks of was checked out as the row left it.</summary>
     private bool IsCheckedOut(JournalState state, JournalRow row, bool wentBack) => (wentBack ? row.From : row.To) is { } had
-        && state.Edits.TryGetValue(Stage.Paths[had.Path].At, out EditedPath? edit) && edit.ItemId == row.ItemId && edit.Version == had.Version;
+        && state.EditOf(Stage.Paths[had.Path]) is { } edit && edit.ItemId == row.ItemId && edit.Version == had.Version;
 
     /// <summary>Whether a file was checked out after it was last looked at, and the server was told otherwise of it than who
     /// did so was: each is gone back for once, as the server may refuse to hear of it.</summary>

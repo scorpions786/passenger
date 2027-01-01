@@ -6,6 +6,14 @@ using Passenger.Core;
 
 namespace Passenger.Tfvc;
 
+/// <summary>The two renames a landing makes, for a test where the system refuses one.</summary>
+/// <param name="PutNew">Gives a file a name where nothing stands under it.</param>
+/// <param name="SetAside">Renames a file out of the way.</param>
+internal sealed record DiskRenames(Func<string, string, FileRenamed> PutNew, Func<string, string, FileRenamed> SetAside)
+{
+    public static DiskRenames Real { get; } = new(FileRenames.PutNew, FileRenames.SetAside);
+}
+
 /// <summary>A landing's hands on the disk: what <see cref="LandingRun"/> decides, done to a batch's files. With the kept
 /// files' it is the only code of TFVC's that renames or deletes in a workspace's folders. Each verb is as few calls of the
 /// system as it can be and answers what came of it; nothing is ever renamed over another file, and nothing is deleted but
@@ -33,8 +41,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// <summary>How long the files brought wait in all for other programs to let go of some.</summary>
     public TimeSpan MostWaiting { get; init; }
 
-    /// <summary>What gives a file just written its staged name, for a test where another program holds it.</summary>
-    internal Func<string, string, FileRenamed> Names { get; init; } = FileRenames.PutNew;
+    internal DiskRenames Renames { get; init; } = DiskRenames.Real;
 
     /// <summary>Whether the batch was done with, and is only looked back at.</summary>
     public bool IsDone { get; init; }
@@ -44,6 +51,9 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     /// <summary>Whether another program kept the last verb from being done, for now.</summary>
     public bool IsHeld { get; private set; }
+
+    /// <summary>Whether the last verb wasn't done as the file system has no way to, so that none of this can be done there.</summary>
+    public bool IsUnable { get; private set; }
 
     /// <summary>What the system last refused.</summary>
     public Exception? Refusal { get; private set; }
@@ -55,7 +65,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         try
         {
             return (int)info.Attributes == -1 ? LandingThere.Nothing
-                : FileLinks.Is(info) ? LandingThere.Link
+                : FileLinks.Leads(info) ? LandingThere.Link
                 : (info.Attributes & FileAttributes.Directory) != 0 ? LandingThere.Folder
                 : FileIdentity.Told && FileIdentity.Of(path) is null ? LandingThere.Other : LandingThere.File;
         }
@@ -95,10 +105,10 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return (landing.Carries ? LeftWhy.EditedHere : LeftWhy.Damaged, 0);
         }
-        FileRenamed renamed = Names(made, whole);
+        FileRenamed renamed = Renames.PutNew(made, whole);
         while (renamed == FileRenamed.Held && await WaitsAsync(cancel).ConfigureAwait(false))
         {
-            renamed = Names(made, whole);
+            renamed = Renames.PutNew(made, whole);
         }
         if (renamed != FileRenamed.Done)
         {
@@ -156,7 +166,8 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         }
         if (OperatingSystem.IsWindows())
         {
-            File.SetAttributes(file, after.ReadOnly ? FileAttributes.ReadOnly : FileAttributes.Normal);
+            const FileAttributes Persons = FileAttributes.Hidden | FileAttributes.System | FileAttributes.NotContentIndexed;
+            File.SetAttributes(file, FileAttributes.Archive | (after.ReadOnly ? FileAttributes.ReadOnly : 0) | (was is null ? 0 : File.GetAttributes(was) & Persons));
             return;
         }
         UnixFileMode mode = was is null ? File.GetUnixFileMode(file) : File.GetUnixFileMode(was);
@@ -205,7 +216,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             {
                 return there == LandingThere.Nothing || to == LandingName.Staged ? LandingSaid.Gone : LandingSaid.Taken;
             }
-            return Said(FileRenames.SetAside(place, own));
+            return Said(Renames.SetAside(place, own), place);
         }
         string folder = Path.GetDirectoryName(place)!;
         if (!Directory.Exists(folder))
@@ -225,7 +236,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return LandingSaid.Taken;
         }
-        return Said(FileRenames.PutNew(own, place));
+        return Said(Renames.PutNew(own, place), place);
     });
 
     /// <summary>What one of a path's files holds. Where the drive it is on isn't there, nothing can be said of it.</summary>
@@ -234,19 +245,22 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     {
         JournalPath one = stage.Paths[path];
         string? own = null;
-        LandingAnswer reached = Tried(() => (own = Own(path, name == LandingName.Place ? LandingName.Staged : name)) is null ? LandingSaid.Away : LandingSaid.Done);
-        if (own is null)
+        LandingAnswer reached = Tried(() =>
         {
-            return reached;
+            own = Own(path, name == LandingName.Place ? LandingName.Staged : name);
+            if (name == LandingName.Staged && own is not null && There(own) == LandingThere.File && FileIdentity.AreOne(own, one.At))
+            {
+                // Placed by a link that a crash kept from losing its first name.
+                File.Delete(own);
+            }
+            return own is null ? LandingSaid.Away : LandingSaid.Done;
+        });
+        if (own is null || reached.Said != LandingSaid.Done)
+        {
+            return own is null ? reached : new LandingAnswer(LandingSaid.Done, LandingHolds.Unread);
         }
         string at = name == LandingName.Place ? one.At : own;
         LandingThere there = tops.There(at);
-        if (name == LandingName.Staged && there == LandingThere.File && FileIdentity.At(own) is { } number && number == FileIdentity.At(one.At))
-        {
-            // Placed by a link that a crash kept from losing its first name.
-            File.Delete(own);
-            there = LandingThere.Nothing;
-        }
         if (there != LandingThere.File)
         {
             bool isFolder = there == LandingThere.Folder && name == LandingName.Place && one.Folder is not null;
@@ -321,19 +335,19 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             // Nobody but the landing knows that name before a file was taken back by it from its place.
             LandingName.Staged => !brought.ContainsKey(path) || (isAfter && IsOurs(path, stamp)) ? LandingHolds.After : LandingHolds.Other,
             LandingName.Aside => isBefore ? LandingHolds.Before : isAfter && !IsOnlyHere(hash) ? LandingHolds.After : LandingHolds.Other,
-            _ => isAfter && !(isBefore && one.Was is { } was && IsSpelled(was)) ? LandingHolds.After : isBefore ? LandingHolds.Before : LandingHolds.Other,
+            _ => isAfter && !(isBefore && one.IsNamedAnew && IsNamedStill(one, path, stamp)) ? LandingHolds.After : isBefore ? LandingHolds.Before : LandingHolds.Other,
         };
     }
+
+    /// <summary>Whether a file that only gets another name for the same place has its first one still, by what its folder lists:
+    /// one that spells all names its own way says nothing, so that the file itself is asked first whether it is the one brought.</summary>
+    private bool IsNamedStill(JournalPath one, int path, JournalStamp stamp) => !(stamp.File != 0 && IsOurs(path, stamp)) && PathNames.IsSpelled(one.Was!);
 
     /// <summary>Whether bytes the server doesn't have go along with a move, so that they are nobody's to bring again.</summary>
     private bool IsOnlyHere(Md5 hash) => onlyHere.Value.Contains(hash);
 
     /// <summary>What a path is to hold, by what the server said or what was brought; null where that isn't known.</summary>
     private Md5? HashOf(int path) => stage.Paths[path].After?.Hash ?? (brought.TryGetValue(path, out JournalBrought one) ? one.Hash : null);
-
-    /// <summary>Whether a file goes by a name in just these letters, where the disk takes others for the same.</summary>
-    private static bool IsSpelled(string path) =>
-        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!).Any(one => Path.GetFileName(one.AsSpan()).SequenceEqual(Path.GetFileName(path.AsSpan())));
 
     /// <summary>Whether a file is the very one that was brought, not another with the same bytes.</summary>
     private bool IsOurs(int path, JournalStamp stamp) => brought.TryGetValue(path, out JournalBrought one) && stamp == one.File;
@@ -383,12 +397,25 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return LandingSaid.Taken;
         }
-        if (OperatingSystem.IsWindows())
+        try
         {
-            File.SetAttributes(own, FileAttributes.Normal);
+            DeleteOwn();
         }
-        File.Delete(own);
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && WindowsFileAccess.Clear(own))
+        {
+            // The list it got from the file it was, or was to replace, let nobody delete it.
+            DeleteOwn();
+        }
         return LandingSaid.Done;
+
+        void DeleteOwn()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                File.SetAttributes(own, FileAttributes.Normal);
+            }
+            File.Delete(own);
+        }
     });
 
     /// <summary>Ends what a batch does to the disk while its paths are still claimed: folders made and taken away, files that
@@ -453,7 +480,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     private static void MakeFolder(JournalPath path)
     {
-        if (path.Was is { } was && IsSpelled(was) && FileIdentity.At(was) == FileIdentity.At(path.At))
+        if (path is { Was: { } was, IsNamedAnew: true } && PathNames.IsSpelled(was) && FileIdentity.At(was) == FileIdentity.At(path.At))
         {
             Passing(() => Directory.Move(was, path.At));
         }
@@ -542,21 +569,28 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         return info.Exists ? new JournalStamp(FileIdentity.Lasting(path) ?? 0, info.Length, info.LastWriteTimeUtc) : default;
     }
 
-    private static LandingSaid Said(FileRenamed renamed) => renamed switch
+    private LandingSaid Said(FileRenamed renamed, string path)
     {
-        FileRenamed.Done => LandingSaid.Done,
-        FileRenamed.Taken => LandingSaid.Taken,
-        FileRenamed.Gone => LandingSaid.Gone,
-        FileRenamed.Held => LandingSaid.Held,
-        _ => LandingSaid.Refused,
-    };
+        if (renamed is FileRenamed.Held or FileRenamed.Refused or FileRenamed.Unable)
+        {
+            (Refusal, IsUnable) = (FileRenames.Refusal(path), renamed == FileRenamed.Unable);
+        }
+        return renamed switch
+        {
+            FileRenamed.Done => LandingSaid.Done,
+            FileRenamed.Taken => LandingSaid.Taken,
+            FileRenamed.Gone => LandingSaid.Gone,
+            FileRenamed.Held => LandingSaid.Held,
+            _ => LandingSaid.Refused,
+        };
+    }
 
     private LandingAnswer Tried(Func<LandingSaid> act)
     {
         LandingSaid said;
         try
         {
-            Refusal = null;
+            (Refusal, IsUnable) = (null, false);
             said = act();
         }
         catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)

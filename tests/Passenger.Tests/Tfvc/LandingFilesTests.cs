@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Security.AccessControl;
 using System.Text;
 using Passenger.Core;
 using Passenger.Tfvc;
@@ -208,6 +209,128 @@ public sealed class LandingFilesTests : IDisposable
         await rig.LandAsync();
     }
 
+    /// <summary>A file held as the plan is made may be let go of by the time it is landed, and is waited for then.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_file_held_as_it_is_planned_is_waited_for_as_any_other(bool isHad, bool isLetGo)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"), Put("n", "n1"));
+        string held = rig.PathOf(isHad ? "$/Shop/a" : "$/Shop/n");
+        LandingRig.Write(held, isHad ? "a1" : "n1");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.MostWaiting = TimeSpan.Zero;
+        await using (FileStream holds = new(held, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            LandingReport report = await rig.GetAsync(operations, server, planned: isLetGo ? holds.Dispose : null);
+            Assert.Null(report.Ended);
+            // What stands where nothing of the workspace's was is known only by its text, so the plan leaves it.
+            Assert.Equal(isHad && isLetGo ? [] : [(Path.GetFileName(held), LeftWhy.HeldByAnother)], report.Left.Select(left => (Path.GetFileName(left.Landing.To!.Local), left.Why)));
+        }
+        Assert.Equal((isHad && !isLetGo ? "a1" : "a2", "b2"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        rig.CheckSettled();
+        await rig.LandAsync();
+    }
+
+    /// <summary>A file that is held, or refused, just as its unit goes back is tried once more with all of the wait; what
+    /// ends the landing then is that file, and no disk that isn't there.</summary>
+    /// <param name="isLetGo">Whether it is let go of by the second time.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_held_as_it_goes_back_is_tried_again_and_named(bool isLetGo)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        string a = rig.PathOf("$/Shop/a");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.MostWaiting = TimeSpan.Zero;
+        int backs = 0;
+        operations.Renames = DiskRenames.Real with
+        {
+            PutNew = (from, to) => to != a ? FileRenames.PutNew(from, to)
+                : Path.GetFileName(from) == DiskGround.NameOf(Path.GetFileName(from)[..16], 0, LandingName.Staged) ? FileRenamed.Refused
+                : backs++ == 0 || !isLetGo ? FileRenamed.Held : FileRenames.PutNew(from, to),
+        };
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Equal(2, backs);
+        if (isLetGo)
+        {
+            Assert.Null(report.Ended);
+            Assert.Equal((a, LeftWhy.Refused), (Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
+            Assert.Equal(("a1", "b2"), (File.ReadAllText(a), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+            rig.CheckSettled();
+        }
+        else
+        {
+            Assert.Contains(a, Assert.IsType<IOException>(report.Ended).Message, StringComparison.Ordinal);
+            operations.Renames = DiskRenames.Real;
+            await rig.SettleAsync(operations);
+            Assert.Equal(("a1", "b1"), (File.ReadAllText(a), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        }
+        await rig.LandAsync();
+    }
+
+    /// <summary>A file system that has no rename which never replaces, and no links, can put nothing back.</summary>
+    [Fact]
+    public async Task Where_nothing_could_be_put_back_nothing_is_taken_out_of_its_place()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", StandInChange.Delete("$/Shop/a"), StandInChange.Delete("$/Shop/b"));
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Renames = DiskRenames.Real with { SetAside = (_, _) => FileRenamed.Unable };
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Null(report.Ended);
+        Assert.Equal([LeftWhy.CannotHere, LeftWhy.CannotHere], report.Left.Select(left => left.Why));
+        rig.CheckFiles();
+        await rig.LandAsync();
+    }
+
+    /// <summary>What a person gave a Windows file beside its text stays: its streams, that it is hidden, and a list of its own,
+    /// which may let nobody change or delete it and then keeps nothing of the landing's from being cleared away.</summary>
+    [Fact]
+    public async Task A_windows_file_keeps_its_streams_its_marks_and_its_list()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows' files have these");
+            return;
+        }
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), StandInChange.Rename("$/Shop/b", "$/Shop/c"));
+        string a = rig.PathOf("$/Shop/a");
+        string c = rig.PathOf("$/Shop/c");
+        async Task ListedAsync(string file, params string[] arguments) =>
+            Assert.True((await ChildProcesses.RunAsync(ChildProcesses.Command("icacls.exe", [file, .. arguments]), cancel: Cancel)).Succeeded, $"icacls gave {file} no list");
+        foreach (string file in (string[])[a, rig.PathOf("$/Shop/b")])
+        {
+            LandingRig.Write(file, File.ReadAllText(file));
+            File.WriteAllText(file + ":note", "the person's");
+            File.SetAttributes(file, FileAttributes.Hidden | FileAttributes.ReadOnly);
+            // Everyone may read it, and nobody write, mark or delete it.
+            await ListedAsync(file, "/inheritance:r", "/grant:r", "*S-1-1-0:(RX)");
+        }
+        await rig.LandAsync();
+        foreach (string file in (string[])[a, c])
+        {
+            Assert.Equal("the person's", File.ReadAllText(file + ":note"));
+            Assert.Equal(FileAttributes.Hidden | FileAttributes.ReadOnly, File.GetAttributes(file) & (FileAttributes.Hidden | FileAttributes.ReadOnly | FileAttributes.System));
+            RawSecurityDescriptor list = WindowsFileAccess.Of(file)!;
+            Assert.Equal((true, 1), (list.ControlFlags.HasFlag(ControlFlags.DiscretionaryAclProtected), list.DiscretionaryAcl!.Count));
+        }
+        Assert.Empty(rig.Own);
+        foreach (string file in (string[])[a, c])
+        {
+            await ListedAsync(file, "/reset");
+        }
+    }
+
     /// <summary>A scanner that opens each new file keeps it from its next name for a moment.</summary>
     [Fact]
     public async Task A_file_held_as_it_was_written_gets_its_name_once_it_is_let_go()
@@ -218,7 +341,7 @@ public sealed class LandingFilesTests : IDisposable
         DiskGround ground = new(new StageLine("batch", [folder], [new JournalHome(folder, home.Volume, home.Number)], [new JournalPath(file, 0, 0) { After = new JournalAfter(null, ReadOnly: true) }], []), new KeptFiles(Path.Combine(folder, "kept")))
         {
             MostWaiting = TimeSpan.FromMinutes(1),
-            Names = (from, to) => tries++ == 0 ? FileRenamed.Held : FileRenames.PutNew(from, to),
+            Renames = DiskRenames.Real with { PutNew = (from, to) => tries++ == 0 ? FileRenamed.Held : FileRenames.PutNew(from, to) },
         };
         (LeftWhy? why, long length) = await ground.BringAsync(0, new Landing(1, ItemType.File, null, new LandingPlace("$/Shop/a", file, 1)), async (_, into, cancel) =>
         {
@@ -244,6 +367,30 @@ public sealed class LandingFilesTests : IDisposable
         Assert.Equal(("$/Shop/a", LeftWhy.Refused), (Assert.Single(report.Left).Landing.To!.Item, report.Left[0].Why));
         Assert.Equal(("a1", "b2"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
         rig.CheckSettled();
+    }
+
+    /// <summary>Where a file is put in its place by a second name, a crash may leave it its first: that one goes, and the
+    /// person's own file, which no such name leads to, makes nobody take what was staged for placed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_file_placed_by_a_link_loses_its_first_name_after_a_crash(bool isPlaced)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows renames without links");
+        string file = Path.Combine(folder, "a");
+        string staged = Path.Combine(folder, DiskGround.NameOf("a", 0, LandingName.Staged));
+        File.WriteAllText(staged, "a1");
+        if (isPlaced)
+        {
+            Assert.Equal(0, Libc.Link(staged, file));
+        }
+        else
+        {
+            File.WriteAllText(file, "a1");
+        }
+        DiskGround ground = Ground(file, stands: false, new JournalAfter(LandingRig.HashOf("a1"), ReadOnly: false));
+        Assert.Equal(isPlaced ? LandingHolds.Nothing : LandingHolds.After, ground.Look(0, LandingName.Staged, LandingPhase.Finding, wentBack: false).Holds);
+        Assert.Equal((!isPlaced, "a1"), (File.Exists(staged), File.ReadAllText(file)));
     }
 
     /// <summary>Windows has a disk mounted in a folder as a link, which it stands for here.</summary>

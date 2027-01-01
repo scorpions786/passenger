@@ -128,7 +128,8 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                 ended = refused;
                 break;
             }
-            LandingRun run = await LandingBatch.RunAsync(LandingRun.Start(new JournalBatch(batch.Stage).Shape), of.Through(batch)).ConfigureAwait(false);
+            LandingRun first = await LandingBatch.RunAsync(LandingRun.Start(new JournalBatch(batch.Stage).Shape), of.Through(batch)).ConfigureAwait(false);
+            LandingRun run = await LandingBatch.RunAsync(batch.Again(first), of.Through(batch)).ConfigureAwait(false);
             ended = run.IsStopped ? batch.WhyStopped : batch.Failure;
             bool isLanded = of.Journal.Read().Batch(batch.Stage.Id) is { Last: LandingLine.Landed or LandingLine.Done };
             for (int unit = units.Length - 1; unit >= 0; unit--)
@@ -140,8 +141,9 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                         Leave(new LandingLeft(landing, why));
                     }
                 }
-                else if (batch.IsLater(unit))
+                else if (batch.IsLater(unit) || (run.Backs[unit] && !first.Backs[unit]))
                 {
+                    // One the first run never came to was given up by the second.
                     waiting.AddFirst(units[unit]);
                 }
                 else if (isLanded && !run.Backs[unit])

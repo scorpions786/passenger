@@ -57,8 +57,11 @@ internal readonly record struct JournalStamp(ulong File, long Length, DateTime W
 /// <param name="Home">Which of the batch's homes its own files lie in.</param>
 internal sealed record JournalPath(string At, int Unit, int Home)
 {
-    /// <summary>How its name was spelled, where only that changes.</summary>
+    /// <summary>How it was spelled, its name or a folder's above it, where only that changes: the disk takes both for one.</summary>
     public string? Was { get; init; }
+
+    /// <summary>Whether it is its own name that changes so.</summary>
+    public bool IsNamedAnew => Was is { } was && !Path.GetFileName(was.AsSpan()).SequenceEqual(Path.GetFileName(At.AsSpan()));
 
     /// <summary>The file that is to go from it.</summary>
     public JournalBefore? Before { get; init; }

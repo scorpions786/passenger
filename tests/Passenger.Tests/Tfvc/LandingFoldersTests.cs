@@ -17,13 +17,15 @@ public sealed class LandingFoldersTests
 
     private static void Move(string from, string to) => Directory.Move(from, to);
 
-    /// <summary>What a disk had goes, as where it is unmounted, and an empty folder or none stands there.</summary>
+    /// <summary>What a disk had goes, as where it is unmounted, and an empty folder or none stands there: one that Finder
+    /// showed, as it leaves a file of its own wherever it does.</summary>
     private static void Unmount(string folder, string away, bool isThere)
     {
         Move(folder, away);
         if (isThere)
         {
             Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Join(folder, ".DS_Store"), "Finder's");
         }
     }
 
@@ -33,6 +35,7 @@ public sealed class LandingFoldersTests
         if (isThere)
         {
             // Fails where anything was landed in it.
+            File.Delete(Path.Join(folder, ".DS_Store"));
             Directory.Delete(folder);
         }
         Move(away, folder);
@@ -453,6 +456,56 @@ public sealed class LandingFoldersTests
         Assert.Equal("$/Shop/n", Assert.Single(report.Landed).To!.Item);
         Assert.Contains("$/Shop/n", rig.Workspace.Held.Select(held => held.ServerPath));
         Assert.Empty((await get.GetAsync(await rig.OpenAsync(server: server))).Landed);
+    }
+
+    /// <summary>The workspace names its folder otherwise than the disk does, by a letter Windows has for it or by a link: its
+    /// server hears that name of each file.</summary>
+    [Fact]
+    public async Task A_workspace_with_a_name_of_its_own_for_its_folder_tells_the_server_by_it()
+    {
+        // Got before it was mapped by that name, as the server says of them still.
+        await using LandingRig rig = new(Put("a", "a0"), Put("e", "e0"), Put("k", "k0"));
+        string named = rig.Folder + "-link";
+        string letter = "QRSTUVWXYZ".Select(one => one + ":").First(one => !Directory.Exists(one + Path.DirectorySeparatorChar));
+        async Task LetteredAsync(params string[] arguments) =>
+            Assert.True((await ChildProcesses.RunAsync(ChildProcesses.Command("subst.exe", arguments), cancel: TestContext.Current.CancellationToken)).Succeeded, $"Windows refused subst {string.Join(' ', arguments)}");
+        if (OperatingSystem.IsWindows())
+        {
+            await LetteredAsync(letter, rig.Folder);
+            named = letter + Path.DirectorySeparatorChar;
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(named, rig.Folder);
+        }
+        try
+        {
+            int first = rig.Server.Commit("Added", Put("a", "a1"), Put("n/b", "b1"), Put("c", "c1"), Delete("e"));
+            rig.Server.Commit("All", Put("a", "a2"), Rename("n/b", "m/b"), Delete("c"));
+            TfvcServer server = await rig.ConnectAsync();
+            LandingGet get = Mapped(rig, server, ("$/Shop", named));
+            foreach (int version in (int[])[first, int.MaxValue])
+            {
+                LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server), version);
+                Assert.Null(report.Ended);
+                Assert.True(report.Left.Count == 0, $"To {version}, these were left: {string.Join(", ", report.Left.Select(left => $"{left.Landing.From?.Local} to {left.Landing.To?.Local}: {left.Why}"))}");
+                Assert.All(rig.Workspace.Held, held => Assert.Equal(StandInTfvc.Wire(Path.Join([named, .. held.ServerPath.Split('/')[2..]])), held.Local));
+            }
+            Assert.False(File.Exists(rig.PathOf("$/Shop/e")), "What is gone at the server stands here still");
+            Assert.Equal(("a2", "b1"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/m/b"))));
+            rig.CheckSettled();
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                await LetteredAsync(letter, "/D");
+            }
+            else
+            {
+                File.Delete(named);
+            }
+        }
     }
 
     /// <summary>A workspace's first files, in a folder that is empty or not there yet.</summary>

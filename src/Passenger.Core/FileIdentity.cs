@@ -18,6 +18,19 @@ public static class FileIdentity
     /// <param name="follows">Whether what a link leads to is asked of, as a disk mounted in a folder is one on Windows.</param>
     public static FileNumber? At(string path, bool follows = false) => Read(path, follows, out _);
 
+    /// <summary>Whether two paths lead to one file or folder, as two names of it do; false where the disk numbers nothing, as
+    /// it then gives each the same.</summary>
+    public static bool AreOne(string path, string other) => AreOne(At(path), At(other));
+
+    internal static bool AreOne(FileNumber? one, FileNumber? other) => one is { Number: not (0 or ulong.MaxValue) } && one == other;
+
+    /// <summary>Whether two paths name one entry of one folder in other letters, as where a file system takes é for e and its
+    /// accent: two names of a file aren't one, nor is a folder mounted twice.</summary>
+    public static bool AreOneEntry(string path, string other) => AreOne(path, other)
+        && Path.GetDirectoryName(path) is { } folder && Path.GetDirectoryName(other) is { } beside && AreOne(folder, beside)
+        && (Path.GetFileName(path.AsSpan()).SequenceEqual(Path.GetFileName(other.AsSpan())) || UnixFileMetadata.Of(path) is { Links: 1 }
+            || !(PathNames.IsSpelled(path) && PathNames.IsSpelled(other)));
+
     /// <summary>The number a file keeps however it is renamed; null where it has none, as FAT and a share of an older server
     /// number a file by its place in its folder.</summary>
     public static ulong? Lasting(string path) => Read(path, follows: false, out bool isByPlace) is { } number && !isByPlace ? number.Number : null;

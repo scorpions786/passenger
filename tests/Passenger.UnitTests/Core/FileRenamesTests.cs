@@ -10,7 +10,7 @@ public sealed class FileRenamesTests : IDisposable
 
     public void Dispose()
     {
-        FileRenames.ByLinks = false;
+        (FileRenames.ByLinks, FileRenames.ByNothing) = (false, false);
         Directory.Delete(root, recursive: true);
     }
 
@@ -46,6 +46,35 @@ public sealed class FileRenamesTests : IDisposable
         Assert.Equal(FileRenamed.Gone, FileRenames.SetAside(made, At("another")));
         Assert.Equal(("newer", "new"), (File.ReadAllText(At("aside")), File.ReadAllText(At("free"))));
         FileRenames.Flush(root);
+    }
+
+    /// <summary>Where a file system has neither such a rename nor links, nothing that is set aside could be put back.</summary>
+    [Fact]
+    public void A_file_stays_in_its_place_where_nothing_could_put_it_back()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has such a rename on every file system");
+        string file = Write("one", "only");
+        (FileRenames.ByLinks, FileRenames.ByNothing) = (true, true);
+        Assert.Equal(FileRenamed.Unable, FileRenames.SetAside(file, At("aside")));
+        Assert.Contains(file, FileRenames.Refusal(file).Message, StringComparison.Ordinal);
+        Assert.Equal(FileRenamed.Unable, FileRenames.PutNew(file, At("aside")));
+        Assert.Equal([file], Directory.GetFiles(root));
+    }
+
+    /// <summary>A disk that numbers nothing gives every file the same number, which says nothing of them.</summary>
+    [Fact]
+    public void Two_paths_are_one_file_only_where_its_number_says_so()
+    {
+        static bool AreOne(ulong one, ulong other) => FileIdentity.AreOne(new FileNumber(7, one), new FileNumber(7, other));
+        Assert.Equal((true, false, false, false), (AreOne(5, 5), AreOne(5, 6), AreOne(0, 0), AreOne(ulong.MaxValue, ulong.MaxValue)));
+        Assert.False(FileIdentity.AreOne((FileNumber?)null, null));
+        (string one, string two) = (Write("caf\u00e9", "1"), At("cafe\u0301"));
+        Assert.Equal((File.Exists(two), File.Exists(two)), (FileIdentity.AreOne(one, two), FileIdentity.AreOneEntry(one, two)));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(0, Libc.Link(one, At("linked")));
+            Assert.Equal((true, false), (FileIdentity.AreOne(one, At("linked")), FileIdentity.AreOneEntry(one, At("linked"))));
+        }
     }
 
     /// <summary>What nothing can be renamed out of: where a disk or another folder is mounted.</summary>

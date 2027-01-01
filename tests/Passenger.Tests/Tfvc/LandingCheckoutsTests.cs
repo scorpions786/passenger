@@ -67,7 +67,7 @@ public sealed class LandingCheckoutsTests
     });
 
     /// <summary>Does something as a phase begins, the first time one does.</summary>
-    private static Func<ILandingHands, ILandingHands> At(LandingPhase phase, Func<Task> act)
+    internal static Func<ILandingHands, ILandingHands> At(LandingPhase phase, Func<Task> act)
     {
         bool did = false;
         return hands => new LandingStopsTests.Hands(hands, async (run, _, does) =>

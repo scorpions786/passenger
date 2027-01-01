@@ -45,6 +45,8 @@ internal sealed class DiskSights : ILandingSights
 
     public string? Told(string path) => mappings.ToldOf(path);
 
+    public bool AreOne(string path, string other) => FileIdentity.AreOneEntry(path, other);
+
     /// <summary>Whether a path is text a file system and a journal take as it is: half a character is none.</summary>
     private static bool IsWritten(string path)
     {
@@ -58,7 +60,8 @@ internal sealed class DiskSights : ILandingSights
         return !path.Contains('\0');
     }
 
-    /// <summary>Whether no link on the way leads elsewhere: a folder that is one may end anywhere.</summary>
+    /// <summary>Whether no link on the way from the workspace's folder leads elsewhere: a folder that is one may end
+    /// anywhere. Asked of each folder itself, as a disk may have its name in other letters.</summary>
     private bool IsStraight(string path)
     {
         if (tops.Contains(path))
@@ -68,7 +71,7 @@ internal sealed class DiskSights : ILandingSights
         string folder = Path.GetDirectoryName(path)!;
         if (!straight.TryGetValue(folder, out bool isSo))
         {
-            straight.Add(folder, isSo = PathNames.Same(PathNames.Canonical(folder), folder));
+            straight.Add(folder, isSo = tops.There(folder) != LandingThere.Link && IsStraight(folder));
         }
         return isSo;
     }
@@ -94,6 +97,11 @@ internal sealed class DiskSights : ILandingSights
         catch (Exception gone) when (gone is FileNotFoundException or DirectoryNotFoundException)
         {
             return new LandingSight(LandingThere.Nothing);
+        }
+        catch (IOException held) when (LockFiles.HeldElsewhere(held))
+        {
+            // For a moment, it may be: the landing tries again, and proves what it holds.
+            return new LandingSight(isHad ? LandingThere.File : LandingThere.Held);
         }
         catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
         {

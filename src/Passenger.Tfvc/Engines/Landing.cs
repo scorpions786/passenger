@@ -5,7 +5,13 @@ namespace Passenger.Tfvc;
 
 /// <summary>An item at a version, where a workspace has it or is to have it.</summary>
 /// <param name="Item">Its path at the server at that version, a rename still pending not counted.</param>
-public sealed record LandingPlace(string Item, string Local, int Version);
+/// <param name="Local">Where the disk has it (<see cref="Mappings.PlaceOf"/>): the server is told by the name the workspace has
+/// for it.</param>
+public sealed record LandingPlace(string Item, string Local, int Version)
+{
+    /// <summary>The path its server has it by, where that is known: it may be one the workspace named its folder by once.</summary>
+    public string? Told { get; init; }
+}
 
 /// <summary>What is to become of one item of a workspace on this machine: brought, replaced, moved or taken away, and the
 /// server told of it. Its two places may be one.</summary>

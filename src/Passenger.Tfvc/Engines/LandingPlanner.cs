@@ -13,6 +13,9 @@ internal enum LandingThere
 
     /// <summary>A device, a pipe, or what can't be read.</summary>
     Other,
+
+    /// <summary>A file another program holds, so that nobody can tell now what is in it.</summary>
+    Held,
 }
 
 /// <param name="Hash">What a file holds; null where it wasn't read, as its mark says nobody changed it.</param>
@@ -28,6 +31,9 @@ internal interface ILandingSights
 
     /// <summary>The path as the workspace names it, where a link makes that another.</summary>
     string? Told(string path);
+
+    /// <summary>Whether the disk has two paths that are spelled otherwise as one, where something stands.</summary>
+    bool AreOne(string path, string other);
 }
 
 /// <summary>Makes of what is to become of each item the units it is landed in: items that share a path, here or at the
@@ -41,6 +47,9 @@ internal sealed class LandingPlanner
     private readonly LeftWhy?[] left;
     private readonly int[] joined;
 
+    /// <summary>Whether an item stays in its place, though that may be spelled otherwise.</summary>
+    private readonly bool[] stays;
+
     /// <summary>The landing that has, or is to have, its item at each path here and at the server.</summary>
     private readonly Dictionary<string, int> from = new(PathNames.Comparer);
     private readonly Dictionary<string, int> to = new(PathNames.Comparer);
@@ -53,6 +62,7 @@ internal sealed class LandingPlanner
     {
         (this.landings, this.sights) = (landings, sights);
         left = new LeftWhy?[landings.Count];
+        stays = new bool[landings.Count];
         joined = [.. Enumerable.Range(0, landings.Count)];
     }
 
@@ -70,6 +80,7 @@ internal sealed class LandingPlanner
             Joins(from, landing.From?.Local, at);
             Joins(to, landing.To?.Local, at);
             Joins(toItem, landing.To?.Item, at);
+            stays[at] = IsStaying(landing);
         }
         for (int at = 0; at < landings.Count; at++)
         {
@@ -104,6 +115,11 @@ internal sealed class LandingPlanner
         return new LandingPlan([.. planned.OrderBy(one => one.Turn).ThenBy(one => one.Depth).ThenBy(one => one.First, StringComparer.Ordinal).Select(one => one.Unit)], passed);
     }
 
+    /// <summary>Whether an item is to be where it is, by how the disk takes the two names: one that has é and e with its
+    /// accent for the same renames nothing between them, and what is taken away by one is gone by the other.</summary>
+    private bool IsStaying(Landing landing) => landing is { From: { } before, To: { } after } && (PathNames.Same(before.Local, after.Local)
+        || (sights.At(after.Local).There is LandingThere.File or LandingThere.Folder && sights.AreOne(before.Local, after.Local)));
+
     /// <summary>Notes who has a path. Two that are to have one depend on each other, and neither is landed.</summary>
     private void Joins(Dictionary<string, int> by, string? path, int at)
     {
@@ -121,15 +137,15 @@ internal sealed class LandingPlanner
         {
             return barred;
         }
-        bool isStaying = landing is { From: { } before, To: { } after } && PathNames.Same(before.Local, after.Local);
-        return (landing.From is { } place ? WhyNotFrom(landing, sights.At(place.Local), isStaying) : null)
-            ?? (landing.To is { } target && !isStaying ? WhyNotTo(landing, target.Local, at) : null);
+        return (landing.From is { } place ? WhyNotFrom(landing, sights.At(place.Local), stays[at]) : null)
+            ?? (landing.To is { } target && !stays[at] ? WhyNotTo(landing, target.Local, at) : null);
     }
 
     private static LeftWhy? WhyNotFrom(Landing landing, LandingSight sight, bool isStaying) => sight.There switch
     {
         LandingThere.Link => LeftWhy.IsLink,
         LandingThere.Other => LeftWhy.Refused,
+        LandingThere.Held => LeftWhy.HeldByAnother,
         LandingThere.File when landing.Type == ItemType.Folder => isStaying ? LeftWhy.InTheWay : null,
         LandingThere.Folder when landing.Type != ItemType.Folder => LeftWhy.InTheWay,
         LandingThere.File => sight.Hash is null ? landing.Stands is null ? LeftWhy.EditedHere : null
@@ -147,9 +163,9 @@ internal sealed class LandingPlanner
         {
             return WhyNotBelow(path, at);
         }
-        if (sight.There is LandingThere.Link or LandingThere.Other)
+        if (sight.There is LandingThere.Link or LandingThere.Other or LandingThere.Held)
         {
-            return sight.There == LandingThere.Link ? LeftWhy.IsLink : LeftWhy.InTheWay;
+            return sight.There switch { LandingThere.Link => LeftWhy.IsLink, LandingThere.Held when !isFolder => LeftWhy.HeldByAnother, _ => LeftWhy.InTheWay };
         }
         bool isThere = sight.There == LandingThere.Folder;
         if (isThere == isFolder && (isFolder || (landing.Brings is { } brings && sight.Hash == brings)))
@@ -191,7 +207,7 @@ internal sealed class LandingPlanner
 
     /// <summary>The landing that takes its item away from a path.</summary>
     private int? GoingFrom(string path) =>
-        from.TryGetValue(path, out int goes) && !(landings[goes].To is { } stays && PathNames.Same(stays.Local, path)) ? goes : null;
+        from.TryGetValue(path, out int goes) && !stays[goes] ? goes : null;
 
     /// <summary>The landing that takes a folder off the disk: one another folder comes to stays there, whose item it is aside.</summary>
     private int? TakenAway(string path) => GoingFrom(path) is { } goes && landings[goes].Type == ItemType.Folder
@@ -277,9 +293,8 @@ internal sealed class LandingPlanner
     private LandingUnit Made(List<int> unit)
     {
         SortedDictionary<string, JournalPath> paths = new(PathNames.Comparer);
-        foreach (Landing landing in unit.Select(at => landings[at]))
+        foreach ((Landing landing, bool isStaying) in unit.Select(at => (landings[at], stays[at])))
         {
-            bool isStaying = landing is { From: { } before, To: { } after } && PathNames.Same(before.Local, after.Local);
             if (landing.From is { } place && !isStaying)
             {
                 JournalPath path = paths.GetValueOrDefault(place.Local) ?? new JournalPath(place.Local, 0, 0);
@@ -288,7 +303,7 @@ internal sealed class LandingPlanner
             if (landing.To is { } target)
             {
                 JournalPath path = paths.GetValueOrDefault(target.Local) ?? new JournalPath(target.Local, 0, 0);
-                paths[target.Local] = (landing.Type == ItemType.Folder ? path with { Folder = true } : Filled(path, landing, isStaying)) with { At = target.Local, Was = WasOf(landing, isStaying) };
+                paths[target.Local] = (landing.Type == ItemType.Folder ? path with { Folder = true } : Filled(path, landing, isStaying)) with { At = target.Local, Was = isStaying ? WasOf(landing) : null };
             }
         }
         // What stands there already stays: nobody takes it aside to put the same back.
@@ -299,8 +314,10 @@ internal sealed class LandingPlanner
         {
             places.Add(path.At, places.Count);
         }
-        JournalHad? Had(LandingPlace? place) => place is null ? null : new(place.Item, places[place.Local], place.Version, sights.Told(place.Local));
-        return new LandingUnit([.. unit.Select(at => landings[at])], made, [.. unit.Select(at => new JournalRow(landings[at].ItemId, Had(landings[at].From), Had(landings[at].To), Lowers(landings[at], at)))]);
+        JournalHad? Had(LandingPlace? place, string? at) => place is null ? null
+            : new(place.Item, places[at!], place.Version, (place.Told ?? sights.Told(place.Local) ?? place.Local) is { } told && !PathNames.Same(told, at!) ? told : null);
+        JournalRow Row(Landing landing, int at) => new(landing.ItemId, Had(landing.From, (stays[at] ? landing.To : landing.From)?.Local), Had(landing.To, landing.To?.Local), Lowers(landing, at));
+        return new LandingUnit([.. unit.Select(at => landings[at])], made, [.. unit.Select(at => Row(landings[at], at))]);
     }
 
     /// <summary>A file that isn't there any more needs no way out.</summary>
@@ -311,8 +328,8 @@ internal sealed class LandingPlanner
     {
         Md5? holds = landing.Carries ? landing.Brings ?? landing.Stands : landing.Brings;
         LandingSight sight = sights.At(landing.To!.Local);
-        bool isSpelledAnew = WasOf(landing, isStaying) is not null;
-        bool stands = !isSpelledAnew && sight.There == LandingThere.File && holds is { } brings && (sight.Hash ?? (isStaying ? landing.Stands : null)) == brings;
+        bool isNamedAnew = isStaying && (path with { Was = WasOf(landing) }).IsNamedAnew;
+        bool stands = !isNamedAnew && sight.There == LandingThere.File && holds is { } brings && (sight.Hash ?? (isStaying ? landing.Stands : null)) == brings;
         return path with
         {
             Before = isStaying ? BeforeOf(landing, landing.To.Local) : path.Before,
@@ -321,9 +338,10 @@ internal sealed class LandingPlanner
         };
     }
 
-    /// <summary>How a file or folder that only gets other letters' case was spelled, if it is its own name that does.</summary>
-    private static string? WasOf(Landing landing, bool isStaying) =>
-        isStaying && !Path.GetFileName(landing.From!.Local.AsSpan()).SequenceEqual(Path.GetFileName(landing.To!.Local.AsSpan())) ? landing.From.Local : null;
+    /// <summary>How a file or folder that stays in its place was spelled, if it is its own name that gets other letters, or
+    /// ones that only the disk takes for the same, so that nobody finds the one by the other.</summary>
+    private static string? WasOf(Landing landing) => landing is { From.Local: { } was, To.Local: { } now }
+        && (!Path.GetFileName(was.AsSpan()).SequenceEqual(Path.GetFileName(now.AsSpan())) || !PathNames.Same(was, now)) ? was : null;
 
     /// <summary>Whether the server must hear first that an item isn't here: it goes to an older version, or another comes
     /// where it was.</summary>

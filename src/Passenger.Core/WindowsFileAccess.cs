@@ -101,6 +101,14 @@ public static partial class WindowsFileAccess
         }
     }
 
+    /// <summary>Takes the list a file has of its own off it, so that it is reached as any new file in its folder: for one of
+    /// Passenger's, whose list may keep even its owner from deleting it. False where the system refuses that.</summary>
+    public static bool Clear(string path)
+    {
+        using SafeFileHandle handle = Open(path, ReadControl | WriteDac);
+        return !handle.IsInvalid && SetSecurityInfo(handle, FileObject, DaclInformation | UnprotectedList, IntPtr.Zero, IntPtr.Zero, Binary(new RawAcl(GenericAcl.AclRevision, 0)), IntPtr.Zero) == 0;
+    }
+
     /// <summary>Sets a list as <paramref name="kept"/> has it: one marked by where its entries came from through the
     /// system's inheritance, which marks it so and takes the folder's entries afresh; one unmarked (an older tool's) as it
     /// stands, which that would mark.</summary>

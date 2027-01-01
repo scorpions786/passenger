@@ -46,6 +46,8 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
 
     internal TimeSpan MostWaiting { get; set; } = TimeSpan.FromSeconds(2);
 
+    internal DiskRenames Renames { get; set; } = DiskRenames.Real;
+
     internal JournalFile Journal => journal;
 
     internal DiskFlushes Flushes
@@ -207,7 +209,7 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     }
 
     internal LandingTools ToolsOf(Func<Func<JournalState, JournalLine?>, JournalState> write) =>
-        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")) { Flushes = Flushes }, seams) { MostBytes = MostBytes, MostWaiting = MostWaiting };
+        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")) { Flushes = Flushes }, seams) { MostBytes = MostBytes, MostWaiting = MostWaiting, Renames = Renames };
 }
 
 /// <summary>A workspace held against every other operation on it, in this process or another, for as long as this lives.</summary>

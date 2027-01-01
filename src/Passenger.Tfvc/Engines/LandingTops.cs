@@ -59,12 +59,12 @@ internal sealed class LandingTops(IEnumerable<string> tops)
 
     /// <summary>Whether a folder is there with anything of its own in it. One of these that lies in it is none of that, nor a
     /// folder that leads to such alone: they stand in the bare place of a disk that isn't mounted too, as what another disk
-    /// is mounted in.</summary>
+    /// is mounted in. Nor is what a system puts there by itself, on a blank disk too.</summary>
     public bool HoldsAny(string folder)
     {
         try
         {
-            return Directory.EnumerateFileSystemEntries(folder).Any(one => tops.Contains(one) ? File.Exists(one) : !Leading.Contains(one) || HoldsAny(one));
+            return Directory.EnumerateFileSystemEntries(folder).Any(one => tops.Contains(one) ? File.Exists(one) : !IsSystems(Path.GetFileName(one)) && (!Leading.Contains(one) || HoldsAny(one)));
         }
         catch (DirectoryNotFoundException)
         {
@@ -76,4 +76,12 @@ internal sealed class LandingTops(IEnumerable<string> tops)
             return true;
         }
     }
+
+    private static bool IsSystems(string name) => PathNames.IsSystemFile(name) || Systems.Contains(name);
+
+    /// <summary>What Windows, macOS and Linux make at the top of each disk.</summary>
+    private static readonly HashSet<string> Systems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System Volume Information", "$RECYCLE.BIN", ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100", "lost+found",
+    };
 }
