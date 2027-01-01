@@ -138,6 +138,23 @@ public sealed class LandingPlannerTests
             Folder(1, "a", "n"), Folder(2, "a/b", "n/b"), File(3, "a/b/x", 1, "n/b/x", 1), File(4, "a/y", 2, "n/y", 2), Folder(9, null, "m")));
     }
 
+    /// <summary>A unit that takes folders away comes after all files, so one that holds a file of it goes with it.</summary>
+    [Fact]
+    public void A_folder_goes_after_the_file_in_it_that_another_folder_waits_for()
+    {
+        Dictionary<string, int> disk = new() { ["a"] = 0, ["a/s"] = 0, ["d"] = 0, ["d/x"] = 1 };
+        Assert.Equal("a:+1-/ a/s:-/ d:-/ d/x:-1 (1:0>v 2:1> 3:2> 4:3>0)", Planned(disk, Folder(1, "a", null), Folder(2, "a/s", null), Folder(3, "d", null), File(4, "d/x", 1, "a", 1)));
+    }
+
+    /// <summary>Where the disk takes two spellings for one name, the file itself gets the other; else it is another file.</summary>
+    [Fact]
+    public void A_name_spelled_otherwise_is_one_file_where_the_disk_says_so()
+    {
+        Dictionary<string, int> disk = new() { ["a"] = 1 };
+        Assert.Equal(PathNames.Same("a", "A") ? "A:-1+1~a (1:0>0)" : "A:+1 a:-1 (1:1>0)", Planned(disk, File(1, "a", 1, "A", 1)));
+        Assert.Equal(PathNames.Same("a", "A") ? "D:+/~d (1:0>0)" : "D:+/ d:-/ (1:1>0)", Planned(new() { ["d"] = 0 }, Folder(1, "d", "D")));
+    }
+
     /// <summary>Any change of a tree into another: each path is in one unit, and its units done one after the other, each
     /// taking away all it has to before it puts anything, make the one tree of the other.</summary>
     [Fact]
@@ -157,11 +174,6 @@ public sealed class LandingPlannerTests
             foreach (LandingUnit unit in plan.Units)
             {
                 Do(unit, disk);
-            }
-            foreach (LandingUnit unit in plan.Units)
-            {
-                // Two that each held what the other had to take away: as in one batch, whose folders go after all its files.
-                Remove(unit, disk);
             }
             Assert.Equal(has.Values.Select(one => (one.Path, one.Holds)).Order(), disk.Select(one => (one.Key, one.Value)).Order());
         }

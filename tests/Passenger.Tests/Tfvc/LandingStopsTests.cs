@@ -89,7 +89,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             {
                 Assert.True(!rig.JournalOf().Open.Any(), $"Stopped at step {stop}, {last?.Phase} {last?.At}, the next operation leaves something open");
             }
-            string[] own = Own(rig);
+            string[] own = rig.Own;
             Assert.True(own.Length == 0, $"Stopped at step {stop}, {last?.Phase} {last?.At}, the next operation leaves {string.Join(", ", own)}");
             try
             {
@@ -104,6 +104,62 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
         }
         output.WriteLine($"{steps} steps");
         Assert.True(steps > 50, $"Only {steps} steps were stopped at");
+    }
+
+    /// <summary>A text the person agreed to have replaced is the only one there is: it stands, or is kept, whichever step is
+    /// the last, and once all is done the kept files have it unless it went along.</summary>
+    [Theory]
+    [InlineData("replaced")]
+    [InlineData("taken away")]
+    [InlineData("moved along")]
+    [InlineData("moved along and changed")]
+    public async Task A_text_no_server_has_is_kept_before_its_only_file_goes(string how)
+    {
+        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
+        bool isStopped = true;
+        for (int stop = 0; isStopped; stop++)
+        {
+            isStopped = false;
+            await using LandingRig rig = new(Put("a", "a1"));
+            rig.Server.Commit("All", how switch
+            {
+                "replaced" => [Put("a", "a2")],
+                "taken away" => [Delete("a")],
+                "moved along" => [Rename("a", "n/a")],
+                _ => [Rename("a", "n/a"), Put("n/a", "a2")],
+            });
+            LandingRig.Write(rig.PathOf("$/Shop/a"), "mine");
+            TfvcServer server = await rig.ConnectAsync();
+            WorkspaceOperations operations = await rig.OpenAsync(server: server);
+            int step = 0;
+            LandingPhase last = default;
+            operations.Through = hands => new Hands(hands, (run, _, act) =>
+            {
+                last = run.Phase;
+                isStopped |= step++ == stop;
+                return isStopped ? throw new Stopped() : act();
+            });
+            LandingGet get = new(server, rig.Name, rig.Folder) { As = landing => landing with { Stands = mine, StandsIsServers = false, Brings = landing.Carries ? mine : landing.Brings } };
+            try
+            {
+                LandingReport report = await get.GetAsync(operations);
+                Assert.Equal((null, 0), (report.Ended, report.Left.Count));
+            }
+            catch (Stopped)
+            {
+            }
+            operations.Through = hands => hands;
+            await rig.SettleAsync(operations);
+            rig.CheckSettled();
+            string[] stands = [.. Directory.GetFiles(rig.Folder, "*", SearchOption.AllDirectories).Select(File.ReadAllText)];
+            Assert.True(stands.Concat(rig.Kept).Contains("mine"), $"Stopped at {last}, the person's text is nowhere: {string.Join(", ", stands)}");
+            Assert.Empty(rig.Own);
+            if (!isStopped)
+            {
+                Assert.Equal(how switch { "taken away" => [], "moved along" => ["mine"], _ => ["a2"] }, stands);
+                Assert.Equal(how == "moved along" ? [] : ["mine"], rig.Kept);
+            }
+        }
     }
 
     /// <summary>A program that opened the file before it was replaced writes into it after any step: as long as nothing came
@@ -171,8 +227,6 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
 
     private static string Has(LandingRig rig) => $"the server has {string.Join(", ", rig.Workspace.Held.Where(held => held.ServerPath.Length > TfvcRig.Project.Length).Select(held => $"{held.ServerPath[(TfvcRig.Project.Length + 1)..]} {held.Version}"))}";
 
-    private static string[] Own(LandingRig rig) => [.. Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving, SearchOption.AllDirectories)];
-
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -208,6 +262,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             foreach (WorkspaceOperations passenger in passengers)
             {
                 passenger.MostFiles = random.Next(1, 12);
+                passenger.MostBytes = random.Next(3) == 0 ? random.Next(1, 12) : passenger.MostBytes;
                 passenger.MostWaiting = TimeSpan.Zero;
                 passenger.Through = hands => new Hands(hands, async (run, step, act) =>
                 {
@@ -259,7 +314,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             string Story(string what) => $"Seed {seed}, round {round}: {what}\n{string.Join('\n', told)}\n{string.Join('\n', rig.Shown())}\n{Has(rig)}";
             WorkspaceOperations next = await rig.OpenAsync(server: server);
             await SettledAsync(next);
-            Assert.True(!rig.JournalOf().Open.Any() && Own(rig).Length == 0, Story("something is left open"));
+            Assert.True(!rig.JournalOf().Open.Any() && rig.Own.Length == 0, Story("something is left open"));
             string? lost = other.Lost();
             Assert.True(lost is null, Story($"lost is {lost}"));
             string? replaced = other.Replaced();

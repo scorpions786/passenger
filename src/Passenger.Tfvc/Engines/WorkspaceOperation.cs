@@ -21,12 +21,37 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     /// <summary>What earlier operations left that can't be settled now, and why.</summary>
     public IReadOnlyList<(HeldPath Path, Exception Why)> Unsettled { get; private set; } = [];
 
-    /// <summary>Looks at the disk and works out in what order all of it can be landed, and what has to be left.</summary>
-    public async Task<LandingPlan> PlanAsync(IReadOnlyList<Landing> landings, Mappings mappings, CancellationToken cancel)
+    /// <summary>Looks at the disk and works out in what order all of it can be landed, and what has to be left. A folder of
+    /// the workspace's that is gone or empty though it has items there may be a disk that isn't mounted: all in it is left
+    /// (<see cref="LeftWhy.Away"/>), or it would be landed beneath. Only where that isn't plain is the server asked.</summary>
+    /// <param name="isEmptied">Whether the person said that it is so by their own hand.</param>
+    public async Task<LandingPlan> PlanAsync(IReadOnlyList<Landing> landings, Mappings mappings, CancellationToken cancel, bool isEmptied = false)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        LandingPlan plan = LandingPlanner.Plan(landings, DiskSights.Of(landings, mappings, of.Journal.Read(), cancel));
-        return new LandingPlan(plan.Units, plan.Left) { Tops = [.. mappings.Tops] };
+        (string Top, bool IsMissing, bool IsHad)[] bare = DiskSights.BareOf(landings, mappings);
+        List<string> away = [];
+        foreach ((string top, bool _, bool isHad) in isEmptied ? [] : bare)
+        {
+            if (isHad || await IsHadAsync(top, mappings, cancel).ConfigureAwait(false))
+            {
+                away.Add(top);
+            }
+        }
+        LandingPlan plan = LandingPlanner.Plan(landings, DiskSights.Of(landings, mappings, of.Journal.Read(), [.. away], cancel));
+        return new LandingPlan(plan.Units, plan.Left) { Tops = [.. mappings.Tops], Making = [.. bare.Where(one => one.IsMissing).Select(one => one.Top).Except(away)] };
+    }
+
+    /// <summary>Whether the workspace has any item in one of its folders, as the server says.</summary>
+    private async Task<bool> IsHadAsync(string top, Mappings mappings, CancellationToken cancel)
+    {
+        bool isHad = false;
+        string told = mappings.ToldOf(top) ?? top;
+        await tools.Server.WorkspaceItemsAsync(tools.Workspace, new ItemQuery([new ItemSpec(told, RecursionType.OneLevel)]), (_, item) =>
+        {
+            isHad |= item.Local is { } local && DiskSights.IsIn(local, item.Type, told);
+            return ValueTask.CompletedTask;
+        }, cancel).ConfigureAwait(false);
+        return isHad;
     }
 
     /// <summary>Lands a plan, some hundred files at a time, each batch done and told before the next is begun. What can't be
@@ -67,9 +92,9 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             LandingBatch batch;
             try
             {
-                batch = new LandingBatch(tools, StageOf(units, plan.Tops, leaving), [.. units.SelectMany(unit => unit.Landings)], contents, cancel);
+                batch = new LandingBatch(tools, StageOf(units, plan.Tops, plan.Making, leaving), [.. units.SelectMany(unit => unit.Landings)], contents, cancel);
             }
-            catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
+            catch (Exception refused) when (refused is IOException or UnauthorizedAccessException or TfvcJournalFailure)
             {
                 ended = refused;
                 break;
@@ -79,7 +104,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             bool isLanded = of.Journal.Read().Batch(batch.Stage.Id) is { Last: LandingLine.Landed or LandingLine.Done };
             for (int unit = units.Length - 1; unit >= 0; unit--)
             {
-                if (batch.WhyOf(unit) is { } why && run.Backs[unit])
+                if (batch.WhyOf(unit, run.Backs[unit]) is { } why)
                 {
                     foreach (Landing landing in units[unit].Landings)
                     {
@@ -130,7 +155,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
 
     /// <summary>A batch of units as the journal names it. Each path's own files lie in the nearest folder that is there and
     /// stays, so that none has to be made before its paths are claimed, and none is in the way of a folder that goes.</summary>
-    internal static StageLine StageOf(ImmutableArray<LandingUnit> units, ImmutableArray<string> tops, IReadOnlySet<string> leaving)
+    internal static StageLine StageOf(ImmutableArray<LandingUnit> units, ImmutableArray<string> tops, ImmutableArray<string> making, IReadOnlySet<string> leaving)
     {
         ImmutableArray<JournalPath>.Builder paths = ImmutableArray.CreateBuilder<JournalPath>();
         ImmutableArray<JournalRow>.Builder rows = ImmutableArray.CreateBuilder<JournalRow>();
@@ -151,16 +176,18 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             foreach (JournalPath path in one.Paths)
             {
                 string top = tops.First(top => PathNames.Within(path.At, top));
-                if (used.Add(top))
+                // A file mapped by itself is a top too, and lies in a folder that isn't the workspace's.
+                string folder = path.Folder is null && PathNames.Same(path.At, top) ? Path.GetDirectoryName(top)! : top;
+                if (used.Add(top) && !Directory.Exists(folder))
                 {
-                    Directory.CreateDirectory(top);
+                    Directory.CreateDirectory(making.Contains(top, PathNames.Comparer) ? folder : throw new TfvcJournalFailure(TfvcJournalFailureKind.Away, TfvcWords.JournalAway(folder)));
                 }
-                string home = PathNames.Same(path.At, top) ? top : Near(Path.GetDirectoryName(path.At)!);
+                string home = PathNames.Same(path.At, folder) ? folder : Near(Path.GetDirectoryName(path.At)!);
                 if (!homes.TryGetValue(home, out int number))
                 {
                     homes.Add(home, number = homes.Count);
                 }
-                paths.Add(path with { Unit = unit, Home = number });
+                paths.Add(path with { Unit = unit, Home = number, Had = path.Before is null ? null : DiskGround.StampOf(path.At) });
             }
             JournalHad? Shifted(JournalHad? had) => had is null ? null : had with { Path = had.Path + first };
             rows.AddRange(one.Rows.Select(row => row with { From = Shifted(row.From), To = Shifted(row.To) }));
@@ -174,14 +201,14 @@ public sealed class WorkspaceOperation : IAsyncDisposable
 
     /// <summary>Settles what earlier operations left, the oldest first. A server that fails is thrown, as nothing new is
     /// begun before it heard of what was; what the disk refuses stays, and nothing else may touch its files.</summary>
-    internal async Task SettleAsync(bool looksBack, CancellationToken cancel)
+    internal async Task SettleAsync(CancellationToken cancel)
     {
         JournalState state = Write(_ => null);
         List<(HeldPath, Exception)> unsettled = [];
-        foreach (JournalBatch batch in looksBack ? LookedBack(state) : [.. state.Open])
+        foreach (JournalBatch batch in of.IsLookedBack ? [.. state.Open] : LookedBack(state))
         {
             LandingBatch hands = new(tools, batch, cancel);
-            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs), of.Through(hands)).ConfigureAwait(false);
+            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, Write(_ => null).EditedIn(batch)), of.Through(hands)).ConfigureAwait(false);
             if (!run.IsStopped)
             {
                 continue;
@@ -191,7 +218,8 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             {
                 ExceptionDispatchInfo.Throw(why);
             }
-            unsettled.AddRange(batch.Paths.Where(path => !batch.Backs[path.Unit]).Select(path => (new HeldPath(path.At, HeldWhy.Landing, batch.Id), why)));
+            JournalBatch now = of.Journal.Read().Batch(batch.Id) ?? batch;
+            unsettled.AddRange(now.Paths.Where(path => !now.Backs[path.Unit]).Select(path => (new HeldPath(path.At, WorkspaceOperations.WhyHeld(now), now.Id), why)));
         }
         Unsettled = unsettled;
         of.Journal.Tidy();
@@ -202,10 +230,11 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     /// by the next operation.</summary>
     internal async Task SettleDiskAsync(IReadOnlyList<EditedPath> files)
     {
-        foreach (JournalBatch batch in Write(_ => null).Batches.Where(batch => files.Any(file => batch.Claims(file.At))))
+        JournalState state = Write(_ => null);
+        foreach (JournalBatch batch in state.Batches.Where(batch => files.Any(file => batch.Claims(file.At))))
         {
             LandingBatch hands = new(tools, batch, CancellationToken.None);
-            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs), of.Through(hands), run => run.Phase == LandingPhase.Cleaning).ConfigureAwait(false);
+            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, state.EditedIn(batch)), of.Through(hands), run => run.Phase > LandingPhase.Deciding).ConfigureAwait(false);
             if (run.IsStopped)
             {
                 ExceptionDispatchInfo.Throw(hands.WhyStopped);
@@ -218,6 +247,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     private IReadOnlyList<JournalBatch> LookedBack(JournalState state)
     {
         HashSet<string> since = new(state.Edits.Keys, PathNames.Comparer);
+        bool isAway = false;
         foreach (JournalBatch batch in state.Batches.Reverse())
         {
             if (batch is { Last: LandingLine.Done, IsOpen: false })
@@ -231,7 +261,9 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                 bool[] lost = [.. kept.Select(_ => false)];
                 foreach ((int at, JournalPath path) in batch.Paths.Index())
                 {
-                    lost[path.Unit] |= !kept[path.Unit] && ground.IsLost(at);
+                    bool? isLost = kept[path.Unit] ? false : ground.IsLost(at);
+                    lost[path.Unit] |= isLost == true;
+                    isAway |= isLost is null;
                 }
                 if (lost.Contains(true))
                 {
@@ -240,6 +272,8 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             }
             since.UnionWith(batch.Paths.Select(path => path.At));
         }
+        // Only now, as all that was lost is claimed again: had that failed, the next operation would look once more.
+        of.IsLookedBack = !isAway;
         return [.. state.Open];
     }
 

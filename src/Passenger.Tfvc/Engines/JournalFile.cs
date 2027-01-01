@@ -21,6 +21,8 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
 
     public string Folder => folder;
 
+    public DiskFlushes Flushes { get; set; } = DiskFlushes.Real;
+
     private string FilePath { get; } = Path.Join(folder, "journal");
 
     /// <summary>What the journal says now.</summary>
@@ -65,7 +67,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
             {
                 file.Position = read;
                 file.Write(written);
-                file.Flush(flushToDisk: true);
+                Flushes.File(file);
             }
             catch (IOException)
             {
@@ -74,7 +76,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
             }
             if (isFirst)
             {
-                FileRenames.Flush(folder);
+                Flushes.Folder(folder);
                 first = begun;
             }
             read += written.Length;
@@ -100,7 +102,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
             if (read - kept.Length > Math.Max(MostOver, kept.Length) && !AtomicFile.WritesInPlace(FilePath))
             {
                 AtomicFile.Write(FilePath, kept, OwnersAlone);
-                FileRenames.Flush(folder);
+                Flushes.Folder(folder);
             }
         }
     }
@@ -188,7 +190,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
         if (file.Length > read)
         {
             file.SetLength(read);
-            file.Flush(flushToDisk: true);
+            Flushes.File(file);
         }
     }
 }

@@ -21,7 +21,7 @@ public sealed class JournalTests : IDisposable
 
     /// <summary>The version the journal tells of a file: 0 where it says there is none, null where it says nothing.</summary>
     private int? Told(JournalState state, string name, params string[] waitedFor) =>
-        state.Tells(At(name), new HashSet<string>(waitedFor), out (JournalRow Row, JournalHad At, Md5? Hash)? stands) ? stands?.At.Version ?? 0 : null;
+        state.Tells(At(name), new HashSet<string>(waitedFor), out JournalTold? stands) ? stands?.At.Version ?? 0 : null;
 
     private static Md5 Hash(byte of) => Md5.Of([.. Enumerable.Repeat(of, Md5.Length)]);
 
@@ -41,7 +41,7 @@ public sealed class JournalTests : IDisposable
     private ImmutableArray<JournalLine> Every() =>
     [
         Stage("one", "a b.cs", "日本語.cs", "😀.cs"),
-        new ClaimLine("one", [2], [new(0, 12, 100, DateTime.UnixEpoch, Hash(9)), new(1, 13, 200, DateTime.UnixEpoch)]),
+        new ClaimLine("one", [2], [new(0, new(12, 100, DateTime.UnixEpoch), Hash(9)), new(1, new(13, 200, DateTime.UnixEpoch))]),
         new EditLine([new EditedPath(At("x.cs"), "$/Shop/x.cs", 9, 4, Hash(4)), new EditedPath(At("y.cs"), "$/Shop/y.cs", 10, 4, null)]),
         new LandedLine("one", []),
         new FreeLine([At("x.cs")]),
@@ -64,7 +64,7 @@ public sealed class JournalTests : IDisposable
 
         JournalState state = reader.Read();
         JournalBatch one = state.Batch("one")!;
-        Assert.Equal([(12UL, Hash(9)), (13UL, null)], one.Brought.Select(brought => (brought.File, brought.Hash)));
+        Assert.Equal([(12UL, Hash(9)), (13UL, null)], one.Brought.Select(brought => (brought.File.File, brought.Hash)));
         Assert.Equal([false, false, true], one.Backs);
         Assert.Equal(At("日本語.cs"), one.Paths[1].At);
         Assert.Equal(["one", "two"], state.Open.Select(batch => batch.Id));

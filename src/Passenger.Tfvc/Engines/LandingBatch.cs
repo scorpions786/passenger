@@ -33,14 +33,13 @@ internal sealed class LandingBatch : ILandingHands
     /// <summary>For how long files are brought before what isn't begun is left to the next batch.</summary>
     private static readonly TimeSpan MostBringing = TimeSpan.FromSeconds(15);
 
-    private static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(50);
-
     private readonly LandingTools tools;
     private readonly ImmutableArray<Landing> landings;
     private readonly ContentWriter? contents;
     private readonly CancellationToken cancel;
     private readonly DiskGround ground;
     private readonly LeftWhy?[] why;
+    private readonly LeftWhy?[] after;
     private readonly bool[] later;
     private readonly HashSet<int> heeded = [];
     private readonly Dictionary<int, HeldRow> has = [];
@@ -59,8 +58,9 @@ internal sealed class LandingBatch : ILandingHands
     public LandingBatch(LandingTools tools, JournalBatch batch, CancellationToken cancel)
     {
         (this.tools, Stage, this.cancel) = (tools, batch.Stage, cancel);
-        ground = new DiskGround(batch.Stage, tools.Kept) { Brought = batch.Brought };
+        ground = new DiskGround(batch.Stage, tools.Kept) { Brought = batch.Brought, MostWaiting = tools.MostWaiting };
         why = new LeftWhy?[batch.Backs.Length];
+        after = new LeftWhy?[batch.Backs.Length];
         later = new bool[batch.Backs.Length];
         litter = batch.Last == LandingLine.Done ? batch.Litter : default;
     }
@@ -73,8 +73,9 @@ internal sealed class LandingBatch : ILandingHands
     /// <summary>What a run that stopped was stopped by: where nothing refused anything, its disk isn't there.</summary>
     public Exception WhyStopped => Failure ?? ground.Refusal ?? new TfvcJournalFailure(TfvcJournalFailureKind.Away, TfvcWords.JournalAway(Stage.Homes[Stage.Paths[at].Home].At));
 
-    /// <summary>Why a unit was left, where it was for a reason of its own.</summary>
-    public LeftWhy? WhyOf(int unit) => why[unit];
+    /// <summary>Why a unit was left, where it was for a reason of its own; of one that <paramref name="wentBack"/> or was
+    /// never begun why that was, of one in its places what is still not as it is to be.</summary>
+    public LeftWhy? WhyOf(int unit, bool wentBack) => wentBack ? why[unit] : after[unit];
 
     /// <summary>Whether a unit is to be landed by another batch.</summary>
     public bool IsLater(int unit) => later[unit];
@@ -113,9 +114,10 @@ internal sealed class LandingBatch : ILandingHands
         return answer;
     }
 
-    private static LeftWhy? WhyNot(LandingPhase phase, LandingAnswer answer) => phase switch
+    private LeftWhy? WhyNot(LandingPhase phase, LandingAnswer answer) => phase switch
     {
-        LandingPhase.Proving when answer.Holds != LandingHolds.Before => answer.Holds == LandingHolds.Unread ? LeftWhy.Refused : LeftWhy.EditedHere,
+        LandingPhase.Clearing or LandingPhase.Proving or LandingPhase.Placing when answer.Said == LandingSaid.Away => LeftWhy.Away,
+        LandingPhase.Proving when answer.Holds is not (LandingHolds.Before or LandingHolds.After) => answer.Holds == LandingHolds.Unread ? WhyUnread : LeftWhy.EditedHere,
         LandingPhase.Clearing or LandingPhase.Placing => answer.Said switch
         {
             LandingSaid.Gone => phase == LandingPhase.Clearing ? LeftWhy.EditedHere : LeftWhy.Refused,
@@ -127,6 +129,9 @@ internal sealed class LandingBatch : ILandingHands
         _ => null,
     };
 
+    /// <summary>Why the file just looked at couldn't be read.</summary>
+    private LeftWhy WhyUnread => ground.IsHeld ? LeftWhy.HeldByAnother : LeftWhy.Refused;
+
     /// <summary>Tries again what another program only keeps for a moment, as a scanner does each new file on Windows: all of a
     /// batch's tries share one wait, so that a program that lets go of nothing holds up no more than that.</summary>
     private async ValueTask<LandingAnswer> HeldAsync(Func<LandingAnswer> act)
@@ -134,8 +139,8 @@ internal sealed class LandingBatch : ILandingHands
         LandingAnswer answer = act();
         while (ground.IsHeld && waited < tools.MostWaiting)
         {
-            waited += BetweenTries;
-            await Task.Delay(BetweenTries, CancellationToken.None).ConfigureAwait(false);
+            waited += DiskGround.BetweenTries;
+            await Task.Delay(DiskGround.BetweenTries, CancellationToken.None).ConfigureAwait(false);
             answer = act();
         }
         return answer;
@@ -145,22 +150,38 @@ internal sealed class LandingBatch : ILandingHands
     /// it was made from, whatever it holds by now.</summary>
     private async ValueTask<LandingAnswer> LookAsync(LandingRun run, LandingStep step)
     {
-        bool wentBack = run.Backs[Stage.Paths[step.Path].Unit];
+        JournalPath path = Stage.Paths[step.Path];
+        bool wentBack = run.Backs[path.Unit];
         LandingAnswer seen = await HeldAsync(() => ground.Look(step.Path, step.Name, run.Phase, wentBack)).ConfigureAwait(false);
-        return run.Phase is LandingPhase.Seeing or LandingPhase.SeeingAgain && seen.Holds == LandingHolds.Other && IsCheckedOut(step.Path, wentBack)
-            ? seen with { Holds = wentBack ? LandingHolds.Before : LandingHolds.After } : seen;
+        if (run.Phase is not (LandingPhase.Seeing or LandingPhase.SeeingAgain) || seen.Said != LandingSaid.Done || seen.Holds is LandingHolds.After or LandingHolds.Before)
+        {
+            return seen;
+        }
+        EditedPath? edit = EditOf(path.At);
+        if (path is { Stands: true, After: not null } && !wentBack)
+        {
+            // Nothing took its place, so nothing else tells the person that it isn't what it was taken for.
+            after[path.Unit] ??= edit is not null ? LeftWhy.CheckedOut : seen.Holds == LandingHolds.Unread ? WhyUnread : LeftWhy.EditedHere;
+        }
+        return edit is null || seen.Holds != LandingHolds.Other ? seen : seen with { Holds = MadeFrom(step.Path, edit) };
     }
 
-    private bool IsCheckedOut(int path, bool wentBack)
+    /// <summary>Which of a path's two versions a file checked out was made from, by what who checked it out was told or knew.</summary>
+    private LandingHolds MadeFrom(int path, EditedPath edit)
+    {
+        bool Is(JournalRow row, JournalHad? had) => had?.Path == path && row.ItemId == edit.ItemId && had.Version == edit.Version;
+        return Stage.Rows.Any(row => Is(row, row.To)) ? LandingHolds.After : Stage.Rows.Any(row => Is(row, row.From)) ? LandingHolds.Before : LandingHolds.Other;
+    }
+
+    private EditedPath? EditOf(string path)
     {
         try
         {
-            JournalState state = tools.Write(_ => null);
-            return Stage.Rows.Any(row => (wentBack ? row.From : row.To)?.Path == path && IsCheckedOut(state, row, wentBack));
+            return tools.Write(_ => null).Edits.GetValueOrDefault(path);
         }
         catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -331,36 +352,79 @@ internal sealed class LandingBatch : ILandingHands
         {
             return (none.Kind == TfvcFailureKind.Destroyed ? LeftWhy.Destroyed : LeftWhy.Damaged, 0);
         }
-        catch (Exception refused) when (refused is UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException or FileNotFoundException)
+        catch (IOException held) when (LockFiles.HeldElsewhere(held))
+        {
+            return (LeftWhy.HeldByAnother, 0);
+        }
+        catch (Exception refused) when (refused is UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException or FileNotFoundException
+            || (refused is IOException disk && SystemFailures.IsReadOnlyDisk(disk)))
         {
             return (LeftWhy.Refused, 0);
         }
     }
 
-    /// <summary>Tells the server that the rows to be lowered are not here, and looks whether somebody checked one out.</summary>
+    /// <summary>Tells the server that the rows to be lowered are not here, but for those somebody checked out since they were
+    /// planned: that is asked before, and after again, as it may have been between.</summary>
     private async ValueTask<LandingAnswer> LowerAsync(LandingRun run)
     {
         int[] rows = [.. Stage.Rows.Index().Where(row => run.IsLowered(run.Shape.Rows[row.Index])).Select(row => row.Index)];
+        HashSet<int> left = [];
+        bool isTold = false;
+        int[] Staying(int[] of, Func<int, bool> isChanged)
+        {
+            left.UnionWith(of.Where(isChanged).Select(UnitOf));
+            return [.. of.Where(row => !left.Contains(UnitOf(row)))];
+        }
         LandingAnswer lowered = await AskedAsync(async token =>
         {
-            ImmutableArray<RowStands> gone = [.. run.Known.Select((known, row) => rows.Contains(row) ? RowStands.Gone : known)];
-            await tools.Server.HaveAsync(tools.Workspace, Teller.Updates(Stage, rows, run.Known, gone, has), token).ConfigureAwait(false);
             await HoldingAsync(rows.Select(row => Stage.Rows[row]), token).ConfigureAwait(false);
+            // One that is by neither of its names any more was renamed.
+            int[] goes = Staying(rows, row => !has.TryGetValue(Stage.Rows[row].ItemId, out HeldRow held) || (held.Change & ~landings[row].Change) != 0);
+            if (goes.Length == 0)
+            {
+                return LandingSaid.Done;
+            }
+            Dictionary<int, HeldRow> had = new(has);
+            ImmutableArray<RowStands> gone = [.. run.Known.Select((known, row) => goes.Contains(row) ? RowStands.Gone : known)];
+            await tools.Server.HaveAsync(tools.Workspace, Teller.Updates(Stage, goes, run.Known, gone, has), token).ConfigureAwait(false);
+            isTold = true;
+            Dictionary<int, ChangeKinds> pending = await PendingAsync(goes, token).ConfigureAwait(false);
+            int[] stays = Staying(goes, row => (pending.GetValueOrDefault(Stage.Rows[row].ItemId) & ~landings[row].Change) != 0);
+            LocalVersionUpdate[] back = [.. goes.Except(stays).Select(row => Stage.Rows[row].ItemId).Where(item => had.TryGetValue(item, out HeldRow one) && one.Local is not null)
+                .Select(item => new LocalVersionUpdate(had[item].Item, item, had[item].Local, had[item].Version)).OrderBy(one => one.Local, StringComparer.Ordinal)];
+            if (back.Length > 0)
+            {
+                await tools.Server.HaveAsync(tools.Workspace, back, token).ConfigureAwait(false);
+            }
             return LandingSaid.Done;
         }).ConfigureAwait(false);
-        if (lowered.Said == LandingSaid.Refused)
+        foreach (int unit in left)
+        {
+            why[unit] ??= LeftWhy.CheckedOut;
+        }
+        if (lowered.Said == LandingSaid.Refused && !isTold)
         {
             // It concerns those rows' units alone: the others go on.
-            Failure = null;
+            (Failure, lowered) = (null, new LandingAnswer(LandingSaid.Done));
+            foreach (int unit in rows.Select(UnitOf))
+            {
+                left.Add(unit);
+                why[unit] ??= LeftWhy.ServerRefused;
+            }
         }
-        int[] units = [.. rows.Select(UnitOf).Distinct()];
-        int[] edited = [.. rows.Where(row => has.TryGetValue(Stage.Rows[row].ItemId, out HeldRow held) && (held.Change & ~landings[row].Change & ChangeKinds.Edit) != 0).Select(UnitOf)];
-        foreach (int unit in lowered.Said == LandingSaid.Refused || edited.Length > 0 ? units : [])
+        return lowered.Said == LandingSaid.Refused ? new LandingAnswer(LandingSaid.Lost) : lowered with { Left = [.. why.Select((_, unit) => left.Contains(unit))] };
+    }
+
+    /// <summary>What is pending on some rows' items, one renamed since named by what it was.</summary>
+    private async Task<Dictionary<int, ChangeKinds>> PendingAsync(int[] rows, CancellationToken token)
+    {
+        Dictionary<int, ChangeKinds> pending = [];
+        await tools.Server.PendingAsync(tools.Workspace, tools.Workspace, [.. rows.Select(row => new ItemSpec(Stage.Rows[row].From!.Item))], downloads: false, (_, change) =>
         {
-            why[unit] ??= lowered.Said == LandingSaid.Refused ? LeftWhy.ServerRefused : edited.Contains(unit) ? LeftWhy.CheckedOut : null;
-            later[unit] = why[unit] is null;
-        }
-        return lowered.Said == LandingSaid.Done && edited.Length > 0 ? new LandingAnswer(LandingSaid.CheckedOut) : lowered;
+            pending[change.ItemId] = pending.GetValueOrDefault(change.ItemId) | change.Change;
+            return ValueTask.CompletedTask;
+        }, token).ConfigureAwait(false);
+        return pending;
     }
 
     private int UnitOf(int row) => Stage.Paths[(Stage.Rows[row].From ?? Stage.Rows[row].To)!.Path].Unit;
@@ -396,13 +460,13 @@ internal sealed class LandingBatch : ILandingHands
     }
 
     /// <summary>Tells the server of all rows at once, as it takes all or none; where it refuses, of half the units, and so on
-    /// down to the ones it refuses.</summary>
+    /// down to the ones it refuses, each of them once more, as what was against it may have been another's for a moment.</summary>
     private async ValueTask<LandingAnswer> TellAsync(LandingRun run)
     {
         ImmutableArray<RowStands> stands = run.Wanted;
         TfvcFailure? refusal = null;
         int refused = 0;
-        async Task Tell(ArraySegment<IGrouping<int, int>> units, CancellationToken token)
+        async Task Tell(ArraySegment<IGrouping<int, int>> units, CancellationToken token, bool isAgain = false)
         {
             IReadOnlyList<LocalVersionUpdate> updates = Teller.Updates(Stage, units.SelectMany(unit => unit), run.Known, run.Wanted, has);
             try
@@ -417,6 +481,12 @@ internal sealed class LandingBatch : ILandingHands
                     await Tell(units[(units.Count / 2)..], token).ConfigureAwait(false);
                     return;
                 }
+                if (!isAgain)
+                {
+                    await Tell(units, token, isAgain: true).ConfigureAwait(false);
+                    return;
+                }
+                after[units[0].Key] ??= LeftWhy.ServerRefused;
                 (refusal, refused) = (fault, refused + 1);
                 tools.Seams.Log?.Invoke($"TFVC: the server refuses {updates[0].ServerItem}: {fault.Message}");
                 stands = [.. stands.Select((stand, row) => units[0].Contains(row) ? run.Known[row] : stand)];

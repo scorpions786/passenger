@@ -49,6 +49,10 @@ internal sealed record FreeLine(ImmutableArray<string> Paths) : JournalLine;
 /// <summary>A folder that holds a batch's own files, and which folder it is, as another disk may come to stand there.</summary>
 internal readonly record struct JournalHome(string At, ulong Device, ulong File);
 
+/// <summary>A file as its folder tells it from itself changed and from another with the same bytes, without reading it.</summary>
+/// <param name="File">Its number on its disk; 0 where that gives none.</param>
+internal readonly record struct JournalStamp(ulong File, long Length, DateTime Written);
+
 /// <summary>A path of a batch, as it stands and as it is to be.</summary>
 /// <param name="Home">Which of the batch's homes its own files lie in.</param>
 internal sealed record JournalPath(string At, int Unit, int Home)
@@ -58,6 +62,9 @@ internal sealed record JournalPath(string At, int Unit, int Home)
 
     /// <summary>The file that is to go from it.</summary>
     public JournalBefore? Before { get; init; }
+
+    /// <summary>The very file that stood there as its batch was staged.</summary>
+    public JournalStamp? Had { get; init; }
 
     /// <summary>The file that is to stand there.</summary>
     public JournalAfter? After { get; init; }
@@ -86,9 +93,8 @@ internal sealed record JournalRow(int ItemId, JournalHad? From, JournalHad? To, 
 internal sealed record JournalHad(string Item, int Path, int Version, string? Told = null);
 
 /// <summary>A file brought for a path, as its batch leaves it.</summary>
-/// <param name="File">Its number, by which, with its moment, it is told from another with the same bytes.</param>
 /// <param name="Hash">What it holds, where the server didn't say.</param>
-internal readonly record struct JournalBrought(int Path, ulong File, long Length, DateTime Written, Md5? Hash = null);
+internal readonly record struct JournalBrought(int Path, JournalStamp File, Md5? Hash = null);
 
 internal readonly record struct JournalLitter(int Path, LandingName Name);
 

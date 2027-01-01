@@ -80,6 +80,7 @@ internal sealed class LandingPlanner
         {
             JoinBelowTurned(at);
         }
+        JoinGoingAbove();
         Dictionary<int, List<int>> units = [];
         for (int at = 0; at < landings.Count; at++)
         {
@@ -97,7 +98,7 @@ internal sealed class LandingPlanner
             }
             LandingUnit made = Made(unit);
             int depth = made.Paths.Where(path => path is { Folder: false, After: null }).Select(path => path.At.AsSpan().Count(Path.DirectorySeparatorChar)).DefaultIfEmpty().Min();
-            planned.Add((made, depth > 0 ? 2 : made.IsFolders ? 0 : 1, -depth, made.Paths[0].At));
+            planned.Add((made, made.IsGoing ? 2 : made.IsFolders ? 0 : 1, -depth, made.Paths[0].At));
         }
         // Folders to be there come first, and those to go last, the deepest before what it lies in: only an empty one goes.
         return new LandingPlan([.. planned.OrderBy(one => one.Turn).ThenBy(one => one.Depth).ThenBy(one => one.First, StringComparer.Ordinal).Select(one => one.Unit)], passed);
@@ -217,6 +218,25 @@ internal sealed class LandingPlanner
                 if (turned.ContainsKey(above) && (from.TryGetValue(above, out int turns) || to.TryGetValue(above, out turns)))
                 {
                     Join(at, turns);
+                }
+            }
+        }
+    }
+
+    /// <summary>Folders go after all else, the deepest first, as only an empty one goes. A unit that takes one away and has
+    /// other items too would come before some and after others, so what goes above any of its items goes with it.</summary>
+    private void JoinGoingAbove()
+    {
+        int[] goes = [.. Enumerable.Range(0, landings.Count).Where(at => landings[at] is { Type: ItemType.Folder, From: { } from } && GoingFrom(from.Local) == at)];
+        HashSet<int> going = [.. goes.Select(UnitOf)];
+        int[] members = [.. Enumerable.Range(0, landings.Count).Where(at => going.Contains(UnitOf(at))).GroupBy(UnitOf).Where(unit => unit.Skip(1).Any()).SelectMany(unit => unit)];
+        foreach (string? local in members.Select(at => landings[at].From?.Local))
+        {
+            for (string? above = Path.GetDirectoryName(local); above is not null; above = Path.GetDirectoryName(above))
+            {
+                if (GoingFrom(above) is { } folder && landings[folder].Type == ItemType.Folder)
+                {
+                    Join(from[local!], folder);
                 }
             }
         }

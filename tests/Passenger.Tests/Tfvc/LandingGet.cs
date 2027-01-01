@@ -11,7 +11,10 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
     /// <summary>What is otherwise about a landing than the server says.</summary>
     public Func<Landing, Landing> As { get; init; } = landing => landing;
 
-    private Mappings Mapped => new([new WorkingFolder(TfvcRig.Project, folder, WorkingFolderType.Map, RecursionType.Full)]);
+    public Mappings Mapped { get; init; } = new([new WorkingFolder(TfvcRig.Project, folder, WorkingFolderType.Map, RecursionType.Full)]);
+
+    /// <summary>Whether the person says that a folder with nothing in it is so by their own hand.</summary>
+    public bool IsEmptied { get; init; }
 
     public static TfvcConnection Connection(Uri collection) =>
         new(collection, TfvcCredentials.Token("not-a-real-token", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), new TfvcSignIns(null), () => true, false);
@@ -23,11 +26,11 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
     {
         await using WorkspaceOperation operation = await operations.BeginAsync(Cancel);
         (IReadOnlyList<Landing> landings, ContentWriter contents) = await WantedAsync(version);
-        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel);
+        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel, IsEmptied);
         planned?.Invoke();
         if (plannedAgain)
         {
-            plan = await operation.PlanAsync(landings, Mapped, Cancel);
+            plan = await operation.PlanAsync(landings, Mapped, Cancel, IsEmptied);
         }
         return await operation.LandAsync(plan, contents, cancel ?? Cancel);
     }
@@ -65,7 +68,7 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
         {
             Stands = held?.Hash,
             Brings = operation.Hash,
-            Carries = operation.Type == ItemType.File && to is not null && operation.Download is null,
+            Carries = operation.Type == ItemType.File && to is not null && (operation.Download is null || (from is not null && operation.Hash is { } hash && hash == held!.Hash && File.Exists(from.Local))),
             ReadOnly = (operation.Change & ChangeKinds.Edit) == 0,
             Change = operation.Change,
         };

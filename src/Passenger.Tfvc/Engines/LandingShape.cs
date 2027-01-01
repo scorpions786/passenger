@@ -3,29 +3,34 @@ using System.Collections.Immutable;
 namespace Passenger.Tfvc;
 
 /// <summary>What a batch is to do, as <see cref="LandingRun"/> needs to know it: each path by what it holds before and is to
-/// hold after, the paths of one unit side by side, and each row the server has of them.</summary>
+/// hold after, the paths of one unit side by side, and each row the server has of them. Nothing asked of it costs more the
+/// more paths there are, as a folder moved is one unit of all its files.</summary>
 internal sealed record LandingShape(ImmutableArray<LandingPath> Paths, ImmutableArray<LandingRow> Rows)
 {
-    public int Units { get; } = Paths.IsEmpty ? 0 : Paths[^1].Unit + 1;
+    /// <summary>Where each unit's paths begin, and after them where the last one's end.</summary>
+    private readonly ImmutableArray<int> firsts = [.. Paths.Index().Where(one => one.Index == 0 || one.Item.Unit != Paths[one.Index - 1].Unit).Select(one => one.Index), Paths.Length];
 
-    public int FirstOf(int unit) => NextOf(unit, 0, _ => true)!.Value;
+    private readonly ILookup<int, int> rows = Rows.Index().SelectMany(row => (IEnumerable<(int? Path, int Row)>)[(row.Item.From, row.Index), (row.Item.To, row.Index)])
+        .Where(one => one.Path is not null).Distinct().ToLookup(one => one.Path!.Value, one => one.Row);
 
-    public int LastOf(int unit)
-    {
-        int at = FirstOf(unit);
-        while (at + 1 < Paths.Length && Paths[at + 1].Unit == unit)
-        {
-            at++;
-        }
-        return at;
-    }
+    public int Units => firsts.Length - 1;
+
+    /// <summary>What is known of the paths before any was looked at.</summary>
+    public ImmutableList<LandingFound> Unseen { get; } = [.. Enumerable.Repeat(default(LandingFound), Paths.Length)];
+
+    public int FirstOf(int unit) => firsts[unit];
+
+    public int LastOf(int unit) => firsts[unit + 1] - 1;
+
+    /// <summary>The rows that speak of a path.</summary>
+    public IEnumerable<int> RowsAt(int path) => rows[path];
 
     /// <summary>The unit's next path from one on that is such a one.</summary>
     public int? NextOf(int unit, int from, Func<LandingPath, bool> such)
     {
-        for (int at = from; at < Paths.Length && Paths[at].Unit <= unit; at++)
+        for (int at = from; at <= LastOf(unit); at++)
         {
-            if (Paths[at].Unit == unit && such(Paths[at]))
+            if (such(Paths[at]))
             {
                 return at;
             }
@@ -151,15 +156,15 @@ internal enum LandingVerb
     /// <summary>Writes every new file whole beside its place and gives it its staged name.</summary>
     Bring,
 
-    /// <summary>Tells the server that the rows to be lowered (<see cref="LandingRun.IsLowered"/>) are not here, and asks whether
-    /// a change is pending on one.</summary>
+    /// <summary>Tells the server that the rows to be lowered (<see cref="LandingRun.IsLowered"/>) are not here, but for those of
+    /// units it has a change pending on, or refuses to hear of, which are left and stay as it has them.</summary>
     Lower,
 
     /// <summary>Renames a file, never over another. What was placed is taken back only while it is the very file that was
     /// staged: another program may have put the same bytes there, and told the server of them.</summary>
     Move,
 
-    /// <summary>Hashes one file. Where its folder is not where it was, its drive away, that is refused, as the file may still be.</summary>
+    /// <summary>Hashes one file.</summary>
     Look,
 
     /// <summary>Has the disk keep the renames made so far.</summary>
@@ -195,7 +200,10 @@ internal enum LandingSaid
     Held,
     Refused,
 
-    /// <summary>A change is pending on a row that was to be lowered.</summary>
+    /// <summary>The drive it is on isn't there: the file may still be, so that nothing can be said of it.</summary>
+    Away,
+
+    /// <summary>A file was checked out since it was last looked at, and the server told otherwise of it.</summary>
     CheckedOut,
 
     /// <summary>The server's answer never came: it may have done it.</summary>
@@ -205,7 +213,7 @@ internal enum LandingSaid
 /// <summary>How a step went.</summary>
 /// <param name="Kept">Whether the bytes seen are among the kept ones.</param>
 /// <param name="Rows">How the server has each row now, as it says or as it was told.</param>
-/// <param name="Left">Of files brought, or a claim: the units that don't go on, each for a reason of its own.</param>
+/// <param name="Left">Of files brought, rows lowered, or a claim: the units that don't go on, each for a reason of its own.</param>
 internal readonly record struct LandingAnswer(LandingSaid Said, LandingHolds Holds = default, bool Kept = false, ImmutableArray<RowStands> Rows = default, ImmutableArray<bool> Left = default);
 
 /// <summary>What the server is to be told of a row, by what is on the disk.</summary>
@@ -214,7 +222,7 @@ internal static class LandingTeller
     /// <summary>A version is told only where its bytes were just seen. Of anything else a row that stands no higher than what
     /// may be there is left, and one that does is taken away: a version too high would have a later check-in undo other
     /// people's changes unseen, where one too low only asks the person once more.</summary>
-    public static RowStands Wanted(LandingRow row, RowStands known, ImmutableArray<LandingFound> found, bool wentBack, bool untouched)
+    public static RowStands Wanted(LandingRow row, RowStands known, ImmutableList<LandingFound> found, bool wentBack, bool untouched)
     {
         LandingHolds? to = row.To is { } at ? found[at].Place : null;
         LandingHolds stands = found[(row.From ?? row.To)!.Value].Place;

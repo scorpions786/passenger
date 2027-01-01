@@ -29,7 +29,6 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     private static readonly TimeSpan BetweenLooks = TimeSpan.FromMilliseconds(20);
 
     private readonly JournalFile journal = new(Path.Join(journals, FolderOf(server.InstanceId, workspace)), server.InstanceId, workspace);
-    private int lookedBack;
 
     /// <summary>What stands between a batch's decisions and its hands, for a test that stops it there.</summary>
     internal Func<ILandingHands, ILandingHands> Through { get; set; } = hands => hands;
@@ -43,6 +42,16 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
 
     internal JournalFile Journal => journal;
 
+    internal DiskFlushes Flushes
+    {
+        get => journal.Flushes;
+        set => journal.Flushes = value;
+    }
+
+    /// <summary>Whether the last batches done were looked back at: whoever has the workspace does that once, as a power cut
+    /// that took some of it back ended every process.</summary>
+    internal bool IsLookedBack { get; set; }
+
     private static string FolderOf(Guid collection, WorkspaceName workspace) =>
         FileNames.Safe(workspace.Name) + "-" + FileNames.Hash($"{collection:N}|{workspace.Name}|{workspace.Owner}".ToUpperInvariant(), 16);
 
@@ -54,7 +63,7 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
         WorkspaceOperation operation = new(this, await WorkspaceLock.TakeAsync(journal, cancel).ConfigureAwait(false));
         try
         {
-            await operation.SettleAsync(Interlocked.Exchange(ref lookedBack, 1) == 0, cancel).ConfigureAwait(false);
+            await operation.SettleAsync(cancel).ConfigureAwait(false);
             return operation;
         }
         catch
@@ -70,9 +79,11 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         JournalState state = journal.Read();
         return [.. state.Batches.Where(batch => batch.Last is LandingLine.Claim or LandingLine.Landed)
-                .SelectMany(batch => batch.Paths.Where(path => !batch.Backs[path.Unit]).Select(path => new HeldPath(path.At, batch.Last == LandingLine.Claim ? HeldWhy.Landing : HeldWhy.Untold, batch.Id))),
+                .SelectMany(batch => batch.Paths.Where(path => !batch.Backs[path.Unit]).Select(path => new HeldPath(path.At, WhyHeld(batch), batch.Id))),
             .. state.Edits.Values.Select(edit => new HeldPath(edit.At, HeldWhy.CheckedOut, null))];
     }
+
+    internal static HeldWhy WhyHeld(JournalBatch batch) => batch.Last == LandingLine.Claim ? HeldWhy.Landing : HeldWhy.Untold;
 
     /// <summary>Notes that the person checks files out, so that no operation replaces them, and answers which version each
     /// was made from: one just landed may be newer than the workspace's last reading says, and one whose item was just moved
@@ -82,31 +93,78 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         HashSet<string> waitedFor = [];
+        Dictionary<string, Md5?> holds = new(PathNames.Comparer);
         while (true)
         {
-            ImmutableArray<EditedPath> edited = default;
+            List<EditedPath> edited = [];
+            List<string> unread = [];
+            bool isClaimed = false;
             journal.Write(state =>
             {
                 string[] claims = [.. files.Select(file => state.ClaimOf(file.At)?.Id).OfType<string>()];
                 waitedFor.UnionWith(claims);
-                if (claims.Length > 0)
+                isClaimed = claims.Length > 0;
+                if (isClaimed)
                 {
                     return null;
                 }
-                edited = [.. files.Select(file => !state.Tells(file.At, waitedFor, out (JournalRow Row, JournalHad At, Md5? Hash)? told) ? file : told is { } stands
-                    ? file with { Item = stands.At.Item, ItemId = stands.Row.ItemId, Version = stands.At.Version, Hash = stands.Hash } : null).OfType<EditedPath>()];
-                return edited.IsEmpty ? null : new EditLine(edited);
+                List<EditedPath> added = [];
+                foreach (EditedPath file in files)
+                {
+                    if (!state.Tells(file.At, waitedFor, out JournalTold? told))
+                    {
+                        // One checked out already, as another window of the same reading did.
+                        EditedPath? had = state.Edits.GetValueOrDefault(file.At) is { } one && one.ItemId == file.ItemId && one.Version >= file.Version ? one : null;
+                        edited.Add(had ?? file);
+                        added.AddRange(had is null ? [file] : []);
+                    }
+                    else if (told is not null && told.At.Version != file.Version && told.ItemId == file.ItemId && !holds.ContainsKey(file.At))
+                    {
+                        unread.Add(file.At);
+                    }
+                    else if (told is not null)
+                    {
+                        edited.Add(IsLater(file, told, holds.GetValueOrDefault(file.At)) ? file : file with { Item = told.At.Item, ItemId = told.ItemId, Version = told.At.Version, Hash = told.Hash });
+                        added.Add(edited[^1]);
+                    }
+                }
+                return unread.Count > 0 || added.Count == 0 ? null : new EditLine([.. added]);
             });
-            if (!edited.IsDefault)
+            if (!isClaimed && unread.Count == 0)
             {
                 return edited;
             }
+            if (!isClaimed)
+            {
+                // Read with nobody waiting for the journal meanwhile.
+                unread.ForEach(file => holds[file] = HashOf(file));
+                continue;
+            }
+            holds.Clear();
             if (WorkspaceLock.Try(journal) is { } taken)
             {
                 await using WorkspaceOperation operation = new(this, taken);
                 await operation.SettleDiskAsync(files).ConfigureAwait(false);
             }
             await Task.Delay(BetweenLooks, cancel).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether who checks a file out knows better than a batch the server wasn't told of: where another client was at
+    /// it since, which shows by its text. Text nobody knows is taken for what the batch left, changed.</summary>
+    private static bool IsLater(EditedPath read, JournalTold told, Md5? holds) =>
+        read.ItemId == told.ItemId && read.Version != told.At.Version && holds is not null && told.Hash is not null && holds != told.Hash && (read.Version != told.Other || holds == told.OtherHash);
+
+    private static Md5? HashOf(string path)
+    {
+        try
+        {
+            using FileStream file = TfvcContents.Reading(path);
+            return TfvcContents.HashOf(file);
+        }
+        catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -128,7 +186,7 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     }
 
     internal LandingTools ToolsOf(Func<Func<JournalState, JournalLine?>, JournalState> write) =>
-        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")), seams) { MostBytes = MostBytes, MostWaiting = MostWaiting };
+        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")) { Flushes = Flushes }, seams) { MostBytes = MostBytes, MostWaiting = MostWaiting };
 }
 
 /// <summary>A workspace held against every other operation on it, in this process or another, for as long as this lives.</summary>

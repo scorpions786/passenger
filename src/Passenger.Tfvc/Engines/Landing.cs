@@ -136,6 +136,9 @@ public sealed class LandingPlan
 
     /// <summary>The workspace's folders on this machine.</summary>
     internal ImmutableArray<string> Tops { get; init; } = [];
+
+    /// <summary>Those of them that weren't there and are to be made: any other that isn't there as files are landed was there.</summary>
+    internal ImmutableArray<string> Making { get; init; } = [];
 }
 
 /// <summary>Items that depend on each other, landed together or not at all.</summary>
@@ -145,6 +148,6 @@ internal sealed record LandingUnit(ImmutableArray<Landing> Landings, ImmutableAr
 {
     public bool IsFolders => Landings.All(landing => landing.Type == ItemType.Folder);
 
-    /// <summary>Whether it is only folders, and one of them is to be gone.</summary>
-    public bool IsGoing => IsFolders && Paths.Any(path => path is { Folder: false, After: null });
+    /// <summary>Whether a folder of it is to be gone.</summary>
+    public bool IsGoing => Paths.Any(path => path is { Folder: false, After: null });
 }

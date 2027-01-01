@@ -10,6 +10,8 @@ internal sealed class KeptFiles(string folder)
 {
     private const int Chunk = 81920;
 
+    public DiskFlushes Flushes { get; init; } = DiskFlushes.Real;
+
     /// <summary>Copies a file there, on the disk once this answers, and tells what was copied by its hash. Throws where
     /// the file can't be read or the copy not written.</summary>
     public Md5 Keep(string file, string from)
@@ -27,7 +29,7 @@ internal sealed class KeptFiles(string folder)
                 AtomicFile.Move(made, kept = Path.Join(folder, name));
             }
             File.AppendAllText(kept + ".from", string.Create(CultureInfo.InvariantCulture, $"{DateTime.UtcNow:O} {from}\n"));
-            FileRenames.Flush(folder);
+            Flushes.Folder(folder);
             return hash;
         }
         catch
@@ -37,7 +39,7 @@ internal sealed class KeptFiles(string folder)
         }
     }
 
-    private static (string Name, Md5 Hash) Copied(string file, string made)
+    private (string Name, Md5 Hash) Copied(string file, string made)
     {
         using FileStream read = TfvcContents.Reading(file);
         FileStreamOptions alone = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, BufferSize = 0 };
@@ -55,7 +57,7 @@ internal sealed class KeptFiles(string folder)
             name.AppendData(chunk, 0, got);
             hash.AppendData(chunk, 0, got);
         }
-        written.Flush(flushToDisk: true);
+        Flushes.File(written);
         return (Convert.ToHexStringLower(name.GetHashAndReset()), Md5.Of(hash.GetHashAndReset()));
     }
 

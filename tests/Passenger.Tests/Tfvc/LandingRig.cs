@@ -118,6 +118,27 @@ internal sealed class LandingRig : IAsyncDisposable
         File.WriteAllText(path, text);
     }
 
+    /// <summary>Has the journal say otherwise of each batch, as no test can give a disk another number or cut the power.</summary>
+    public void Retell(Func<StageLine, StageLine> otherwise)
+    {
+        JournalState journal = JournalOf();
+        File.WriteAllBytes(Journal, [.. ((IEnumerable<JournalLine>)[journal.Begun!, .. journal.Lines]).Select(line => line is StageLine stage ? otherwise(stage) : line).SelectMany(JournalText.Written)]);
+    }
+
+    /// <summary>What a landing left that is its own, which nobody else knows by name.</summary>
+    public string[] Own => [.. Directory.GetFiles(Folder, "*" + AtomicFile.Saving, SearchOption.AllDirectories)];
+
+    /// <summary>Lands a version until a phase, and ends there as its process would.</summary>
+    public async Task StopAtAsync(TfvcServer server, LandingPhase phase, int version = int.MaxValue)
+    {
+        WorkspaceOperations operations = await OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == phase ? throw new LandingStopsTests.Stopped() : act());
+        await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => GetAsync(operations, server, version));
+    }
+
+    /// <summary>The next operation, which settles what was left and does nothing else.</summary>
+    public async Task SettleAsync(WorkspaceOperations operations) => await (await operations.BeginAsync(Cancel)).DisposeAsync();
+
     private static string[] Files(string folder) => Directory.GetFiles(folder, "*", SearchOption.AllDirectories);
 
     public async ValueTask DisposeAsync()

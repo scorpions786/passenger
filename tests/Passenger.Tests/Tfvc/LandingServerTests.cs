@@ -33,6 +33,11 @@ public sealed class LandingServerTests
         ("a folder that becomes a file", [Delete("d"), Put("d", "file")]),
         ("a file that becomes a folder", [Delete("a"), Put("a/b/c", "below")]),
         ("a file moved below its own name", [Rename("a", "t"), Rename("t", "a/a")]),
+        ("a file spelled otherwise", [Rename("a", "A")]),
+        ("a file spelled otherwise and changed", [Rename("a", "A"), Put("A", "a2")]),
+        ("a folder spelled otherwise", [Rename("d", "D")]),
+        ("a folder spelled otherwise and one of its files changed", [Rename("d", "D"), Put("D/x", "x2")]),
+        ("folders that go, one for a file of the other", [Rename("a", "t"), Rename("d/x", "a/s/x"), Delete("d")]),
     ], async one =>
     {
         await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"), Put("d/x", "x1"), Put("d/s/y", "y1"));
@@ -163,7 +168,7 @@ public sealed class LandingServerTests
     [Fact]
     public Task An_answer_that_never_came_is_settled_by_the_next_operation() => Cases.EachAsync<(string Named, string Operation, StandInDrop When, bool Up)>(
     [
-        .. new[] { StandInDrop.Before, StandInDrop.After, StandInDrop.Partway }.SelectMany(when => new[] { ("up", "UpdateLocalVersion", when, true), ("down", "UpdateLocalVersion", when, false), ("down", "QueryWorkspaceItems", when, false) })
+        .. new[] { StandInDrop.Before, StandInDrop.After, StandInDrop.Partway }.SelectMany(when => new[] { ("up", "UpdateLocalVersion", when, true), ("down", "UpdateLocalVersion", when, false), ("down", "QueryWorkspaceItems", when, false), ("down", "QueryPendingSets", when, false) })
             .Select(one => ($"{one.Item1} {one.Item2} {one.when}", one.Item2, one.when, one.Item4)),
     ], async one =>
     {
@@ -206,6 +211,153 @@ public sealed class LandingServerTests
         await rig.LandAsync(version);
     }
 
+    /// <summary>Visual Studio has a file checked out, or renamed, that this was to take back to an older version, before the
+    /// server is asked of it, between that and its being told, or after.</summary>
+    [Theory]
+    [InlineData(nameof(LandingPhase.Staging), false)]
+    [InlineData(nameof(LandingPhase.Staging), true)]
+    [InlineData(nameof(LandingPhase.Lowering), false)]
+    [InlineData(nameof(LandingPhase.Lowering), true)]
+    [InlineData("between", false)]
+    [InlineData("between", true)]
+    public async Task What_another_client_has_checked_out_keeps_its_version_and_its_text(string when, bool isRenamed)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int before = rig.Server.Latest;
+        int after = rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        await rig.LandAsync(after);
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        void Pends() => rig.Workspace.Pend(isRenamed ? Rename("a", "z") : Put("a", "the other's"));
+        operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
+        {
+            if (run.Phase.ToString() == when)
+            {
+                Pends();
+            }
+            if (when != "between" || run.Phase != LandingPhase.Lowering)
+            {
+                return await act();
+            }
+            using StandInHeldAnswer asked = rig.Server.Hold("UpdateLocalVersion");
+            ValueTask<LandingAnswer> lowers = act();
+            await asked.Reached;
+            Pends();
+            asked.Dispose();
+            return await lowers;
+        });
+        LandingReport report = await rig.GetAsync(operations, server, before);
+        Assert.Null(report.Ended);
+        Assert.Equal(["a CheckedOut"], report.Left.Select(left => $"{Path.GetFileName(left.Landing.From!.Local)} {left.Why}"));
+        Assert.Equal(("a2", "b1"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        Assert.Equal([("$/Shop/a", after), ("$/Shop/b", before)], rig.Workspace.Held.Where(held => held.ServerPath != TfvcRig.Project).Select(held => (held.ServerPath, held.Version)));
+        rig.CheckSettled();
+    }
+
+    /// <summary>The server took the files for gone, and then fails to answer what is asked next: it isn't left at that.</summary>
+    [Fact]
+    public async Task A_question_refused_after_the_server_was_told_leaves_it_to_the_next_operation()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int before = rig.Server.Latest;
+        await rig.LandAsync(rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2")));
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) =>
+        {
+            if (run.Phase == LandingPhase.Lowering)
+            {
+                rig.Server.FaultOnce("QueryPendingSets", "SomeException", "no");
+            }
+            return act();
+        });
+        LandingReport report = await rig.GetAsync(operations, server, before);
+        Assert.IsType<TfvcFailure>(report.Ended);
+        Assert.Empty(report.Landed);
+        operations.Through = hands => hands;
+        await rig.SettleAsync(operations);
+        Assert.Equal(["a2", "b2"], rig.Workspace.Standing.Where(held => held.Bytes is not null).Select(held => File.ReadAllText(held.Path)));
+        rig.CheckFiles();
+        await rig.LandAsync(before);
+    }
+
+    /// <summary>The server refuses one file's new version, each time it is told: the file is there and its version below it, so
+    /// that the next Get brings it again, and this one says so.</summary>
+    [Fact]
+    public async Task What_the_server_never_heard_of_is_not_told_as_landed()
+    {
+        await using LandingRig rig = new(Put("a", "a1"));
+        int before = rig.Server.Latest;
+        rig.Server.Commit("All", Put("a", "a2"));
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server, planned: () =>
+        {
+            rig.Server.FaultOnce("UpdateLocalVersion", "SomeException", "no");
+            rig.Server.FaultOnce("UpdateLocalVersion", "SomeException", "no");
+        });
+        Assert.Empty(report.Landed);
+        Assert.Equal(LeftWhy.ServerRefused, Assert.Single(report.Left).Why);
+        Assert.Equal((before, "a2"), (rig.Workspace.Held.Single(held => held.ServerPath == "$/Shop/a").Version, File.ReadAllText(rig.PathOf("$/Shop/a"))));
+        rig.CheckSettled();
+        await rig.LandAsync();
+    }
+
+    /// <summary>Checked in again as it was, so that only the version is told; but the file here isn't what its mark says.</summary>
+    [Fact]
+    public async Task A_marked_file_that_holds_something_else_is_named_and_not_told()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int before = rig.Server.Latest;
+        rig.Server.Commit("All", Put("a", "a1"), Put("b", "b1"));
+        string a = rig.PathOf("$/Shop/a");
+        LandingRig.Write(a, "mine");
+        File.SetAttributes(a, FileAttributes.ReadOnly);
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
+        Assert.Equal((a, LeftWhy.EditedHere), (Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
+        Assert.Equal(("mine", before), (File.ReadAllText(a), rig.Workspace.Held.Single(held => held.ServerPath == "$/Shop/a").Version));
+        Assert.Equal(rig.PathOf("$/Shop/b"), Assert.Single(report.Landed).To!.Local);
+        rig.CheckSettled();
+    }
+
+    /// <summary>A batch holds no more bytes than it is given: what comes after waits for the next, is brought by it, and isn't
+    /// looked at before.</summary>
+    [Fact]
+    public async Task Many_files_of_many_bytes_are_landed_in_as_many_batches_as_it_takes()
+    {
+        const int files = 150;
+        static StandInChange[] All(int version) => [.. Enumerable.Range(0, files).Select(file => Put($"d{file % 7}/f{file}", $"{file} {version} {new string('.', 1000)}"))];
+        await using LandingRig rig = new(All(1));
+        int before = rig.Server.Latest;
+        int after = rig.Server.Commit("All", All(2));
+        foreach (int version in (int[])[after, before])
+        {
+            TfvcServer server = await rig.ConnectAsync();
+            WorkspaceOperations operations = await rig.OpenAsync(server: server);
+            operations.MostBytes = 20_000;
+            List<string> looked = [];
+            int batches = 0;
+            operations.Through = hands => new LandingStopsTests.Hands(hands, (run, step, act) =>
+            {
+                LandingBatch batch = (LandingBatch)hands;
+                batches += run.Phase == LandingPhase.Staging ? 1 : 0;
+                if (step is { Verb: LandingVerb.Look, Name: LandingName.Place } && batch.IsLater(batch.Stage.Paths[step.Path].Unit))
+                {
+                    looked.Add(batch.Stage.Paths[step.Path].At);
+                }
+                return act();
+            });
+            LandingReport report = await rig.GetAsync(operations, server, version);
+            Assert.Null(report.Ended);
+            Assert.Empty(report.Left);
+            Assert.Equal(files, report.Landed.Select(landing => landing.ItemId).Distinct().Count());
+            Assert.Equal(files, report.Landed.Count);
+            Assert.InRange(batches, 4, files);
+            Assert.Empty(looked);
+            rig.CheckAt(version);
+        }
+    }
+
     [Fact]
     public async Task What_is_cancelled_was_landed_whole_or_not_begun()
     {
@@ -237,7 +389,7 @@ public sealed class LandingServerTests
 
     /// <summary>A Get's own request and the workspace's reading are its caller's.</summary>
     [Fact]
-    public async Task The_server_is_asked_once_a_batch_and_twice_more_where_a_version_goes_down()
+    public async Task The_server_is_asked_once_a_batch_and_three_times_more_where_a_version_goes_down()
     {
         await using LandingRig rig = new([.. Enumerable.Range(0, 30).Select(file => Put($"f{file}", "1"))]);
         int before = rig.Server.Latest;
@@ -250,10 +402,10 @@ public sealed class LandingServerTests
         {
             int asked = rig.Server.Asked.Count;
             Assert.Equal(30, (await rig.GetAsync(operations, server, version)).Landed.Count);
-            return [.. rig.Server.AskedSince(asked).Select(one => one.Operation).Where(operation => operation is "UpdateLocalVersion" or "QueryWorkspaceItems").Skip(1)];
+            return [.. rig.Server.AskedSince(asked).Select(one => one.Operation).Where(operation => operation is "UpdateLocalVersion" or "QueryWorkspaceItems" or "QueryPendingSets").Skip(1)];
         }
         Assert.Equal(["UpdateLocalVersion", "UpdateLocalVersion", "UpdateLocalVersion"], await Asked(after));
-        Assert.Equal(Enumerable.Repeat<string[]>(["UpdateLocalVersion", "QueryWorkspaceItems", "UpdateLocalVersion"], 3).SelectMany(one => one), await Asked(before));
+        Assert.Equal(Enumerable.Repeat<string[]>(["QueryWorkspaceItems", "UpdateLocalVersion", "QueryPendingSets", "UpdateLocalVersion"], 3).SelectMany(one => one), await Asked(before));
         rig.CheckAt(before);
     }
 }

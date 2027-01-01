@@ -13,13 +13,11 @@ namespace Passenger.Tfvc;
 internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 {
     private readonly ConcurrentDictionary<int, JournalBrought> brought = [];
-    private readonly Dictionary<(int Path, LandingName Name), Stamp> looked = [];
+    private readonly Dictionary<(int Path, LandingName Name), JournalStamp> looked = [];
     private readonly HashSet<Md5> keeps = [];
-    private readonly HashSet<int> known = [];
-    private Dictionary<string, string>? moved;
-
-    /// <summary>A file as it was looked at, told from itself changed and from another without reading it.</summary>
-    private readonly record struct Stamp(FileNumber? File, long Length, DateTime Written);
+    private LandingHomes? homes;
+    private HashSet<int>? turned;
+    private long waited;
 
     /// <summary>The files brought so far, in the order of their paths.</summary>
     public ImmutableArray<JournalBrought> Brought
@@ -27,6 +25,9 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         get => [.. brought.Values.OrderBy(one => one.Path)];
         init => brought = new(value.Select(one => KeyValuePair.Create(one.Path, one)));
     }
+
+    /// <summary>How long the files brought wait in all for other programs to let go of some.</summary>
+    public TimeSpan MostWaiting { get; init; }
 
     /// <summary>Whether another program kept the last verb from being done, for now.</summary>
     public bool IsHeld { get; private set; }
@@ -67,29 +68,71 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             return (LeftWhy.EditedHere, 0);
         }
         string? was = had ?? (There(one.At) == LandingThere.File ? one.At : null);
+        (LeftWhy? not, FileStream? opened) = landing.Carries ? await OpenedAsync(was!, cancel).ConfigureAwait(false) : default;
+        if (not is not null)
+        {
+            return (not, 0);
+        }
+        using FileStream? carried = opened;
         Md5 hash = default;
         DateTime? written = one.After!.Written?.UtcDateTime ?? (landing.Carries ? File.GetLastWriteTimeUtc(was!) : null);
-        await AtomicFile.StageAsync(was ?? made, made, async into => hash = landing.Carries ? CopiedTo(into, was!) : await contents(landing, into, cancel).ConfigureAwait(false),
+        await AtomicFile.StageAsync(was ?? made, made, async into => hash = carried is not null ? TfvcContents.HashOf(carried, into) : await contents(landing, into, cancel).ConfigureAwait(false),
             file => Finish(file, was, one.After, written)).ConfigureAwait(false);
         if (one.After.Hash is { } meant && meant != hash)
         {
             return (landing.Carries ? LeftWhy.EditedHere : LeftWhy.Damaged, 0);
         }
         FileRenamed renamed = FileRenames.PutNew(made, whole);
+        while (renamed == FileRenamed.Held && await WaitsAsync(cancel).ConfigureAwait(false))
+        {
+            renamed = FileRenames.PutNew(made, whole);
+        }
         if (renamed != FileRenamed.Done)
         {
-            return (renamed == FileRenamed.Unable ? LeftWhy.CannotHere : LeftWhy.Refused, 0);
+            return (renamed switch { FileRenamed.Unable => LeftWhy.CannotHere, FileRenamed.Held => LeftWhy.HeldByAnother, _ => LeftWhy.Refused }, 0);
         }
-        Stamp stamp = StampOf(whole);
-        brought[path] = new JournalBrought(path, stamp.File?.Number ?? 0, stamp.Length, stamp.Written, one.After.Hash is null ? hash : null);
+        JournalStamp stamp = StampOf(whole);
+        brought[path] = new JournalBrought(path, stamp, one.After.Hash is null ? hash : null);
         return (null, stamp.Length);
     }
 
-    private static Md5 CopiedTo(FileStream into, string was)
+    /// <summary>Opens a file that goes along as it is, or answers why it can't be: that concerns it alone.</summary>
+    private async Task<(LeftWhy? Why, FileStream? Opened)> OpenedAsync(string path, CancellationToken cancel)
     {
-        using FileStream from = TfvcContents.Reading(was);
-        return TfvcContents.HashOf(from, into);
+        while (true)
+        {
+            try
+            {
+                return (null, TfvcContents.Reading(path));
+            }
+            catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
+            {
+                if (Of(refused) is not LandingSaid.Held)
+                {
+                    return (LeftWhy.Refused, null);
+                }
+            }
+            if (!await WaitsAsync(cancel).ConfigureAwait(false))
+            {
+                return (LeftWhy.HeldByAnother, null);
+            }
+        }
     }
+
+    /// <summary>Waits a moment for another program, as a scanner that opens each new file, to let go of one; false once all
+    /// that was waited is enough.</summary>
+    private async ValueTask<bool> WaitsAsync(CancellationToken cancel)
+    {
+        if (Interlocked.Add(ref waited, BetweenTries.Ticks) > MostWaiting.Ticks)
+        {
+            return false;
+        }
+        await Task.Delay(BetweenTries, cancel).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>How long is waited before a file another program holds is tried again.</summary>
+    public static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(50);
 
     /// <summary>Gives a file just written the marks and the moment it is to have; its mode else is the one of the file it follows.</summary>
     private static void Finish(SafeFileHandle file, string? was, JournalAfter after, DateTime? written)
@@ -140,7 +183,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         string place = from == LandingName.Aside || to == LandingName.Aside ? one.Was ?? one.At : one.At;
         if (Own(path, from == LandingName.Place ? to : from) is not { } own)
         {
-            return LandingSaid.Refused;
+            return LandingSaid.Away;
         }
         if (from == LandingName.Place)
         {
@@ -154,12 +197,15 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         string folder = Path.GetDirectoryName(place)!;
         if (!Directory.Exists(folder))
         {
-            for (string? above = folder; above is not null; above = Path.GetDirectoryName(above))
+            string above = folder;
+            while (There(above) == LandingThere.Nothing && Path.GetDirectoryName(above) is { } next)
             {
-                if (There(above) is not (LandingThere.Nothing or LandingThere.Folder))
-                {
-                    return LandingSaid.Taken;
-                }
+                above = next;
+            }
+            // One of the workspace's folders may be a disk mounted there, which Windows has as a link.
+            if (There(above) != LandingThere.Folder && !(Directory.Exists(above) && stage.Tops.Contains(above, PathNames.Comparer)))
+            {
+                return LandingSaid.Taken;
             }
             Directory.CreateDirectory(folder);
         }
@@ -174,11 +220,12 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// <param name="wentBack">Whether the path is as it was, so that a folder that was to go is there by right.</param>
     public LandingAnswer Look(int path, LandingName name, LandingPhase phase, bool wentBack)
     {
-        (IsHeld, Refusal) = (false, null);
         JournalPath one = stage.Paths[path];
-        if (Own(path, name == LandingName.Place ? LandingName.Staged : name) is not { } own)
+        string? own = null;
+        LandingAnswer reached = Tried(() => (own = Own(path, name == LandingName.Place ? LandingName.Staged : name)) is null ? LandingSaid.Away : LandingSaid.Done);
+        if (own is null)
         {
-            return new LandingAnswer(LandingSaid.Refused);
+            return reached;
         }
         string at = name == LandingName.Place ? one.At : own;
         LandingThere there = There(at);
@@ -199,11 +246,11 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         try
         {
             using FileStream file = TfvcContents.Reading(at);
-            Stamp stamp = StampOf(at);
+            JournalStamp stamp = StampOf(at);
             Md5 hash = TfvcContents.HashOf(file);
             looked[(path, name)] = stamp;
             LandingHolds holds = Holds(one, path, name, hash, stamp);
-            bool isKept = name != LandingName.Place && holds != LandingHolds.After && (keeps.Contains(hash) || (phase == LandingPhase.Cleaning && IsPlaced(path, hash)));
+            bool isKept = name != LandingName.Place && holds != LandingHolds.After && (keeps.Contains(hash) || (phase == LandingPhase.Cleaning && !(holds == LandingHolds.Before && one.Before!.IsServers) && IsPlaced(path, hash)));
             return new LandingAnswer(LandingSaid.Done, holds, isKept);
         }
         catch (Exception gone) when (gone is FileNotFoundException or DirectoryNotFoundException)
@@ -218,20 +265,26 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     }
 
     /// <summary>Whether the disk no longer has what the batch did at a path and was done with: one of its own files is there
-    /// again, or the file that went stands in its place.</summary>
-    public bool IsLost(int path)
+    /// again, or the very file that went stands in its place, not one the person put back. Null where the disk isn't there.</summary>
+    public bool? IsLost(int path)
     {
         JournalPath one = stage.Paths[path];
         if (one.Stands || one is { Before: null, After: null })
         {
             return false;
         }
-        bool isLeft = (one.After is not null && Own(path, LandingName.Staged) is { } staged && There(staged) == LandingThere.File)
-            || (one.Before is not null && Own(path, LandingName.Aside) is { } aside && There(aside) == LandingThere.File);
-        return isLeft || (one.Before is not null && There(one.At) == LandingThere.File && !IsOurs(path, StampOf(one.At)) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before);
+        if (Own(path, LandingName.Staged) is not { } staged || Own(path, LandingName.Aside) is not { } aside)
+        {
+            return null;
+        }
+        return (one.After is not null && There(staged) == LandingThere.File)
+            || (one.Before is not null && (There(aside) == LandingThere.File || (IsHad(one) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before)));
     }
 
-    private LandingHolds Holds(JournalPath one, int path, LandingName name, Md5 hash, Stamp stamp)
+    /// <summary>Whether the very file stands at a path that did as its batch was staged.</summary>
+    private static bool IsHad(JournalPath path) => path.Had is { } had && There(path.At) == LandingThere.File && StampOf(path.At) == had;
+
+    private LandingHolds Holds(JournalPath one, int path, LandingName name, Md5 hash, JournalStamp stamp)
     {
         bool isAfter = one.After is not null && HashOf(path) is { } after && after == hash;
         bool isBefore = one.Before is { } before && before.Hash == hash;
@@ -255,7 +308,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!).Any(one => Path.GetFileName(one.AsSpan()).SequenceEqual(Path.GetFileName(path.AsSpan())));
 
     /// <summary>Whether a file is the very one that was brought, not another with the same bytes.</summary>
-    private bool IsOurs(int path, Stamp stamp) => brought.TryGetValue(path, out JournalBrought one) && (stamp.File?.Number ?? 0) == one.File && stamp.Written == one.Written;
+    private bool IsOurs(int path, JournalStamp stamp) => brought.TryGetValue(path, out JournalBrought one) && stamp == one.File;
 
     /// <summary>Whether a file of the same unit holds the same in its place, as one that was moved along does.</summary>
     private bool IsPlaced(int path, Md5 hash)
@@ -273,7 +326,11 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     public LandingAnswer Keep(int path, LandingName name) => Tried(() =>
     {
-        if (Own(path, name) is not { } own || There(own) != LandingThere.File)
+        if (Own(path, name) is not { } own)
+        {
+            return LandingSaid.Away;
+        }
+        if (There(own) != LandingThere.File)
         {
             return LandingSaid.Refused;
         }
@@ -287,14 +344,14 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     {
         if (Own(path, name) is not { } own)
         {
-            return LandingSaid.Refused;
+            return LandingSaid.Away;
         }
         if (There(own) == LandingThere.Nothing)
         {
             return LandingSaid.Gone;
         }
         using FileStream? alone = OperatingSystem.IsWindows() ? new(own, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 0) : null;
-        if (name != LandingName.New && (!looked.TryGetValue((path, name), out Stamp seen) || StampOf(own) != seen))
+        if (name != LandingName.New && (!looked.TryGetValue((path, name), out JournalStamp seen) || StampOf(own) != seen))
         {
             return LandingSaid.Taken;
         }
@@ -310,6 +367,10 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// stood right already marked, and all of it flushed.</summary>
     public LandingAnswer Flush(ImmutableArray<bool> backs) => Tried(() =>
     {
+        if (IsAway())
+        {
+            return LandingSaid.Away;
+        }
         HashSet<string> folders = new(stage.Homes.Select(home => home.At), PathNames.Comparer);
         foreach ((int at, JournalPath path) in stage.Paths.Index())
         {
@@ -341,19 +402,26 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// <summary>Has the disk keep that the landing's own files are gone.</summary>
     public LandingAnswer FlushHomes() => Tried(() =>
     {
+        if (IsAway())
+        {
+            return LandingSaid.Away;
+        }
         FlushEach(stage.Homes.Select(home => home.At));
         return LandingSaid.Done;
     });
 
-    private static void FlushEach(IEnumerable<string> folders)
+    /// <summary>Whether the disk of any home isn't there, so that nothing can be said of what was done on it.</summary>
+    private bool IsAway() => Enumerable.Range(0, stage.Homes.Length).Any(home => Homes.Of(home, stage.Id) is null);
+
+    private void FlushEach(IEnumerable<string> folders)
     {
         foreach (string folder in folders.Where(Directory.Exists))
         {
-            FileRenames.Flush(folder);
+            kept.Flushes.Folder(folder);
         }
     }
 
-    private bool IsTurned(int unit) => stage.Paths.Any(path => path.Unit == unit && path is { Folder: false, After: not null });
+    private bool IsTurned(int unit) => (turned ??= [.. stage.Paths.Where(path => path is { Folder: false, After: not null }).Select(path => path.Unit)]).Contains(unit);
 
     private static void MakeFolder(JournalPath path)
     {
@@ -427,50 +495,23 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     /// <summary>Where one of the landing's own files is, or would be: in its home, or in what that was renamed to. Null where
     /// the disk the home was on isn't there, as the file may still be.</summary>
-    public string? Own(int path, LandingName name)
-    {
-        int at = stage.Paths[path].Home;
-        JournalHome home = stage.Homes[at];
-        string file = NameOf(stage.Id, path, name);
-        string here = Path.Join(home.At, file);
-        FileNumber? now = FileIdentity.At(home.At);
-        if (now is { } same && (same == new FileNumber(home.Device, home.File) || home.File == 0 || (same.Number == home.File && IsKnown(at))))
-        {
-            return here;
-        }
-        string? above = home.At;
-        while (above is not null && FileIdentity.At(above) is null)
-        {
-            above = Path.GetDirectoryName(above);
-        }
-        return above is null || FileIdentity.At(above)?.Volume != home.Device ? null : (moved ??= Found()).GetValueOrDefault(file, here);
-    }
+    public string? Own(int path, LandingName name) => Homes.Of(stage.Paths[path].Home, NameOf(stage.Id, path, name));
+
+    private LandingHomes Homes => LazyInitializer.EnsureInitialized(ref homes, () => new(stage, IsKnown));
 
     /// <summary>The name of one of a batch's own files, as no one else's: it ends as a save's, which watchers pass over.</summary>
     public static string NameOf(string batch, int path, LandingName name) =>
         string.Create(CultureInfo.InvariantCulture, $"{batch}{path}{name switch { LandingName.New => 'n', LandingName.Staged => 's', _ => 'a' }}{AtomicFile.Saving}");
 
-    /// <summary>Whether a home whose disk got another number since, as some do at every start of the machine, is the same:
-    /// something of the landing's is there.</summary>
-    private bool IsKnown(int home)
-    {
-        if (!known.Contains(home) && (Directory.EnumerateFiles(stage.Homes[home].At, stage.Id + "*").Any()
-            || brought.Values.Any(one => stage.Paths[one.Path].Home == home && IsOurs(one.Path, StampOf(stage.Paths[one.Path].At)))))
-        {
-            known.Add(home);
-        }
-        return known.Contains(home);
-    }
+    /// <summary>Whether a home has something of the batch's: one of its own files, one it placed, or one it is to take away.</summary>
+    private bool IsKnown(int home) => Directory.EnumerateFiles(stage.Homes[home].At, stage.Id + "*").Any()
+        || stage.Paths.Index().Any(one => one.Item.Home == home && (IsHad(one.Item) || (brought.ContainsKey(one.Index) && IsOurs(one.Index, StampOf(one.Item.At)))));
 
-    /// <summary>The landing's own files wherever they are in the workspace, as a folder that held some was renamed.</summary>
-    private Dictionary<string, string> Found() => stage.Tops.Where(Directory.Exists)
-        .SelectMany(top => PathNames.FilesUnder(top, _ => true, (folder, name) => name.StartsWith(stage.Id) ? Path.Join(folder, name) : null).SelectMany(one => one.Files))
-        .ToDictionary(file => Path.GetFileName(file), StringComparer.Ordinal);
-
-    private static Stamp StampOf(string path)
+    /// <summary>What stands at a path, told from itself changed and from another without reading it.</summary>
+    public static JournalStamp StampOf(string path)
     {
         FileInfo info = new(path);
-        return info.Exists ? new Stamp(FileIdentity.At(path), info.Length, info.LastWriteTimeUtc) : default;
+        return info.Exists ? new JournalStamp(FileIdentity.At(path)?.Number ?? 0, info.Length, info.LastWriteTimeUtc) : default;
     }
 
     private static LandingSaid Said(FileRenamed renamed) => renamed switch

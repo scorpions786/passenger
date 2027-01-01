@@ -160,6 +160,117 @@ public sealed class LandingFilesTests : IDisposable
         Assert.False(new FileInfo(file).IsReadOnly, "The person's own text can't be saved, as its file was marked for the server's");
     }
 
+    /// <summary>A text only the person has goes along from one file to another: until it is seen there, what was the first one
+    /// is the only one, and a copy of it that stood where it goes is theirs too.</summary>
+    [Fact]
+    public void A_text_no_server_has_is_not_taken_for_one_that_can_be_brought_again()
+    {
+        static Md5 Of(string text) => Md5.Of(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        string Made(string name, string text)
+        {
+            string file = Path.Combine(folder, name);
+            File.WriteAllText(file, text);
+            return file;
+        }
+        FileNumber home = FileIdentity.At(folder)!.Value;
+        string to = Path.Combine(folder, "to");
+        StageLine stage = new("batch", [folder], [new JournalHome(folder, home.Volume, home.Number)],
+            [new JournalPath(Path.Combine(folder, "from"), 0, 0) { Before = new JournalBefore(Of("mine"), IsServers: false) },
+                new JournalPath(to, 0, 0) { Before = new JournalBefore(Of("old"), IsServers: true), After = new JournalAfter(Of("mine"), ReadOnly: false) }], []);
+        DiskGround ground = new(stage, new KeptFiles(Path.Combine(folder, "kept")));
+        Made(DiskGround.NameOf("batch", 0, LandingName.Aside), "mine");
+        Made("to", "mine");
+        Assert.True(ground.Look(0, LandingName.Aside, LandingPhase.Cleaning, wentBack: false).Kept, "A text that went along is kept once more");
+        Made("to", "other");
+        Assert.False(ground.Look(0, LandingName.Aside, LandingPhase.Cleaning, wentBack: false).Kept, "A text that is nowhere else would be deleted");
+        Made(DiskGround.NameOf("batch", 1, LandingName.Aside), "mine");
+        Assert.Equal(LandingHolds.Other, ground.Look(1, LandingName.Aside, LandingPhase.Proving, wentBack: false).Holds);
+    }
+
+    /// <summary>A file that another program lets nobody read, to go along as it is or to be replaced, holds up itself alone.</summary>
+    [Fact]
+    public async Task A_file_another_program_holds_is_left_and_all_else_is_landed()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"), Put("c", "c1"));
+        rig.Server.Commit("All", StandInChange.Rename("$/Shop/a", "$/Shop/n/a"), Put("b", "b2"), Put("c", "c2"));
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.MostWaiting = TimeSpan.Zero;
+        FileStream[] held = [];
+        LandingReport report = await rig.GetAsync(operations, server, planned: () => held = [.. ((string[])["a", "c"]).Select(file => new FileStream(rig.PathOf("$/Shop/" + file), FileMode.Open, FileAccess.Read, FileShare.None))]);
+        foreach (FileStream one in held)
+        {
+            await one.DisposeAsync();
+        }
+        Assert.Null(report.Ended);
+        Assert.Equal([(rig.PathOf("$/Shop/a"), LeftWhy.HeldByAnother), (rig.PathOf("$/Shop/c"), LeftWhy.HeldByAnother)], report.Left.Select(left => (left.Landing.From!.Local, left.Why)).Order());
+        Assert.Equal(["a1", "b2", "c1"], ((string[])["a", "b", "c"]).Select(file => File.ReadAllText(rig.PathOf("$/Shop/" + file))));
+        rig.CheckSettled();
+        await rig.LandAsync();
+    }
+
+    /// <summary>Windows has a disk mounted in a folder as a link, which it stands for here.</summary>
+    [Fact]
+    public void A_folder_is_made_in_one_of_the_workspaces_that_is_mounted_there()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows makes links for administrators alone");
+        string disk = Path.Combine(folder, "disk");
+        string top = Path.Combine(folder, "top");
+        Directory.CreateDirectory(disk);
+        Directory.CreateSymbolicLink(top, disk);
+        FileNumber home = FileIdentity.At(disk)!.Value;
+        LandingSaid Placed(string at, params string[] tops)
+        {
+            File.WriteAllText(Path.Combine(disk, DiskGround.NameOf("batch", 0, LandingName.Staged)), "a1");
+            StageLine stage = new("batch", [.. tops], [new JournalHome(disk, home.Volume, home.Number)], [new JournalPath(at, 0, 0) { After = new JournalAfter(null, ReadOnly: false) }], []);
+            return new DiskGround(stage, new KeptFiles(Path.Combine(folder, "kept"))).Move(0, LandingName.Staged, LandingName.Place).Said;
+        }
+        Assert.Equal(LandingSaid.Done, Placed(Path.Combine(top, "n", "a"), top));
+        Assert.Equal("a1", File.ReadAllText(Path.Combine(disk, "n", "a")));
+        Assert.Equal(LandingSaid.Taken, Placed(Path.Combine(top, "m", "a"), disk));
+        Assert.False(Directory.Exists(Path.Combine(disk, "m")), "A folder was made where a link led out of the workspace");
+    }
+
+    /// <summary>What a machine that loses its power still has is what it was asked to keep: the journal's line before any file
+    /// is renamed by it, the renames before the line that rests on them, and a person's text before its only file goes.</summary>
+    [Fact]
+    public async Task Each_step_is_on_the_disk_before_the_next_rests_on_it()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("d/b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), StandInChange.Rename("$/Shop/d/b", "$/Shop/n/m/b"));
+        LandingRig.Write(rig.PathOf("$/Shop/a"), "mine");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        List<string> flushed = [];
+        operations.Flushes = new DiskFlushes(file =>
+        {
+            flushed.Add(Path.GetFileName(file.Name) == "journal" ? "journal" : Path.GetFileName(Path.GetDirectoryName(file.Name))!);
+            DiskFlushes.Real.File(file);
+        }, made =>
+        {
+            flushed.Add((PathNames.Relative(made, rig.Folder) ?? Path.GetFileName(made)).Replace('\\', '/') + "/");
+            DiskFlushes.Real.Folder(made);
+        });
+        Dictionary<LandingPhase, string[]> during = [];
+        operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
+        {
+            flushed.Clear();
+            LandingAnswer answer = await act();
+            during[run.Phase] = [.. flushed.Order(StringComparer.Ordinal)];
+            return answer;
+        });
+        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
+        LandingReport report = await new LandingGet(server, rig.Name, rig.Folder) { As = landing => landing.To!.Local == rig.PathOf("$/Shop/a") ? landing with { Stands = mine, StandsIsServers = false } : landing }.GetAsync(operations);
+        Assert.Equal((null, 0), (report.Ended, report.Left.Count));
+        Assert.All((LandingPhase[])[LandingPhase.Claiming, LandingPhase.Deciding, LandingPhase.Closing], phase => Assert.Equal(["journal"], during[phase]));
+        // The journal's folder too, as the file was just made there.
+        Assert.Equal([Path.GetFileName(Path.GetDirectoryName(rig.Journal)) + "/", "journal"], during[LandingPhase.Staging].Order(StringComparer.Ordinal));
+        Assert.Equal(["./", "d/", "n/", "n/m/"], during[LandingPhase.Flushing]);
+        Assert.Equal(["kept", "kept/"], during[LandingPhase.Keeping]);
+        Assert.Equal(["./", "d/"], during[LandingPhase.Swept]);
+        Assert.Equal(["mine"], rig.Kept);
+    }
+
     [Fact]
     public void Bytes_are_kept_once_with_each_place_they_lay_in()
     {

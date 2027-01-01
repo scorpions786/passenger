@@ -39,7 +39,8 @@ internal enum OtherClient
 }
 
 /// <summary>What a path holds as the landing starts and is to hold, each a number from 1 to 4; 0 for no file.</summary>
-internal readonly record struct ModelPath(int Stands, int Meant, int Unit = 0, bool IsServers = true);
+/// <param name="IsThere">Whether it holds the latter already, which the plan, by its mark alone, didn't see.</param>
+internal readonly record struct ModelPath(int Stands, int Meant, int Unit = 0, bool IsServers = true, bool IsThere = false);
 
 /// <summary>An item and the version it goes from and to.</summary>
 internal readonly record struct ModelRow(int? From, int? To, int Version = 1, int Next = 3, bool Lowers = false);
@@ -125,7 +126,7 @@ internal sealed partial class LandingModel
         World start = new() { Run = IdOf(LandingRun.Start(shape)), Acts = events.Acts, Crashes = events.Crashes, Refusals = events.Refusals };
         for (int path = 0; path < paths.Length; path++)
         {
-            start.Put(path, LandingName.Place, paths[path].Stands);
+            start.Put(path, LandingName.Place, paths[path].IsThere ? paths[path].Meant : paths[path].Stands);
         }
         for (int row = 0; row < rows.Length; row++)
         {
@@ -271,7 +272,7 @@ internal sealed partial class LandingModel
         if (!taken.TryGetValue((run, answer), out int after))
         {
             ImmutableArray<RowStands> server = [.. rows.Select((_, row) => (RowStands)(rowsAre >> (2 * row) & 3))];
-            after = IdOf(runs[run].Take(new LandingAnswer(said, holds, kept, server, left == 0 ? default : [.. Enumerable.Range(0, shape.Units).Select(unit => (left >> unit & 1) != 0)])));
+            after = IdOf(runs[run].Take(new LandingAnswer(said, holds, kept, server, left == 0 ? default : Units(left))));
             taken.Add((run, answer), after);
         }
         return after;

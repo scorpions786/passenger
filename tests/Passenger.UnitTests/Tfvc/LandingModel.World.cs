@@ -41,6 +41,9 @@ internal enum LandingFaults
 
     /// <summary>What was left is begun again instead of settled.</summary>
     StartsAnew,
+
+    /// <summary>A file whose drive is away is taken to be gone.</summary>
+    TakesAwayForGone,
 }
 
 internal sealed partial class LandingModel
@@ -169,7 +172,7 @@ internal sealed partial class LandingModel
         else if (world.Run == Dead)
         {
             bool isAnew = faults == LandingFaults.StartsAnew;
-            LandingRun run = isAnew ? LandingRun.Start(shape) : LandingRun.Resume(shape, (LandingLine)(world.Line - 1), [.. Enumerable.Range(0, shape.Units).Select(unit => (world.Backs >> unit & 1) != 0)]);
+            LandingRun run = isAnew ? LandingRun.Start(shape) : LandingRun.Resume(shape, (LandingLine)(world.Line - 1), Units(world.Backs), Units(0));
             Add(world with { Run = IdOf(run) }, tells ? "the next operation settles it" : null);
         }
         if (world.Gets != 0)
@@ -224,7 +227,7 @@ internal sealed partial class LandingModel
     private static World Lost(World world) => world with { Refusals = world.Refusals - 1, HasEvents = true };
 
     private LandingHolds Holds(int path, LandingName name, int content) => content == 0 ? LandingHolds.Nothing
-        : content == Gets && events.Client == OtherClient.TheSame ? (name == LandingName.Place || faults == LandingFaults.WithdrawsOthers ? LandingHolds.After : LandingHolds.Other)
+        : content == Gets && events.Client == OtherClient.TheSame ? (name != LandingName.Staged || faults == LandingFaults.WithdrawsOthers ? LandingHolds.After : LandingHolds.Other)
         : content == paths[path].Meant ? LandingHolds.After
         : content == paths[path].Stands ? LandingHolds.Before
         : LandingHolds.Other;
@@ -284,22 +287,30 @@ internal sealed partial class LandingModel
                 }
                 return null;
             case LandingVerb.Lower:
-                World lowered = world;
-                for (int row = 0; row < rows.Length; row++)
+                World Lowered(int left)
                 {
-                    if (run.IsLowered(shape.Rows[row]))
+                    World to = world;
+                    for (int row = 0; row < rows.Length; row++)
                     {
-                        lowered.Row(row, RowStands.Gone);
-                        lowered.IsOthers(row, false);
+                        if (run.IsLowered(shape.Rows[row]) && (left >> UnitOf(row) & 1) == 0)
+                        {
+                            to.Row(row, RowStands.Gone);
+                            to.IsOthers(row, false);
+                        }
                     }
+                    return to;
                 }
-                Goes(lowered, LandingSaid.Done);
+                Goes(Lowered(0), LandingSaid.Done);
                 if (mayRefuse)
                 {
                     Goes(Refused(world), LandingSaid.Refused);
                     Goes(Lost(world), LandingSaid.Lost);
-                    Goes(Lost(lowered), LandingSaid.Lost);
-                    Goes(Lost(lowered), LandingSaid.CheckedOut);
+                    Goes(Lost(Lowered(0)), LandingSaid.Lost);
+                }
+                for (int left = 1; left <= AllUnits && mayRefuse; left++)
+                {
+                    // Checked out by another client, which the server alone knows.
+                    Goes(Lost(Lowered(left)), LandingSaid.Done, left: left);
                 }
                 return null;
             case LandingVerb.Move:
@@ -325,6 +336,7 @@ internal sealed partial class LandingModel
                 if (mayRefuse)
                 {
                     Goes(Refused(world), LandingSaid.Refused);
+                    Goes(Refused(world), LandingSaid.Away);
                 }
                 return null;
             case LandingVerb.Delete:
@@ -356,6 +368,8 @@ internal sealed partial class LandingModel
     }
 
     private int AllUnits => (1 << shape.Units) - 1;
+
+    private ImmutableArray<bool> Units(int of) => [.. Enumerable.Range(0, shape.Units).Select(unit => (of >> unit & 1) != 0)];
 
     /// <summary>The new files of the paths before one, each whole beside its place, and that one's begun; of units that
     /// are left, begun too.</summary>
@@ -455,10 +469,7 @@ internal sealed partial class LandingModel
                 bool isMistaken = run.Phase == LandingPhase.Finding && step.Name == LandingName.Staged && holds == LandingHolds.Other;
                 goes(Refused(seen) with { IsMistaken = seen.IsMistaken || isMistaken }, LandingSaid.Done, LandingHolds.Unread);
             }
-            if (run.Phase == LandingPhase.Finding)
-            {
-                goes(Refused(world), LandingSaid.Refused);
-            }
+            goes(Refused(world), faults == LandingFaults.TakesAwayForGone ? LandingSaid.Done : LandingSaid.Away);
         }
     }
 
@@ -487,9 +498,13 @@ internal sealed partial class LandingModel
             gone.OpenName = LandingName.New;
         }
         goes(gone, LandingSaid.Done);
-        if (mayRefuse && content != 0)
+        if (mayRefuse)
         {
-            goes(Refused(world), LandingSaid.Refused);
+            if (content != 0)
+            {
+                goes(Refused(world), LandingSaid.Refused);
+            }
+            goes(Refused(world), LandingSaid.Away);
         }
         return step.Name == LandingName.Place ? new(LandingRule.PlacesAreLeft, $"the landing deletes what stands at {step.Path}")
             : content != 0 && step.Name != LandingName.New && (servers >> content & 1) == 0 && !world.Kept(content)
@@ -695,7 +710,8 @@ internal sealed partial class LandingModel
         }
         if (isNewest)
         {
-            into.Newest(path, content);
+            // Written into bytes the server has as they were aside, it is kept, as it is in those that stood there first.
+            into.Newest(path, IsMeant(path, world.Newest(path)) && world.OpenName == LandingName.Aside ? 0 : content);
         }
         Add(into, tells ? $"it writes {content} into the file it has open, now {world.OpenName}" : null);
     }
@@ -745,7 +761,7 @@ internal sealed partial class LandingModel
                     return new(LandingRule.NothingIsLeft, $"{name} of {path} is left and nothing says so");
                 }
             }
-            if (newest > 1 && stands != newest && !world.IsMistaken)
+            if (newest > 1 && stands != newest && !world.IsMistaken && !(IsMeant(path, newest) && IsMeant(path, stands is >= FirstWritten and < Gets ? world.MadeFrom(stands) : stands)))
             {
                 return new(LandingRule.NewestStands, $"what another program left at {path} no longer stands there");
             }
@@ -757,13 +773,16 @@ internal sealed partial class LandingModel
         for (int unit = 0; unit < shape.Units && !world.IsSpoiled; unit++)
         {
             bool isAfter = Is(world, unit, path => path.Meant, row => row.To is null ? RowStands.Gone : RowStands.To);
-            if (!isAfter && (!world.HasEvents || !Is(world, unit, path => path.Stands, row => row.From is null ? RowStands.Gone : RowStands.From)))
+            if (!isAfter && (!world.HasEvents || !Is(world, unit, path => path.IsThere ? path.Meant : path.Stands, row => row.From is null ? RowStands.Gone : RowStands.From)))
             {
                 return new(LandingRule.LandedOrAsItWas, $"unit {unit} is neither landed nor as it was");
             }
         }
         return null;
     }
+
+    /// <summary>Whether a text is what the landing brings there: another client may have got just that.</summary>
+    private bool IsMeant(int path, int content) => content == paths[path].Meant || (content == Gets && events.Client == OtherClient.TheSame);
 
     private bool Is(World world, int unit, Func<ModelPath, int> holds, Func<ModelRow, RowStands> stands) =>
         paths.Select((path, at) => path.Unit != unit || world.At(at, LandingName.Place) == holds(path)).All(one => one)

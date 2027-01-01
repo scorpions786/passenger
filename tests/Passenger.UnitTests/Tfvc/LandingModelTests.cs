@@ -14,6 +14,7 @@ public sealed class LandingModelTests(ITestOutputHelper output)
         ["replaced"] = ([new(1, 2)], [new(0, 0)], 39),
         ["deleted"] = ([new(1, 0)], [new(0, null)], 13),
         ["already right"] = ([new(1, 1)], [new(0, 0)], 7),
+        ["right unseen"] = ([new(1, 2, IsThere: true)], [new(0, 0)], 39),
         ["going down"] = ([new(1, 2)], [new(0, 0, Version: 3, Next: 1, Lowers: true)], 43),
         ["undone"] = ([new(1, 2, IsServers: false)], [new(0, 0, Version: 1, Next: 1)], 46),
         ["in the way"] = ([new(1, 2)], [new(0, null, Lowers: true), new(null, 0)], 42),
@@ -96,6 +97,7 @@ public sealed class LandingModelTests(ITestOutputHelper output)
             (LandingFaults.WithdrawsNothing, "moved", powerCut, LandingRule.LandedOrAsItWas),
             (LandingFaults.WithdrawsOthers, "swapped", acts with { Client = OtherClient.TheSame }, LandingRule.NewestStands),
             (LandingFaults.StartsAnew, "replaced", refusal, LandingRule.NothingIsMissing),
+            (LandingFaults.TakesAwayForGone, "replaced", refusal, LandingRule.NothingIsLeft),
         ];
         foreach ((LandingFaults without, string kind, LandingEvents events, LandingRule rule) in cases)
         {

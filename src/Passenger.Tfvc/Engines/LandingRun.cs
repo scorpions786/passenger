@@ -19,7 +19,7 @@ internal sealed class LandingRun
     private LandingRun(LandingShape shape)
     {
         Shape = shape;
-        Found = [.. Enumerable.Repeat(default(LandingFound), shape.Paths.Length)];
+        Found = shape.Unseen;
         Backs = Untouched = [.. Enumerable.Repeat(false, shape.Units)];
         Known = [.. shape.Rows.Select(row => row.From is null ? RowStands.Gone : RowStands.From)];
         Wanted = Known;
@@ -54,7 +54,7 @@ internal sealed class LandingRun
     public bool IsTold { get; private init; }
 
     /// <summary>What was last seen at each path.</summary>
-    public ImmutableArray<LandingFound> Found { get; private init; }
+    public ImmutableList<LandingFound> Found { get; private init; }
 
     /// <summary>Which units went back, or were never begun.</summary>
     public ImmutableArray<bool> Backs { get; private init; }
@@ -83,12 +83,13 @@ internal sealed class LandingRun
 
     /// <summary>The run that settles what the journal says another left, whether that one failed or its process ended; of one
     /// that is done, what it named as litter.</summary>
-    public static LandingRun Resume(LandingShape shape, LandingLine last, ImmutableArray<bool> backs)
+    /// <param name="edited">The units a file checked out is in the way of: of one only staged, those it left.</param>
+    public static LandingRun Resume(LandingShape shape, LandingLine last, ImmutableArray<bool> backs, ImmutableArray<bool> edited)
     {
         LandingRun run = new(shape) { Resumed = true, Asks = true };
         return last switch
         {
-            LandingLine.Stage => new LandingRun(run) { Backs = run.All }.Cleaned(),
+            LandingLine.Stage => new LandingRun(run) { Backs = run.All, Untouched = edited }.Cleaned(),
             LandingLine.Claim => new LandingRun(run) { Backs = backs }.Finding(0),
             LandingLine.Landed => new LandingRun(run) { Backs = backs }.Cleaned(),
             LandingLine.Done => new LandingRun(run) { Backs = backs, IsTold = true }.Cleaned(),
@@ -125,10 +126,10 @@ internal sealed class LandingRun
     {
         LandingPhase.Staging => OrStop(answer, () => In(LandingPhase.Bringing)),
         LandingPhase.Bringing => answer.Said == LandingSaid.Done ? Without(answer.Left).Brought() : Without(All).Cleaned(),
-        LandingPhase.Lowering => Lowered(answer.Said),
+        LandingPhase.Lowering => OrStop(answer, () => Without(answer.Left).Lowered()),
         LandingPhase.Claiming => OrStop(answer, () => Without(answer.Left).OrCleaned(run => run.Clearing(0))),
         LandingPhase.Clearing => answer.Said == LandingSaid.Done ? Clearing(At + 1, Unit) : Finding(Unit),
-        LandingPhase.Proving => answer.Holds == LandingHolds.Before ? Proving(At + 1) : Finding(Unit),
+        LandingPhase.Proving => answer.Holds is LandingHolds.Before or LandingHolds.After ? Proving(At + 1) : Finding(Unit),
         LandingPhase.Placing => answer.Said == LandingSaid.Done ? Placing(At + 1, Unit) : Finding(Unit),
         LandingPhase.Finding => OrStop(answer, () => Seen(Name, answer.Holds).Finding(Unit, At, Name + 1)),
         LandingPhase.Withdrawing => answer.Said switch
@@ -137,12 +138,13 @@ internal sealed class LandingRun
             LandingSaid.Gone => Withdrawing(At - 1, Unit),
             _ => In(LandingPhase.Stopped),
         },
-        LandingPhase.Checking => answer.Holds is LandingHolds.After or LandingHolds.Nothing ? Withdrawing(At - 1, Unit) : In(LandingPhase.Restoring),
+        LandingPhase.Checking => OrStop(answer, () => answer.Holds is LandingHolds.After or LandingHolds.Nothing ? Withdrawing(At - 1, Unit) : In(LandingPhase.Restoring)),
         LandingPhase.Restoring => IsBarred(answer) ? In(LandingPhase.Stopped) : Withdrawing(At - 1, Unit),
         LandingPhase.Returning => IsBarred(answer) ? In(LandingPhase.Stopped) : Returning(At + 1, Unit),
         LandingPhase.Flushing => OrStop(answer, () => In(LandingPhase.Deciding)),
         LandingPhase.Deciding => OrStop(answer, Cleaned),
-        LandingPhase.Cleaning => Looked(answer),
+        LandingPhase.Cleaning => OrStop(answer, () => Looked(answer)),
+        LandingPhase.Keeping or LandingPhase.Deleting when answer.Said == LandingSaid.Away => In(LandingPhase.Stopped),
         LandingPhase.Keeping => answer.Said == LandingSaid.Done ? new LandingRun(this) { Phase = LandingPhase.Cleaning, Tries = Tries + 1 } : Littered(),
         LandingPhase.Deleting => answer.Said switch
         {
@@ -152,9 +154,9 @@ internal sealed class LandingRun
         },
         LandingPhase.Swept => OrStop(answer, () => IsTold || Shape.Rows.IsEmpty ? In(LandingPhase.Closing) : Asks ? In(LandingPhase.Asking) : Seeing(0)),
         LandingPhase.Asking => OrStop(answer, () => new LandingRun(this) { Known = answer.Rows, Wanted = answer.Rows }.Seeing(0)),
-        LandingPhase.Seeing => Seen(LandingName.Place, answer.Holds).Seeing(At + 1),
+        LandingPhase.Seeing => OrStop(answer, () => Seen(LandingName.Place, answer.Holds).Seeing(At + 1)),
         LandingPhase.Telling => OrStop(answer, () => Told(answer.Rows)),
-        LandingPhase.SeeingAgain => Seen(LandingName.Place, answer.Holds).SeeingAgain(At + 1),
+        LandingPhase.SeeingAgain => OrStop(answer, () => Seen(LandingName.Place, answer.Holds).SeeingAgain(At + 1)),
         LandingPhase.Correcting => OrStop(answer, () => In(answer.Rows.SequenceEqual(Wanted) ? LandingPhase.Closing : LandingPhase.Stopped)),
         LandingPhase.Closing => answer.Said == LandingSaid.CheckedOut ? In(LandingPhase.Asking) : OrStop(answer, () => In(LandingPhase.Over)),
         _ => throw new UnreachableException(),
@@ -166,14 +168,12 @@ internal sealed class LandingRun
 
     /// <summary>In a phase that is at no path, or goes on at this one, with what such a phase doesn't need forgotten.</summary>
     private LandingRun In(LandingPhase phase) => phase is LandingPhase.Checking or LandingPhase.Restoring or LandingPhase.Keeping or LandingPhase.Deleting
-        ? new(this) { Phase = phase } : new(this) { Phase = phase, At = 0, Name = default, Tries = 0, Found = phase is LandingPhase.Telling ? Found : Unseen };
-
-    private ImmutableArray<LandingFound> Unseen => [.. Enumerable.Repeat(default(LandingFound), Shape.Paths.Length)];
+        ? new(this) { Phase = phase } : new(this) { Phase = phase, At = 0, Name = default, Tries = 0, Found = phase is LandingPhase.Telling ? Found : Shape.Unseen };
 
     private LandingRun OrStop(LandingAnswer answer, Func<LandingRun> next) => answer.Said == LandingSaid.Done ? next() : In(LandingPhase.Stopped);
 
     /// <summary>Whether a file could not be moved though nothing stands in its way.</summary>
-    private static bool IsBarred(LandingAnswer answer) => answer.Said is LandingSaid.Held or LandingSaid.Refused;
+    private static bool IsBarred(LandingAnswer answer) => answer.Said is LandingSaid.Held or LandingSaid.Refused or LandingSaid.Away;
 
     private ImmutableArray<bool> All => [.. Backs.Select(_ => true)];
 
@@ -192,18 +192,10 @@ internal sealed class LandingRun
     private LandingRun Seen(LandingName name, LandingHolds holds) =>
         new(this) { Found = Found.SetItem(At, Found[At].With(name, holds is LandingHolds.Unread && name is LandingName.Staged ? LandingHolds.After : holds)) };
 
-    /// <summary>Units whose rows the server did not lower are left. Where it has a change pending on one, which a hash can't
-    /// show, they are too, and told of again once they are seen.</summary>
-    private LandingRun Lowered(LandingSaid said)
+    private LandingRun Lowered()
     {
-        if (said is not (LandingSaid.Done or LandingSaid.CheckedOut or LandingSaid.Refused))
-        {
-            return In(LandingPhase.Stopped);
-        }
         ImmutableArray<RowStands> lowered = [.. Shape.Rows.Zip(Known, (row, known) => IsLowered(row) ? RowStands.Gone : known)];
-        LandingRun run = said == LandingSaid.Refused ? this : new(this) { Known = lowered, Wanted = lowered, Asks = Asks || said == LandingSaid.CheckedOut };
-        ImmutableArray<bool> left = [.. Backs.Select((_, unit) => said != LandingSaid.Done && Shape.Rows.Any(row => IsLowered(row) && UnitOf(row) == unit))];
-        return run.Without(left).OrCleaned(claims => claims.In(LandingPhase.Claiming));
+        return new LandingRun(this) { Known = lowered, Wanted = lowered }.OrCleaned(run => run.In(LandingPhase.Claiming));
     }
 
     private LandingRun Clearing(int from) => Going(from) is { } unit ? Clearing(Shape.FirstOf(unit), unit) : In(LandingPhase.Flushing);
@@ -292,7 +284,7 @@ internal sealed class LandingRun
         return Settled(unit);
     }
 
-    private LandingRun Cleaned() => new LandingRun(this) { Found = Unseen }.Cleaning(0, default);
+    private LandingRun Cleaned() => new LandingRun(this) { Found = Shape.Unseen }.Cleaning(0, default);
 
     /// <summary>The next of a path's own files there may be; what was never another program's, as it wasn't whole, goes unread.</summary>
     private LandingRun Cleaning(int at, LandingName name)
@@ -321,7 +313,7 @@ internal sealed class LandingRun
     {
         for (int at = from; at < Shape.Paths.Length; at++)
         {
-            if (Shape.Rows.Any(row => row.From == at || row.To == at))
+            if (Shape.RowsAt(at).Any(row => !IsAsItWas(row)))
             {
                 return new(this) { Phase = LandingPhase.Seeing, At = at };
             }
@@ -329,6 +321,9 @@ internal sealed class LandingRun
         LandingRun wants = new(this) { Wanted = [.. Shape.Rows.Select((row, at) => LandingTeller.Wanted(row, Known[at], Found, WentBack(row), Untouched[UnitOf(row)]))] };
         return wants.In(wants.Wanted.SequenceEqual(Known) ? LandingPhase.Closing : LandingPhase.Telling);
     }
+
+    /// <summary>Whether nothing was done to a row's unit, nor the server told or asked of it, so that there is nothing to tell.</summary>
+    private bool IsAsItWas(int row) => !Asks && Untouched[UnitOf(Shape.Rows[row])] && Known[row] == (Shape.Rows[row].From is null ? RowStands.Gone : RowStands.From);
 
     private bool WentBack(LandingRow row) => Backs[UnitOf(row)];
 
@@ -344,7 +339,7 @@ internal sealed class LandingRun
     {
         for (int at = from; at < Shape.Paths.Length; at++)
         {
-            if (Shape.Rows.Where((_, row) => IsRaised(row) && PathOf(row) == at).Any())
+            if (Shape.RowsAt(at).Any(row => IsRaised(row) && PathOf(row) == at))
             {
                 return new(this) { Phase = LandingPhase.SeeingAgain, At = at };
             }
