@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using System.Text;
 using Passenger.Core;
@@ -215,6 +216,31 @@ public sealed class WorkspaceOperationsTests
         await rig.LandAsync();
     }
 
+    /// <summary>A file that is checked out, which says when it is asked for.</summary>
+    /// <param name="before">Is called as each look at the journal begins.</param>
+    /// <param name="within">Is called as the journal is read.</param>
+    private sealed class Asked(EditedPath file, Action before, Action within) : IReadOnlyList<EditedPath>
+    {
+        public int Count
+        {
+            get
+            {
+                before();
+                return 1;
+            }
+        }
+
+        public EditedPath this[int index] => file;
+
+        public IEnumerator<EditedPath> GetEnumerator()
+        {
+            within();
+            yield return file;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     /// <param name="isOver">Whether the landing goes on to its end before the checkout looks again.</param>
     [Theory]
     [InlineData(false)]
@@ -226,13 +252,24 @@ public sealed class WorkspaceOperationsTests
         WorkspaceOperations others = await rig.OpenAsync(server: server);
         // Changed again by the time it is looked at: the landing wasn't over as the checkout was asked for, so its text is of it.
         others.Hashes = _ => LandingRig.HashOf("changed since");
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Asked asked = new(Edited(rig, "a"), () =>
+        {
+            if (isOver && looked.Task.IsCompleted)
+            {
+                // A count can't be awaited.
+                Blocking.Until(ended.Task);
+            }
+        }, () => looked.TrySetResult());
         Task<IReadOnlyList<EditedPath>>? edits = null;
         bool isEarly = false;
         operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
         {
             if (run.Phase == LandingPhase.Clearing)
             {
-                edits ??= others.EditAsync([Edited(rig, "a")], Cancel);
+                edits ??= others.EditAsync(asked, Cancel);
+                await Task.WhenAny(looked.Task, edits);
             }
             isEarly |= run.Phase <= LandingPhase.Deciding && edits?.IsCompleted == true;
             if (!isOver && run.Phase > LandingPhase.Deciding)
@@ -243,6 +280,7 @@ public sealed class WorkspaceOperationsTests
             return await act();
         });
         LandingReport report = await rig.GetAsync(operations, server);
+        ended.SetResult();
         Assert.Equal(2, report.Landed.Count);
         Assert.Equal(rig.Server.Latest, Assert.Single(await edits!).Version);
         Assert.False(isEarly, "A file was checked out as it was being replaced");

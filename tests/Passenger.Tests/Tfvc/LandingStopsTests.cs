@@ -162,12 +162,17 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A program that opened the file before it was replaced writes into it after any step: as long as nothing came
-    /// in its place, the file stands there as written and the item is left; later, what was written is kept, unless the file
-    /// was deleted before, when Linux and macOS let a program write into nothing.</summary>
-    [Fact]
-    public async Task What_a_program_writes_into_a_file_it_has_open_is_never_lost()
+    /// <summary>A program that opened the file before it was replaced writes into it after any step, or once all of them are
+    /// done: as long as nothing came in its place, the file stands there as written and the item is left; later, what was
+    /// written is kept, unless the file was deleted before, when Linux and macOS let a program write into nothing.</summary>
+    /// <param name="isHeld">Whether no file that is open to be written is deleted, as on Windows: the next operation does, once
+    /// it is closed.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_program_writes_into_a_file_it_has_open_is_never_lost(bool isHeld)
     {
+        Assert.SkipWhen(!isHeld && OperatingSystem.IsWindows(), "Windows deletes no file that is open to be written");
         bool isOver = false;
         List<string> ends = [];
         for (int at = 0; !isOver; at++)
@@ -179,24 +184,33 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             File.SetAttributes(path, FileAttributes.Normal);
             await using FileStream open = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
             FileNumber? number = FileIdentity.At(path);
-            (int step, LandingPhase? phase, bool isThere) = (0, null, false);
+            (int step, LandingPhase? phase, bool isThere, bool isClosed) = (0, null, false, false);
+            void Writes()
+            {
+                isThere = Directory.GetFiles(rig.Folder).Any(file => FileIdentity.At(file) == number);
+                open.SetLength(0);
+                open.Write("a person's"u8);
+            }
             WorkspaceOperations operations = await rig.OpenAsync(server: server);
             operations.MostWaiting = TimeSpan.Zero;
-            operations.Through = hands => new Hands(hands, (run, _, act) =>
+            operations.Through = hands => new Hands(hands, (run, what, act) =>
             {
-                if (step++ == at)
+                if (step++ == at && !isClosed)
                 {
                     phase = run.Phase;
-                    isThere = Directory.GetFiles(rig.Folder).Any(file => FileIdentity.At(file) == number);
-                    open.SetLength(0);
-                    open.Write("a person's"u8);
+                    Writes();
                 }
-                return act();
+                return isHeld && !isClosed && what.Verb == LandingVerb.Delete && FileIdentity.At(Path.Join(rig.Folder, DiskGround.NameOf(((LandingBatch)hands).Stage.Id, what.Path, what.Name))) == number
+                    ? ValueTask.FromResult(new LandingAnswer(LandingSaid.Held)) : act();
             });
             LandingReport report = await rig.GetAsync(operations, server, after);
             isOver = phase is null;
-            // Windows deletes no file that is open to be written: the next operation does, once it is closed.
+            if (isOver)
+            {
+                Writes();
+            }
             open.Dispose();
+            isClosed = true;
             await (await operations.BeginAsync(Cancel)).DisposeAsync();
             bool isLeft = phase <= LandingPhase.Proving;
             Assert.Null(report.Ended);
@@ -206,7 +220,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             rig.CheckSettled();
             ends.Add(isLeft ? "left" : isThere ? "kept" : "gone");
         }
-        Assert.Equal(OperatingSystem.IsWindows() ? ["left", "kept"] : ["left", "kept", "gone"], ends.Distinct());
+        Assert.Equal(isHeld ? ["left", "kept"] : ["left", "kept", "gone"], ends.Distinct());
     }
 
     /// <summary>The next operation, or the one after where a loss was still to come.</summary>
