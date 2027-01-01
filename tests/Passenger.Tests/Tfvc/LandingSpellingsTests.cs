@@ -292,12 +292,15 @@ public sealed class LandingSpellingsTests
     /// <summary>Two items may both be told to be at what is one place on the disk, as one came where the person had deleted
     /// the other. The one that is there is kept up, and the other is told of as soon as it goes.</summary>
     /// <param name="isFirst">Whether the first is there again after the second was.</param>
+    /// <param name="doBothGo">Whether the server deletes both at the end, and not only the one that isn't there.</param>
     [Theory]
-    [InlineData(One, Two, false)]
-    [InlineData(Two, One, false)]
-    [InlineData(One, Two, true)]
-    [InlineData(Two, One, true)]
-    public async Task Of_two_items_told_to_be_at_one_place_the_one_that_is_there_is_kept_up(string first, string second, bool isFirst)
+    [InlineData(One, Two, false, false)]
+    [InlineData(Two, One, false, false)]
+    [InlineData(One, Two, true, false)]
+    [InlineData(Two, One, true, false)]
+    [InlineData(One, Two, false, true)]
+    [InlineData(One, Two, true, true)]
+    public async Task Of_two_items_told_to_be_at_one_place_the_one_that_is_there_is_kept_up(string first, string second, bool isFirst, bool doBothGo)
     {
         await using LandingRig rig = new(Put(first, "1"), Put("b", "b1"));
         rig.Server.Commit("Another", Put(second, "other"));
@@ -331,6 +334,13 @@ public sealed class LandingSpellingsTests
         (string here, string gone) = isFirst ? (first, second) : (second, first);
         Assert.Equal(isOne ? ["$/Shop/" + gone] : [], (await Gets(Put(here, "here"), Put(gone, "gone"))).Select(left => left.Landing.To!.Item));
         Assert.Equal("here", File.ReadAllText(At(here)));
+        if (doBothGo)
+        {
+            Assert.Empty(await Gets(StandInChange.Delete("$/Shop/" + here), StandInChange.Delete("$/Shop/" + gone)));
+            Assert.Equal((false, false), (File.Exists(At(here)), File.Exists(At(gone))));
+            rig.CheckSettled();
+            return;
+        }
         // With the file deleted neither is there, and either may come.
         Deletes(here);
         Assert.Equal(isOne ? 1 : 0, (await Gets(Put(here, here), Put(gone, gone))).Count);
