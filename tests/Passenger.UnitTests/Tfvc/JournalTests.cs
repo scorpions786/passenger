@@ -20,8 +20,9 @@ public sealed class JournalTests : IDisposable
     private string At(string name) => Path.Join(root, name);
 
     /// <summary>The version the journal tells of a file: 0 where it says there is none, null where it says nothing.</summary>
-    private int? Told(JournalState state, string name, params string[] waitedFor) =>
-        state.Tells(At(name), new HashSet<string>(waitedFor), out JournalTold? stands) ? stands?.At.Version ?? 0 : null;
+    /// <param name="since">Batches done only after the server was last read.</param>
+    private int? Told(JournalState state, string name, params string[] since) =>
+        state.Tells(At(name), state.Batches.Where(batch => batch.Last == LandingLine.Done).Select(batch => batch.Id).Except(since).ToHashSet()) is { } told ? told.At?.Version ?? 0 : null;
 
     private static Md5 Hash(byte of) => Md5.Of([.. Enumerable.Repeat(of, Md5.Length)]);
 

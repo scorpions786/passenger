@@ -22,11 +22,15 @@ public sealed class Mappings
                 : new Folder(f.ServerItem, LocalPaths.Real(f.Local!), Path.TrimEndingDirectorySeparator(f.Local!), f.Depth == RecursionType.OneLevel))];
         named = new HashSet<string>(this.folders.Select(f => f.Server), ServerPaths.Comparer);
         string[] mapped = [.. this.folders.Select(f => f.Here).OfType<string>()];
+        Mapped = new LandingTops(mapped);
         Tops = [.. mapped.Where(m => !mapped.Any(other => PathNames.IsUnder(m, other))).Distinct(PathNames.Comparer)];
     }
 
     /// <summary>The folders on this machine the workspace has, none of them inside another.</summary>
     public IReadOnlyList<string> Tops { get; }
+
+    /// <summary>All of them, those inside others too.</summary>
+    internal LandingTops Mapped { get; }
 
     /// <summary>The server's item a file or folder is, there or not; null for one the workspace doesn't map or keeps off,
     /// and for a name no server takes.</summary>

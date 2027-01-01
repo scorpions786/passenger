@@ -211,49 +211,6 @@ public sealed class LandingServerTests
         await rig.LandAsync(version);
     }
 
-    /// <summary>Visual Studio has a file checked out, or renamed, that this was to take back to an older version, before the
-    /// server is asked of it, between that and its being told, or after.</summary>
-    [Theory]
-    [InlineData(nameof(LandingPhase.Staging), false)]
-    [InlineData(nameof(LandingPhase.Staging), true)]
-    [InlineData(nameof(LandingPhase.Lowering), false)]
-    [InlineData(nameof(LandingPhase.Lowering), true)]
-    [InlineData("between", false)]
-    [InlineData("between", true)]
-    public async Task What_another_client_has_checked_out_keeps_its_version_and_its_text(string when, bool isRenamed)
-    {
-        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
-        int before = rig.Server.Latest;
-        int after = rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
-        await rig.LandAsync(after);
-        TfvcServer server = await rig.ConnectAsync();
-        WorkspaceOperations operations = await rig.OpenAsync(server: server);
-        void Pends() => rig.Workspace.Pend(isRenamed ? Rename("a", "z") : Put("a", "the other's"));
-        operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
-        {
-            if (run.Phase.ToString() == when)
-            {
-                Pends();
-            }
-            if (when != "between" || run.Phase != LandingPhase.Lowering)
-            {
-                return await act();
-            }
-            using StandInHeldAnswer asked = rig.Server.Hold("UpdateLocalVersion");
-            ValueTask<LandingAnswer> lowers = act();
-            await asked.Reached;
-            Pends();
-            asked.Dispose();
-            return await lowers;
-        });
-        LandingReport report = await rig.GetAsync(operations, server, before);
-        Assert.Null(report.Ended);
-        Assert.Equal(["a CheckedOut"], report.Left.Select(left => $"{Path.GetFileName(left.Landing.From!.Local)} {left.Why}"));
-        Assert.Equal(("a2", "b1"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
-        Assert.Equal([("$/Shop/a", after), ("$/Shop/b", before)], rig.Workspace.Held.Where(held => held.ServerPath != TfvcRig.Project).Select(held => (held.ServerPath, held.Version)));
-        rig.CheckSettled();
-    }
-
     /// <summary>The server took the files for gone, and then fails to answer what is asked next: it isn't left at that.</summary>
     [Fact]
     public async Task A_question_refused_after_the_server_was_told_leaves_it_to_the_next_operation()

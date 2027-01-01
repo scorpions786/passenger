@@ -24,6 +24,7 @@ internal static unsafe partial class UnixFileMetadata
     private const uint WantedStatus = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;
     private const uint WantedInode = 0x100;
     private const uint WantedType = 0x1;
+    private const uint WantedBirth = 0x800;
     private const int TypeBits = 0xF000;
     private const int RegularFile = 0x8000;
 
@@ -64,16 +65,17 @@ internal static unsafe partial class UnixFileMetadata
         return new UnixFile(*(uint*)(status + 16), *(uint*)(status + 20), *(ushort*)(status + 6)) { Inode = *(ulong*)(status + 8) };
     }
 
-    /// <summary>The device and inode of what stands at a path, a link itself and not what it leads to; null where nothing
-    /// does, on Windows, and on a Linux whose C library has no statx.</summary>
-    public static (ulong Device, ulong Inode)? NumberOf(string path)
+    /// <summary>The device and inode of what stands at a path; null where nothing does, on Windows, and on a Linux whose C
+    /// library has no statx.</summary>
+    /// <param name="follows">Whether of what a link leads to, not of the link itself.</param>
+    public static (ulong Device, ulong Inode)? NumberOf(string path, bool follows = false)
     {
         byte* status = stackalloc byte[256];
         if (OperatingSystem.IsLinux())
         {
             try
             {
-                return StatX(AtWorkingFolder, path, NoFollow, WantedInode, status) == 0 && (*(uint*)status & WantedInode) != 0
+                return StatX(AtWorkingFolder, path, follows ? 0 : NoFollow, WantedInode, status) == 0 && (*(uint*)status & WantedInode) != 0
                     ? ((ulong)*(uint*)(status + 136) << 32 | *(uint*)(status + 140), *(ulong*)(status + 32)) : null;
             }
             catch (EntryPointNotFoundException)
@@ -85,8 +87,34 @@ internal static unsafe partial class UnixFileMetadata
         {
             return null;
         }
-        int read = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? MacStatusX64(path, status) : MacStatus(path, status);
+        int read = (RuntimeInformation.ProcessArchitecture == Architecture.X64, follows) switch
+        {
+            (true, false) => MacStatusX64(path, status),
+            (true, true) => MacFollowedStatusX64(path, status),
+            (false, false) => MacStatus(path, status),
+            (false, true) => MacFollowedStatus(path, status),
+        };
         return read == 0 ? (*(uint*)status, *(ulong*)(status + 8)) : null;
+    }
+
+    /// <summary>When what stands at a path on Linux was made, to .NET's ten millionths of a second, as .NET itself answers the
+    /// last write there; null where the file system doesn't keep it or nothing is there, and on any other system.</summary>
+    public static DateTime? BornAt(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+        byte* status = stackalloc byte[256];
+        try
+        {
+            return StatX(AtWorkingFolder, path, NoFollow, WantedBirth, status) == 0 && (*(uint*)status & WantedBirth) != 0
+                ? DateTime.UnixEpoch.AddSeconds(*(long*)(status + 80)).AddTicks(*(uint*)(status + 88) / TimeSpan.NanosecondsPerTick) : null;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The type bits (S_IFMT's) of what a path names, links followed, read without opening it; null where nothing

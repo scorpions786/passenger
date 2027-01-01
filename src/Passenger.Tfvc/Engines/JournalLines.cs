@@ -66,6 +66,9 @@ internal sealed record JournalPath(string At, int Unit, int Home)
     /// <summary>The very file that stood there as its batch was staged.</summary>
     public JournalStamp? Had { get; init; }
 
+    /// <summary>When that file was made: a disk may give its number to another once it is gone, as to a copy put back.</summary>
+    public DateTime? Born { get; init; }
+
     /// <summary>The file that is to stand there.</summary>
     public JournalAfter? After { get; init; }
 

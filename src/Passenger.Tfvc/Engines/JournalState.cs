@@ -7,7 +7,8 @@ namespace Passenger.Tfvc;
 internal sealed record JournalBatch(StageLine Stage)
 {
     private LandingShape? shape;
-    private HashSet<string>? names;
+    private Dictionary<string, int>? places;
+    private HashSet<int>? spoken;
 
     public string Id => Stage.Id;
 
@@ -17,6 +18,9 @@ internal sealed record JournalBatch(StageLine Stage)
 
     /// <summary>The units left before the claim, or gone back since.</summary>
     public ImmutableArray<bool> Backs { get; private init; } = [.. new bool[Stage.Paths.IsEmpty ? 0 : Stage.Paths[^1].Unit + 1]];
+
+    /// <summary>Which of them were left before anything was done to a file of theirs: all, until it claims.</summary>
+    public ImmutableArray<bool> Unbegun { get; private init; } = [.. Enumerable.Repeat(true, Stage.Paths.IsEmpty ? 0 : Stage.Paths[^1].Unit + 1)];
 
     public ImmutableArray<JournalBrought> Brought { get; private init; } = [];
 
@@ -32,12 +36,15 @@ internal sealed record JournalBatch(StageLine Stage)
         [.. Paths.Select(path => new LandingPath(path.Unit, path.Before is not null, path.After is not null && !path.Stands, path.Before is not { IsServers: false }))],
         [.. Stage.Rows.Select(row => new LandingRow(row.From?.Path, row.To?.Path, row.Lowers))]);
 
-    /// <summary>Whether a path is one of its, asked before anything is looked for in it: a person may check out a hundred
-    /// thousand files at once, and nobody writes to the journal meanwhile.</summary>
-    public bool Has(string path) => (names ??= new(Paths.SelectMany(one => (IEnumerable<string?>)[one.At, one.Was]).OfType<string>(), PathNames.Comparer)).Contains(path);
+    /// <summary>Which of its paths one is, found without going through them: a person may check out the hundred thousand files
+    /// of one unit at once, and nobody writes to the journal meanwhile.</summary>
+    public int? IndexOf(string path) => (places ??= Paths.Index().DistinctBy(one => one.Item.At, PathNames.Comparer).ToDictionary(one => one.Item.At, one => one.Index, PathNames.Comparer)).TryGetValue(path, out int at) ? at : null;
 
     /// <summary>Whether it is changing a path, or its process ended as it was.</summary>
-    public bool Claims(string path) => Last == LandingLine.Claim && Has(path) && Paths.Any(one => !Backs[one.Unit] && (PathNames.Same(one.At, path) || (one.Was is { } was && PathNames.Same(was, path))));
+    public bool Claims(string path) => Last == LandingLine.Claim && IndexOf(path) is { } at && !Backs[Paths[at].Unit];
+
+    /// <summary>Whether it still has anything to say of a unit's items.</summary>
+    public bool SpeaksOf(int unit) => (spoken ??= [.. Stage.Rows.Select(UnitOf)]).Contains(unit);
 
     /// <summary>It with one more of its lines; null where that can't come next.</summary>
     public JournalBatch? With(BatchLine line) => line switch
@@ -45,12 +52,18 @@ internal sealed record JournalBatch(StageLine Stage)
         ClaimLine claim when Last == LandingLine.Stage => Claimed(claim, Stage),
         ClaimLine claim when Last == LandingLine.Done => Claimed(claim, Stage with { Rows = [.. Stage.Rows.Where(row => !claim.Left.Contains(UnitOf(row)))] }),
         LandedLine landed when Last == LandingLine.Claim => this with { Last = LandingLine.Landed, Backs = Without(landed.Backs), Lines = Lines.Add(line) },
-        DoneLine done when Last != LandingLine.Claim => this with { Last = LandingLine.Done, Litter = done.Litter, Lines = Lines[^1] is DoneLine ? Lines.SetItem(Lines.Length - 1, line) : Lines.Add(line) },
+        DoneLine done when Last != LandingLine.Claim => this with
+        {
+            // One that never claimed did nothing to any file.
+            Last = LandingLine.Done, Backs = Last == LandingLine.Stage ? Unbegun : Backs, Litter = done.Litter,
+            Lines = Lines[^1] is DoneLine ? Lines.SetItem(Lines.Length - 1, line) : Lines.Add(line),
+        },
         _ => null,
     };
 
     /// <summary>What a path is to hold, by what the server said or what was brought; null where that isn't known.</summary>
-    public Md5? HashOf(JournalHad had) => Paths[had.Path].After?.Hash ?? Brought.FirstOrDefault(one => one.Path == had.Path).Hash;
+    public Md5? HashOf(JournalHad had) => Paths[had.Path].After?.Hash
+        ?? (Sorted.FirstAtOrAfter(Brought.AsSpan(), one => one.Path, had.Path) is int at && at < Brought.Length && Brought[at].Path == had.Path ? Brought[at].Hash : null);
 
     public int UnitOf(JournalRow row) => Paths[(row.From ?? row.To)!.Path].Unit;
 
@@ -58,16 +71,28 @@ internal sealed record JournalBatch(StageLine Stage)
     /// they were done with.</summary>
     private JournalBatch Claimed(ClaimLine claim, StageLine stage) => this with
     {
-        Stage = stage, shape = null, Last = LandingLine.Claim, Backs = Without(claim.Left), Brought = claim.Brought, Litter = [], Lines = [stage, claim],
+        Stage = stage, shape = null, spoken = null, Last = LandingLine.Claim, Backs = Without(claim.Left), Unbegun = [.. Backs.Select((_, unit) => claim.Left.Contains(unit))],
+        Brought = claim.Brought, Litter = [], Lines = [stage, claim],
     };
 
     private ImmutableArray<bool> Without(ImmutableArray<int> units) => [.. Backs.Select((back, unit) => back || units.Contains(unit))];
 }
 
-/// <summary>An item that a batch left at a path.</summary>
+/// <summary>What a batch the server wasn't told of left at a path.</summary>
+/// <param name="At">The item's version there; null where it took the item away.</param>
 /// <param name="Hash">What its file holds, where that is known.</param>
-/// <param name="Other">The batch's other version of it, and <paramref name="OtherHash"/> what that holds.</param>
-internal sealed record JournalTold(int ItemId, JournalHad At, Md5? Hash, int? Other, Md5? OtherHash);
+/// <param name="Known">What else the batch knows an item at that path by: its other version, or the item that stood there
+/// before. Who says one of those may have read it before the batch.</param>
+internal sealed record JournalTold(string Batch, int ItemId, JournalHad? At, Md5? Hash, ImmutableArray<(int ItemId, int Version, Md5? Hash)> Known)
+{
+    /// <summary>Whether who checks a file out knows better: where another client was at it since, which shows by its text.
+    /// Text nobody knows is taken for what the batch left, changed.</summary>
+    public bool IsOlderThan(EditedPath read, Md5? holds) =>
+        !Is(read) && holds is not null && holds != Hash && (At is null || Hash is not null)
+            && Known.All(one => (one.ItemId, one.Version) != (read.ItemId, read.Version) || one.Hash == holds);
+
+    public bool Is(EditedPath read) => At is { } at && (ItemId, at.Version) == (read.ItemId, read.Version);
+}
 
 /// <summary>What a journal's lines come to: the batches under way or left, and the files checked out. Every process of
 /// Passenger's that reads the same lines comes to the same.</summary>
@@ -98,49 +123,47 @@ internal sealed record JournalState
         bool[] edited = new bool[batch.Backs.Length];
         foreach (JournalPath path in Edits.IsEmpty ? [] : batch.Paths)
         {
-            edited[path.Unit] |= Edits.ContainsKey(path.At) || (path.Was is { } was && Edits.ContainsKey(was));
+            edited[path.Unit] |= Edits.ContainsKey(path.At);
         }
         return [.. edited];
     }
 
-    /// <summary>Whether the batches not yet settled know better than an earlier reading of the server what the workspace has
-    /// at a path: what one of them landed there, or found as it was staged and left, or nothing where it took the item away.</summary>
-    /// <param name="waitedFor">Batches settled only now, for who waited until they were.</param>
-    public bool Tells(string path, IReadOnlySet<string> waitedFor, out JournalTold? stands)
+    /// <summary>The units a file checked out kept a batch from, so that the server has them as they are.</summary>
+    public ImmutableArray<bool> KeptFrom(JournalBatch batch) => [.. batch.Unbegun.Zip(EditedIn(batch), (unbegun, edited) => unbegun && edited)];
+
+    /// <summary>What the batches that weren't over as the server was last read know better than that reading of a path: what
+    /// one of them landed there, or found as it was staged and left, or that it took the item away. Null where none does.</summary>
+    /// <param name="over">The batches that were over by then.</param>
+    public JournalTold? Tells(string path, IReadOnlySet<string> over)
     {
-        stands = null;
-        foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Claim && batch.Has(path)))
+        foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Claim))
         {
-            bool isTold = batch.Last == LandingLine.Done && !waitedFor.Contains(batch.Id);
-            if (batch.Paths.Any(one => PathNames.Same(one.At, path) && (isTold || !batch.Stage.Rows.Any(row => batch.UnitOf(row) == one.Unit))))
-            {
-                // The server heard of it, and what an older batch says is over.
-                return false;
-            }
-            if (isTold)
+            if (batch.IndexOf(path) is not { } at)
             {
                 continue;
             }
-            bool isGone = false;
-            foreach (JournalRow row in batch.Stage.Rows)
+            int unit = batch.Paths[at].Unit;
+            if (over.Contains(batch.Id) || !batch.SpeaksOf(unit))
             {
-                bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[batch.UnitOf(row)];
-                if ((isLeft ? row.From : row.To) is { } had && PathNames.Same(batch.Paths[had.Path].At, path))
-                {
-                    Md5? before = row.From is { } was ? batch.Paths[was.Path].Before?.Hash : null;
-                    Md5? after = row.To is { } goes ? batch.HashOf(goes) : null;
-                    stands = isLeft ? new JournalTold(row.ItemId, had, before ?? (row.From == row.To || batch.Paths[had.Path].Stands ? after : null), row.To?.Version, after)
-                        : new JournalTold(row.ItemId, had, after, row.From?.Version, before);
-                    return true;
-                }
-                isGone |= !isLeft && row.From is { } from && PathNames.Same(batch.Paths[from.Path].At, path);
+                // The server heard of it, and what an older batch says is over.
+                return null;
             }
-            if (isGone)
+            JournalRow[] rows = [.. batch.Shape.RowsAt(at).Select(row => batch.Stage.Rows[row])];
+            bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[unit];
+            JournalRow? was = rows.FirstOrDefault(row => row.From?.Path == at);
+            if (rows.FirstOrDefault(row => (isLeft ? row.From : row.To)?.Path == at) is { } stands)
             {
-                return true;
+                Md5? before = stands.From is { } from ? batch.Paths[from.Path].Before?.Hash : null;
+                Md5? after = stands.To is { } to ? batch.HashOf(to) : null;
+                return isLeft ? new JournalTold(batch.Id, stands.ItemId, stands.From, before ?? (stands.From == stands.To || batch.Paths[at].Stands ? after : null), stands.To is { } other ? [(stands.ItemId, other.Version, after)] : [])
+                    : new JournalTold(batch.Id, stands.ItemId, stands.To, after, [.. ((JournalRow?[])[was, stands]).Where(row => row?.From is not null).Select(row => (row!.ItemId, row.From!.Version, batch.Paths[row.From.Path].Before?.Hash))]);
+            }
+            if (!isLeft && was is { From: { } left })
+            {
+                return new JournalTold(batch.Id, was.ItemId, null, null, [(was.ItemId, left.Version, batch.Paths[at].Before?.Hash)]);
             }
         }
-        return false;
+        return null;
     }
 
     /// <summary>The lines that say what this is, for a journal begun anew.</summary>

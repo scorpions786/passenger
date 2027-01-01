@@ -33,6 +33,9 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     /// <summary>What stands between a batch's decisions and its hands, for a test that stops it there.</summary>
     internal Func<ILandingHands, ILandingHands> Through { get; set; } = hands => hands;
 
+    /// <summary>What reads a file that is checked out, for a test that does something else meanwhile.</summary>
+    internal Func<string, Md5?> Hashes { get; set; } = HashOf;
+
     /// <summary>How many files and bytes a batch holds.</summary>
     internal int MostFiles { get; set; } = 400;
 
@@ -87,45 +90,49 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
 
     /// <summary>Notes that the person checks files out, so that no operation replaces them, and answers which version each
     /// was made from: one just landed may be newer than the workspace's last reading says, and one whose item was just moved
-    /// or taken away is the workspace's no more and not answered. Waits for a file that is being replaced, and settles it
-    /// itself where the process that did it ended.</summary>
+    /// or taken away is the workspace's no more and not answered. One checked out already stays as it was noted. Waits for a
+    /// file that is being replaced, and settles it itself where the process that did it ended.</summary>
     public async Task<IReadOnlyList<EditedPath>> EditAsync(IReadOnlyList<EditedPath> files, CancellationToken cancel)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        HashSet<string> waitedFor = [];
-        Dictionary<string, Md5?> holds = new(PathNames.Comparer);
+        HashSet<string>? over = null;
+        Dictionary<string, (string Batch, Md5? Hash)> holds = new(PathNames.Comparer);
         while (true)
         {
             List<EditedPath> edited = [];
-            List<string> unread = [];
+            List<(string At, string Batch)> unread = [];
             bool isClaimed = false;
             journal.Write(state =>
             {
-                string[] claims = [.. files.Select(file => state.ClaimOf(file.At)?.Id).OfType<string>()];
-                waitedFor.UnionWith(claims);
-                isClaimed = claims.Length > 0;
-                if (isClaimed)
-                {
-                    return null;
-                }
+                // What ends from now on, the reading the files come from can't have known.
+                over ??= [.. state.Batches.Select(batch => batch.Id)];
+                over.ExceptWith(state.Batches.Where(batch => batch.Last != LandingLine.Done).Select(batch => batch.Id));
+                isClaimed = files.Any(file => state.ClaimOf(file.At) is not null);
                 List<EditedPath> added = [];
-                foreach (EditedPath file in files)
+                foreach (EditedPath file in isClaimed ? [] : files)
                 {
-                    if (!state.Tells(file.At, waitedFor, out JournalTold? told))
+                    JournalTold? told = null;
+                    EditedPath? made = null;
+                    if (state.Edits.GetValueOrDefault(file.At) is { } had)
                     {
-                        // One checked out already, as another window of the same reading did.
-                        EditedPath? had = state.Edits.GetValueOrDefault(file.At) is { } one && one.ItemId == file.ItemId && one.Version >= file.Version ? one : null;
-                        edited.Add(had ?? file);
-                        added.AddRange(had is null ? [file] : []);
+                        edited.Add(had);
                     }
-                    else if (told is not null && told.At.Version != file.Version && told.ItemId == file.ItemId && !holds.ContainsKey(file.At))
+                    else if ((told = state.Tells(file.At, over)) is not null && file.ItemId != 0 && !told.Is(file) && !(holds.TryGetValue(file.At, out (string Batch, Md5?) read) && read.Batch == told.Batch))
                     {
-                        unread.Add(file.At);
+                        unread.Add((file.At, told.Batch));
                     }
-                    else if (told is not null)
+                    else if (told is null || told.IsOlderThan(file, holds.GetValueOrDefault(file.At).Hash))
                     {
-                        edited.Add(IsLater(file, told, holds.GetValueOrDefault(file.At)) ? file : file with { Item = told.At.Item, ItemId = told.ItemId, Version = told.At.Version, Hash = told.Hash });
-                        added.Add(edited[^1]);
+                        made = file;
+                    }
+                    else if (told.At is { } at)
+                    {
+                        made = file with { Item = at.Item, ItemId = told.ItemId, Version = at.Version, Hash = told.Hash };
+                    }
+                    if (made is not null)
+                    {
+                        edited.Add(made);
+                        added.Add(made);
                     }
                 }
                 return unread.Count > 0 || added.Count == 0 ? null : new EditLine([.. added]);
@@ -137,7 +144,7 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
             if (!isClaimed)
             {
                 // Read with nobody waiting for the journal meanwhile.
-                unread.ForEach(file => holds[file] = HashOf(file));
+                unread.ForEach(file => holds[file.At] = (file.Batch, Hashes(file.At)));
                 continue;
             }
             holds.Clear();
@@ -149,11 +156,6 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
             await Task.Delay(BetweenLooks, cancel).ConfigureAwait(false);
         }
     }
-
-    /// <summary>Whether who checks a file out knows better than a batch the server wasn't told of: where another client was at
-    /// it since, which shows by its text. Text nobody knows is taken for what the batch left, changed.</summary>
-    private static bool IsLater(EditedPath read, JournalTold told, Md5? holds) =>
-        read.ItemId == told.ItemId && read.Version != told.At.Version && holds is not null && told.Hash is not null && holds != told.Hash && (read.Version != told.Other || holds == told.OtherHash);
 
     private static Md5? HashOf(string path)
     {

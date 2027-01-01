@@ -368,7 +368,13 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             {
                 return $"  another program leaves {name}, which is checked out";
             }
-            switch (open is not null && random.Next(2) == 0 ? 2 : random.Next(5))
+            int act = open is not null && random.Next(2) == 0 ? 2 : random.Next(5);
+            if (act is 0 or 3 && open is not null && FileIdentity.At(path) == number)
+            {
+                // Windows keeps a file's name for as long as a program has it open.
+                return $"  another program leaves {name}, which it has open";
+            }
+            switch (act)
             {
                 case 0 when File.Exists(path):
                     Forget(File.ReadAllText(path));

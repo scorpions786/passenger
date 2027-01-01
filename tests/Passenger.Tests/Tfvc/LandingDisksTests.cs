@@ -4,8 +4,8 @@ using Passenger.Tfvc;
 namespace Passenger.Tests.Tfvc;
 
 /// <summary>What becomes of a landing as the folders it lies in aren't where they were: a drive that is away or comes back by
-/// another number, a folder renamed or copied, one of the workspace's that isn't mounted, and a file mapped by itself. A
-/// drive is another by the number the journal has of it, as a test can't take one out.</summary>
+/// another number, a folder renamed or copied. A drive is another by the number the journal has of it, as a test can't take
+/// one out.</summary>
 [Collection(Beside.Name)]
 public sealed class LandingDisksTests
 {
@@ -110,6 +110,141 @@ public sealed class LandingDisksTests
         rig.CheckSettled();
     }
 
+    /// <summary>By the landing's own files, wherever they lie, as not each folder is known for the one it was.</summary>
+    [Fact]
+    public Task A_drive_with_another_number_is_known_by_the_landings_own_files() => Cases.EachAsync<(string Named, string[] Files, bool IsRenamed, Func<JournalHome, JournalHome> Now)>(
+    [
+        ("its one folder renamed", ["d/a"], true, home => home with { Device = home.Device + 1 }),
+        ("one of two renamed", ["d/a", "e/b"], true, home => home with { Device = home.Device + 1 }),
+        ("each folder by another number too", ["d/a", "e/b"], false, home => home with { Device = home.Device + 1, File = ulong.MaxValue - home.File }),
+        ("the same, and one renamed", ["d/a", "e/b"], true, home => home with { Device = home.Device + 1, File = ulong.MaxValue - home.File }),
+    ], async one =>
+    {
+        await using LandingRig rig = new([.. one.Files.Select(file => Put(file, "1"))]);
+        rig.Server.Commit("All", [.. one.Files.Select(file => Put(file, "2"))]);
+        TfvcServer server = await rig.ConnectAsync();
+        await rig.StopAtAsync(server, LandingPhase.Placing);
+        rig.Retell(stage => stage with { Homes = [.. stage.Homes.Select(one.Now)] });
+        if (one.IsRenamed)
+        {
+            Move(rig.PathOf("$/Shop/d"), rig.PathOf("$/Shop/mine"));
+        }
+        await using (WorkspaceOperation operation = await (await rig.OpenAsync(server: server)).BeginAsync(Cancel))
+        {
+            Assert.Empty(operation.Unsettled);
+        }
+        rig.CheckSettled();
+        Assert.Empty(rig.Own);
+        Assert.All(one.Files, file => Assert.Single(Directory.GetFiles(rig.Folder, Path.GetFileName(file), SearchOption.AllDirectories)));
+    });
+
+    /// <summary>The top of every disk has the same number, and a folder of the same name proves nothing.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_disk_is_not_taken_for_the_one_that_is_away(bool isTop)
+    {
+        await using LandingRig rig = new();
+        string home = isTop ? Path.GetPathRoot(rig.Folder)! : rig.Folder;
+        FileNumber number = FileIdentity.At(home)!.Value;
+        StageLine stage = new("batch", [rig.Folder], [new JournalHome(home, number.Volume + 1, isTop ? number.Number : number.Number + 1)], [new JournalPath(Path.Combine(home, "new"), 0, 0) { After = new JournalAfter(null, ReadOnly: false) }], []);
+        Assert.Null(new DiskGround(stage, new KeptFiles(rig.Folder + "-kept")).Own(0, LandingName.Staged));
+    }
+
+    /// <summary>The disk above has the number the landing knew: the folder was renamed for a while, or what is mounted there
+    /// isn't. What the person wrote lies aside there, which nobody else would find.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_workspaces_folder_that_is_gone_is_not_taken_for_one_whose_files_are(bool isThere)
+    {
+        await using LandingRig rig = new(Put("a", "a1"));
+        rig.Server.Commit("All", Put("a", "a2"));
+        string a = rig.PathOf("$/Shop/a");
+        LandingRig.Write(a, "mine");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == LandingPhase.Placing ? throw new LandingStopsTests.Stopped() : act());
+        Md5 mine = Md5.Of(System.Security.Cryptography.MD5.HashData("mine"u8));
+        LandingGet get = new(server, rig.Name, rig.Folder) { As = landing => landing with { Stands = mine, StandsIsServers = false } };
+        await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => get.GetAsync(operations));
+        Assert.False(File.Exists(a), "The person's text was to lie aside by now");
+        string away = rig.Folder + "-away";
+        Move(rig.Folder, away);
+        if (isThere)
+        {
+            Directory.CreateDirectory(rig.Folder);
+        }
+        operations = await rig.OpenAsync(server: server);
+        await using (WorkspaceOperation operation = await operations.BeginAsync(Cancel))
+        {
+            Assert.Equal(TfvcJournalFailureKind.Away, Assert.IsType<TfvcJournalFailure>(Assert.Single(operation.Unsettled).Why).Kind);
+        }
+        if (isThere)
+        {
+            Directory.Delete(rig.Folder);
+        }
+        Move(away, rig.Folder);
+        await rig.SettleAsync(operations);
+        rig.CheckSettled();
+        Assert.Empty(rig.Own);
+        Assert.Contains("mine", (string[])[File.ReadAllText(a), .. rig.Kept]);
+    }
+
+    /// <summary>What a power cut took back is looked for once a process, but not where it couldn't be.</summary>
+    [Fact]
+    public async Task What_was_undone_on_a_drive_that_is_away_is_looked_for_once_it_is_back()
+    {
+        await using LandingRig rig = new(Put("a", "a1"));
+        rig.Server.Commit("All", Put("a", "a2"));
+        await rig.LandAsync();
+        string a = rig.PathOf("$/Shop/a");
+        JournalBatch done = rig.JournalOf().Batches.Last();
+        int path = done.Paths.Index().Single(one => one.Item.At == a).Index;
+        string Own(LandingName name) => Path.Join(rig.Folder, DiskGround.NameOf(done.Id, path, name));
+        File.Move(a, Own(LandingName.Staged));
+        File.WriteAllText(Own(LandingName.Aside), "a1");
+        rig.Retell(OnAnotherDisk);
+        string away = rig.Folder + "-away";
+        Move(rig.Folder, away);
+        WorkspaceOperations operations = await rig.OpenAsync();
+        await rig.SettleAsync(operations);
+        Move(away, rig.Folder);
+        await rig.SettleAsync(operations);
+        rig.CheckSettled();
+        Assert.Empty(rig.Own);
+        Assert.True(File.Exists(a), "What the server has the workspace hold isn't there, and nobody looks for it");
+        await rig.GetAsync(operations, await rig.ConnectAsync());
+        Assert.Equal("a2", File.ReadAllText(a));
+    }
+
+    /// <summary>Of a landing long done, whose other folder isn't where it was.</summary>
+    [Fact]
+    public async Task A_folder_that_can_not_be_read_keeps_no_operation_from_beginning()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has no mode that keeps a folder from being read");
+            return;
+        }
+        await using LandingRig rig = new(Put("d/a", "a1"), Put("e/b", "b1"));
+        rig.Server.Commit("All", Put("d/a", "a2"), Put("e/b", "b2"));
+        await rig.LandAsync();
+        Move(rig.PathOf("$/Shop/d"), rig.PathOf("$/Shop/mine"));
+        string e = rig.PathOf("$/Shop/e");
+        UnixFileMode mode = File.GetUnixFileMode(e);
+        File.SetUnixFileMode(e, UnixFileMode.None);
+        try
+        {
+            Assert.SkipWhen(Record.Exception(() => Directory.GetFiles(e)) is null, "Root may read every folder");
+            await rig.SettleAsync(await rig.OpenAsync());
+        }
+        finally
+        {
+            File.SetUnixFileMode(e, mode);
+        }
+    }
+
     /// <summary>A folder made where the drive is to be would hide it, or be hidden by it.</summary>
     [Fact]
     public async Task A_folder_is_not_made_on_a_drive_that_is_away()
@@ -144,9 +279,30 @@ public sealed class LandingDisksTests
         Assert.False(Directory.Exists(folder), "A folder was made where the drive was");
     }
 
-    /// <summary>The second goes once the landing's own files were looked for already, as the first had gone.</summary>
+    /// <summary>A drive pulled out once the server was told, as all is looked at again: its files aren't gone.</summary>
     [Fact]
-    public async Task Two_folders_renamed_under_a_landing_keep_none_of_its_files()
+    public async Task A_drive_that_goes_as_its_files_are_looked_at_again_leaves_the_landing_open()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == LandingPhase.SeeingAgain ? ValueTask.FromResult(new LandingAnswer(LandingSaid.Away)) : act());
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Equal(TfvcJournalFailureKind.Away, Assert.IsType<TfvcJournalFailure>(report.Ended).Kind);
+        Assert.NotEmpty(rig.JournalOf().Open);
+        operations.Through = hands => hands;
+        await rig.SettleAsync(operations);
+        Assert.Equal(["$/Shop", "$/Shop/a", "$/Shop/b"], rig.Workspace.Held.Select(held => held.ServerPath).Order(StringComparer.Ordinal));
+        rig.CheckAt();
+    }
+
+    /// <summary>The second time is once the landing's own files were looked for already, as a folder had gone.</summary>
+    /// <param name="isSame">Whether the same folder is renamed again, or another.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Folders_renamed_twice_under_a_landing_keep_none_of_its_files(bool isSame)
     {
         bool isOver = false;
         for (int first = 0; !isOver; first++)
@@ -160,7 +316,7 @@ public sealed class LandingDisksTests
             {
                 if (step == first || step == second)
                 {
-                    Move(rig.PathOf(step == first ? "$/Shop/d" : "$/Shop/e"), rig.PathOf(step == first ? "$/Shop/mine" : "$/Shop/too"));
+                    Move(rig.PathOf(step == first ? "$/Shop/d" : isSame ? "$/Shop/mine" : "$/Shop/e"), rig.PathOf(step == first ? "$/Shop/mine" : "$/Shop/too"));
                 }
                 step++;
                 return act();
@@ -173,7 +329,7 @@ public sealed class LandingDisksTests
             Assert.Empty(rig.Own);
             if (!isOver)
             {
-                Assert.Equal(("d", "e"), (File.ReadAllText(rig.PathOf("$/Shop/mine/own")), File.ReadAllText(rig.PathOf("$/Shop/too/own"))));
+                Assert.Equal(("d", "e"), (File.ReadAllText(rig.PathOf(isSame ? "$/Shop/too/own" : "$/Shop/mine/own")), File.ReadAllText(rig.PathOf(isSame ? "$/Shop/e/own" : "$/Shop/too/own"))));
             }
             foreach (string name in (string[])["a", "b"])
             {
@@ -209,115 +365,4 @@ public sealed class LandingDisksTests
         Assert.Equal(["a", "b"], left.Select(file => file[..1]).Order(StringComparer.Ordinal));
         Assert.All(left, file => Assert.Equal(file[0], file[2]));
     }
-
-    /// <summary>A disk not mounted leaves an empty folder, or none: nothing is landed beneath it, nor is the server told. Once
-    /// the person says that they emptied it, all is brought.</summary>
-    [Theory]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, false, true)]
-    public async Task A_folder_with_nothing_in_it_that_had_items_is_taken_for_away(bool isThere, bool isNewOnly, bool isEmptied)
-    {
-        await using LandingRig rig = new(Put("a", "a1"), Put("d/x", "x1"));
-        rig.Server.Commit("All", isNewOnly ? [Put("n/new", "n1")] : [Put("a", "a2"), Put("n/new", "n1")]);
-        StandInHeld[] held = [.. rig.Workspace.Held];
-        string away = rig.Folder + "-away";
-        Move(rig.Folder, away);
-        if (isThere)
-        {
-            Directory.CreateDirectory(rig.Folder);
-        }
-        TfvcServer server = await rig.ConnectAsync();
-        LandingReport report = await new LandingGet(server, rig.Name, rig.Folder) { IsEmptied = isEmptied }.GetAsync(await rig.OpenAsync(server: server));
-        Assert.Null(report.Ended);
-        if (isEmptied)
-        {
-            Assert.Empty(report.Left);
-            Assert.Equal(("a2", "n1"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/n/new"))));
-            TestFolders.Delete(away);
-            return;
-        }
-        Assert.Empty(report.Landed);
-        Assert.All(report.Left, left => Assert.Equal(LeftWhy.Away, left.Why));
-        Assert.Equal(held, rig.Workspace.Held);
-        Assert.Equal(isThere, Directory.Exists(rig.Folder));
-        if (isThere)
-        {
-            Directory.Delete(rig.Folder);
-        }
-        Move(away, rig.Folder);
-        await rig.LandAsync();
-    }
-
-    /// <summary>A disk unmounted between the plan and the landing.</summary>
-    [Fact]
-    public async Task A_folder_gone_since_the_plan_is_not_made_again()
-    {
-        await using LandingRig rig = new(Put("a", "a1"));
-        rig.Server.Commit("All", Put("n/new", "n1"));
-        TfvcServer server = await rig.ConnectAsync();
-        string away = rig.Folder + "-away";
-        LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server, planned: () => Move(rig.Folder, away));
-        Assert.Equal(TfvcJournalFailureKind.Away, Assert.IsType<TfvcJournalFailure>(report.Ended).Kind);
-        Assert.False(Directory.Exists(rig.Folder), "A folder was made where a disk was to be");
-        Move(away, rig.Folder);
-        await rig.LandAsync();
-    }
-
-    /// <summary>A workspace's first files, in a folder that is empty or not there yet.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_workspace_that_has_nothing_yet_is_brought_into_its_folder(bool isThere)
-    {
-        await using LandingRig rig = new();
-        rig.Server.Commit("All", Put("a", "a1"), Put("n/new", "n1"));
-        if (!isThere)
-        {
-            Directory.Delete(rig.Folder);
-        }
-        await rig.LandAsync();
-    }
-
-    /// <summary>The folder it lies in isn't the workspace's: nothing is made there but the file.</summary>
-    [Fact]
-    public Task A_file_mapped_by_itself_is_brought_changed_and_taken_away() => Cases.EachAsync<(string Named, Action<string> Before)>(
-    [
-        ("as it was", _ => { }),
-        ("deleted here", file =>
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-            File.Delete(file);
-        }),
-    ], async one =>
-    {
-        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
-        int[] versions = [rig.Server.Latest, rig.Server.Commit("Changed", Put("a", "a2")), rig.Server.Commit("Gone", Delete("a")), rig.Server.Commit("Again", Put("a", "a4"))];
-        string folder = Path.Combine(rig.Folder, "apart");
-        string file = Path.Combine(folder, "a");
-        Directory.CreateDirectory(folder);
-        string own = Path.Combine(folder, "own");
-        File.WriteAllText(own, "the person's");
-        rig.Workspace.Folders = [new StandInFolder("$/Shop/a", StandInTfvc.Wire(file))];
-        foreach (StandInHeld held in rig.Workspace.Held)
-        {
-            rig.Workspace.Get(held.ServerPath, versions[0]);
-        }
-        File.Copy(rig.PathOf("$/Shop/a"), file);
-        one.Before(file);
-        TfvcServer server = await rig.ConnectAsync();
-        LandingGet get = new(server, rig.Name, rig.Folder) { Mapped = new Mappings([new WorkingFolder("$/Shop/a", file, WorkingFolderType.Map, RecursionType.Full)]) };
-        foreach ((int version, string? text) in new[] { (versions[1], "a2"), (versions[2], null), (versions[3], "a4"), (versions[0], "a1") })
-        {
-            LandingReport report = await get.GetAsync(await rig.OpenAsync(server: server), version);
-            Assert.Null(report.Ended);
-            Assert.Empty(report.Left);
-            Assert.Equal(text, File.Exists(file) ? File.ReadAllText(file) : null);
-            Assert.Equal(text is null ? [own] : [file, own], Directory.GetFileSystemEntries(folder).Order(StringComparer.Ordinal));
-            rig.CheckSettled();
-        }
-    });
 }

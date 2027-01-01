@@ -234,7 +234,7 @@ internal static class LandingTeller
                 RowStands.From => untouched || (!row.Lowers && (wentBack || row.To == row.From)) ? known : RowStands.Gone,
                 RowStands.To => to == LandingHolds.Nothing ? known : RowStands.Gone,
                 // Another client's word holds where its text may stand: where nothing known does.
-                RowStands.Others => IsUnknown(stands) && IsUnknown(to ?? stands) ? known : RowStands.Gone,
+                RowStands.Others => untouched || (IsUnknown(stands) && IsUnknown(to ?? stands)) ? known : RowStands.Gone,
                 _ => known,
             };
     }

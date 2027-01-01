@@ -59,8 +59,8 @@ internal sealed class LandingRun
     /// <summary>Which units went back, or were never begun.</summary>
     public ImmutableArray<bool> Backs { get; private init; }
 
-    /// <summary>Which of them this run itself left before anything was done: of one that settles what another left, nobody
-    /// knows whether the server had been told already.</summary>
+    /// <summary>Which of them were left before anything was done, so that how the server has them holds. Of one another run
+    /// left that is known only where a file checked out is in the way: else it may have been told otherwise of it already.</summary>
     public ImmutableArray<bool> Untouched { get; private init; }
 
     /// <summary>The landing's own files that would not go, or kept changing as they were kept: the journal names them as it
@@ -83,13 +83,13 @@ internal sealed class LandingRun
 
     /// <summary>The run that settles what the journal says another left, whether that one failed or its process ended; of one
     /// that is done, what it named as litter.</summary>
-    /// <param name="edited">The units a file checked out is in the way of: of one only staged, those it left.</param>
-    public static LandingRun Resume(LandingShape shape, LandingLine last, ImmutableArray<bool> backs, ImmutableArray<bool> edited)
+    /// <param name="kept">The units it was kept from by a file checked out.</param>
+    public static LandingRun Resume(LandingShape shape, LandingLine last, ImmutableArray<bool> backs, ImmutableArray<bool> kept)
     {
-        LandingRun run = new(shape) { Resumed = true, Asks = true };
+        LandingRun run = new(shape) { Resumed = true, Asks = true, Untouched = kept };
         return last switch
         {
-            LandingLine.Stage => new LandingRun(run) { Backs = run.All, Untouched = edited }.Cleaned(),
+            LandingLine.Stage => new LandingRun(run) { Backs = run.All }.Cleaned(),
             LandingLine.Claim => new LandingRun(run) { Backs = backs }.Finding(0),
             LandingLine.Landed => new LandingRun(run) { Backs = backs }.Cleaned(),
             LandingLine.Done => new LandingRun(run) { Backs = backs, IsTold = true }.Cleaned(),

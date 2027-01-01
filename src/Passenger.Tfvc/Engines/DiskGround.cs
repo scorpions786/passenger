@@ -15,6 +15,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     private readonly ConcurrentDictionary<int, JournalBrought> brought = [];
     private readonly Dictionary<(int Path, LandingName Name), JournalStamp> looked = [];
     private readonly HashSet<Md5> keeps = [];
+    private readonly LandingTops tops = new(stage.Tops);
     private LandingHomes? homes;
     private HashSet<int>? turned;
     private long waited;
@@ -28,6 +29,12 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     /// <summary>How long the files brought wait in all for other programs to let go of some.</summary>
     public TimeSpan MostWaiting { get; init; }
+
+    /// <summary>What gives a file just written its staged name, for a test where another program holds it.</summary>
+    internal Func<string, string, FileRenamed> Names { get; init; } = FileRenames.PutNew;
+
+    /// <summary>Whether the batch was done with, and is only looked back at.</summary>
+    public bool IsDone { get; init; }
 
     /// <summary>Whether another program kept the last verb from being done, for now.</summary>
     public bool IsHeld { get; private set; }
@@ -82,10 +89,10 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return (landing.Carries ? LeftWhy.EditedHere : LeftWhy.Damaged, 0);
         }
-        FileRenamed renamed = FileRenames.PutNew(made, whole);
+        FileRenamed renamed = Names(made, whole);
         while (renamed == FileRenamed.Held && await WaitsAsync(cancel).ConfigureAwait(false))
         {
-            renamed = FileRenames.PutNew(made, whole);
+            renamed = Names(made, whole);
         }
         if (renamed != FileRenamed.Done)
         {
@@ -202,8 +209,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             {
                 above = next;
             }
-            // One of the workspace's folders may be a disk mounted there, which Windows has as a link.
-            if (There(above) != LandingThere.Folder && !(Directory.Exists(above) && stage.Tops.Contains(above, PathNames.Comparer)))
+            if (tops.There(above) != LandingThere.Folder)
             {
                 return LandingSaid.Taken;
             }
@@ -228,7 +234,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             return reached;
         }
         string at = name == LandingName.Place ? one.At : own;
-        LandingThere there = There(at);
+        LandingThere there = tops.There(at);
         if (name == LandingName.Staged && there == LandingThere.File && FileIdentity.At(own) is { } number && number == FileIdentity.At(one.At))
         {
             // Placed by a link that a crash kept from losing its first name.
@@ -265,7 +271,8 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     }
 
     /// <summary>Whether the disk no longer has what the batch did at a path and was done with: one of its own files is there
-    /// again, or the very file that went stands in its place, not one the person put back. Null where the disk isn't there.</summary>
+    /// again, or the very file that went stands in its place, not one the person put back. Null where the disk isn't there or
+    /// doesn't say.</summary>
     public bool? IsLost(int path)
     {
         JournalPath one = stage.Paths[path];
@@ -273,16 +280,24 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return false;
         }
-        if (Own(path, LandingName.Staged) is not { } staged || Own(path, LandingName.Aside) is not { } aside)
+        try
+        {
+            if (Own(path, LandingName.Staged) is not { } staged || Own(path, LandingName.Aside) is not { } aside)
+            {
+                return null;
+            }
+            return (one.After is not null && There(staged) == LandingThere.File)
+                || (one.Before is not null && (There(aside) == LandingThere.File || (IsHad(one) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before)));
+        }
+        catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
         {
             return null;
         }
-        return (one.After is not null && There(staged) == LandingThere.File)
-            || (one.Before is not null && (There(aside) == LandingThere.File || (IsHad(one) && Look(path, LandingName.Place, LandingPhase.Finding, wentBack: false).Holds == LandingHolds.Before)));
     }
 
     /// <summary>Whether the very file stands at a path that did as its batch was staged.</summary>
-    private static bool IsHad(JournalPath path) => path.Had is { } had && There(path.At) == LandingThere.File && StampOf(path.At) == had;
+    private static bool IsHad(JournalPath path) => path.Had is { } had && There(path.At) == LandingThere.File && StampOf(path.At) == had
+        && (path.Born is not { } born || FileIdentity.BornAt(path.At) is not { } now || now == born);
 
     private LandingHolds Holds(JournalPath one, int path, LandingName name, Md5 hash, JournalStamp stamp)
     {
@@ -390,7 +405,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         }
         foreach (JournalPath path in stage.Paths.OrderByDescending(path => path.At.Length))
         {
-            if (path is { Folder: false, After: null } && !backs[path.Unit] && There(path.At) == LandingThere.Folder && !stage.Tops.Contains(path.At, PathNames.Comparer))
+            if (path is { Folder: false, After: null } && !backs[path.Unit] && There(path.At) == LandingThere.Folder && !tops.IsOutermost(path.At))
             {
                 Passing(() => Directory.Delete(path.At));
             }
@@ -497,21 +512,21 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     /// the disk the home was on isn't there, as the file may still be.</summary>
     public string? Own(int path, LandingName name) => Homes.Of(stage.Paths[path].Home, NameOf(stage.Id, path, name));
 
-    private LandingHomes Homes => LazyInitializer.EnsureInitialized(ref homes, () => new(stage, IsKnown));
+    private LandingHomes Homes => LazyInitializer.EnsureInitialized(ref homes, () => new(stage, IsKnown) { IsDone = IsDone });
 
     /// <summary>The name of one of a batch's own files, as no one else's: it ends as a save's, which watchers pass over.</summary>
     public static string NameOf(string batch, int path, LandingName name) =>
         string.Create(CultureInfo.InvariantCulture, $"{batch}{path}{name switch { LandingName.New => 'n', LandingName.Staged => 's', _ => 'a' }}{AtomicFile.Saving}");
 
     /// <summary>Whether a home has something of the batch's: one of its own files, one it placed, or one it is to take away.</summary>
-    private bool IsKnown(int home) => Directory.EnumerateFiles(stage.Homes[home].At, stage.Id + "*").Any()
+    private bool IsKnown(int home) => LandingHomes.FilesIn(stage.Homes[home].At, stage.Id).Any()
         || stage.Paths.Index().Any(one => one.Item.Home == home && (IsHad(one.Item) || (brought.ContainsKey(one.Index) && IsOurs(one.Index, StampOf(one.Item.At)))));
 
     /// <summary>What stands at a path, told from itself changed and from another without reading it.</summary>
     public static JournalStamp StampOf(string path)
     {
         FileInfo info = new(path);
-        return info.Exists ? new JournalStamp(FileIdentity.At(path)?.Number ?? 0, info.Length, info.LastWriteTimeUtc) : default;
+        return info.Exists ? new JournalStamp(FileIdentity.Lasting(path) ?? 0, info.Length, info.LastWriteTimeUtc) : default;
     }
 
     private static LandingSaid Said(FileRenamed renamed) => renamed switch

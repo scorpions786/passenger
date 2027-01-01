@@ -15,16 +15,27 @@ public static class FileIdentity
 
     /// <summary>What stands at a path, a file, a folder or a link itself, on every system; null where nothing does or it
     /// can't be told.</summary>
-    public static unsafe FileNumber? At(string path)
+    /// <param name="follows">Whether what a link leads to is asked of, as a disk mounted in a folder is one on Windows.</param>
+    public static FileNumber? At(string path, bool follows = false) => Read(path, follows, out _);
+
+    /// <summary>The number a file keeps however it is renamed; null where it has none, as FAT and a share of an older server
+    /// number a file by its place in its folder.</summary>
+    public static ulong? Lasting(string path) => Read(path, follows: false, out bool isByPlace) is { } number && !isByPlace ? number.Number : null;
+
+    /// <summary>When the file at a path was made; null where its file system doesn't keep that.</summary>
+    public static DateTime? BornAt(string path) => OperatingSystem.IsLinux() ? UnixFileMetadata.BornAt(path) : File.Exists(path) ? File.GetCreationTimeUtc(path) : null;
+
+    private static unsafe FileNumber? Read(string path, bool follows, out bool isByPlace)
     {
+        isByPlace = false;
         if (!OperatingSystem.IsWindows())
         {
-            return UnixFileMetadata.NumberOf(path) is { } number ? new FileNumber(number.Device, number.Inode) : null;
+            return UnixFileMetadata.NumberOf(path, follows) is { } number ? new FileNumber(number.Device, number.Inode) : null;
         }
         const uint BackupSemantics = 0x02000000;
         const uint LinkItself = 0x00200000;
         const int IdInfo = 18;
-        using SafeFileHandle opened = Kernel32.CreateFile(PathNames.Openable(path), 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, BackupSemantics | LinkItself, IntPtr.Zero);
+        using SafeFileHandle opened = Kernel32.CreateFile(PathNames.Openable(path), 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, follows ? BackupSemantics : BackupSemantics | LinkItself, IntPtr.Zero);
         // FILE_ID_INFO: the volume's serial number, then the file's in 16 bytes, of which NTFS uses the first 8.
         ulong* read = stackalloc ulong[3];
         if (opened.IsInvalid)
@@ -36,6 +47,7 @@ public static class FileIdentity
             return new FileNumber(read[0], read[1] ^ read[2]);
         }
         // FAT and a share of an older server know only the shorter numbers.
+        isByPlace = true;
         return Kernel32.GetFileInformationByHandle(opened, out Kernel32.FileInformation one) ? new FileNumber(one.VolumeSerialNumber, (ulong)one.IndexHigh << 32 | one.IndexLow) : null;
     }
 

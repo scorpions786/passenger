@@ -209,6 +209,44 @@ public sealed class LandingFilesTests : IDisposable
         await rig.LandAsync();
     }
 
+    /// <summary>A scanner that opens each new file keeps it from its next name for a moment.</summary>
+    [Fact]
+    public async Task A_file_held_as_it_was_written_gets_its_name_once_it_is_let_go()
+    {
+        string file = Path.Combine(folder, "a");
+        FileNumber home = FileIdentity.At(folder)!.Value;
+        int tries = 0;
+        DiskGround ground = new(new StageLine("batch", [folder], [new JournalHome(folder, home.Volume, home.Number)], [new JournalPath(file, 0, 0) { After = new JournalAfter(null, ReadOnly: true) }], []), new KeptFiles(Path.Combine(folder, "kept")))
+        {
+            MostWaiting = TimeSpan.FromMinutes(1),
+            Names = (from, to) => tries++ == 0 ? FileRenamed.Held : FileRenames.PutNew(from, to),
+        };
+        (LeftWhy? why, long length) = await ground.BringAsync(0, new Landing(1, ItemType.File, null, new LandingPlace("$/Shop/a", file, 1)), async (_, into, cancel) =>
+        {
+            await into.WriteAsync("a1"u8.ToArray(), cancel);
+            return Md5.Of(System.Security.Cryptography.MD5.HashData("a1"u8));
+        }, Cancel);
+        Assert.Equal((null, 2L, 2), (why, length, tries));
+        Assert.Equal("a1", File.ReadAllText(ground.Own(0, LandingName.Staged)!));
+    }
+
+    /// <summary>One of the workspace's folders may lie on a disk that is only read.</summary>
+    [Fact]
+    public async Task A_file_on_a_disk_that_is_only_read_is_left_and_all_else_is_landed()
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await new LandingGet(server, rig.Name, rig.Folder)
+        {
+            Writes = contents => (landing, into, cancel) => landing.To!.Item == "$/Shop/a" ? throw new IOException("only read", OperatingSystem.IsWindows() ? unchecked((int)0x80070013) : 30) : contents(landing, into, cancel),
+        }.GetAsync(await rig.OpenAsync(server: server));
+        Assert.Null(report.Ended);
+        Assert.Equal(("$/Shop/a", LeftWhy.Refused), (Assert.Single(report.Left).Landing.To!.Item, report.Left[0].Why));
+        Assert.Equal(("a1", "b2"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        rig.CheckSettled();
+    }
+
     /// <summary>Windows has a disk mounted in a folder as a link, which it stands for here.</summary>
     [Fact]
     public void A_folder_is_made_in_one_of_the_workspaces_that_is_mounted_there()

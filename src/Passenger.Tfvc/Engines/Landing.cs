@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Passenger.Core;
 
 namespace Passenger.Tfvc;
 
@@ -134,12 +135,20 @@ public sealed class LandingPlan
 
     internal ImmutableArray<LandingUnit> Units { get; }
 
-    /// <summary>The workspace's folders on this machine.</summary>
-    internal ImmutableArray<string> Tops { get; init; } = [];
+    /// <summary>The workspace's folders whose items are left as their disks may not be mounted (<see cref="LeftWhy.Away"/>):
+    /// each isn't there or has nothing in it. The person can say of each whether that is their own doing.</summary>
+    public IReadOnlyList<string> Away { get; init; } = [];
 
-    /// <summary>Those of them that weren't there and are to be made: any other that isn't there as files are landed was there.</summary>
-    internal ImmutableArray<string> Making { get; init; } = [];
+    /// <summary>The workspace's folders that something is landed in.</summary>
+    internal ImmutableArray<LandingFolder> Folders { get; init; } = [];
 }
+
+/// <summary>A folder the workspace maps, as it was when a landing in it was planned.</summary>
+/// <param name="Top">The path that is mapped: for a file mapped by itself, the file's.</param>
+/// <param name="At">The folder that has to be there.</param>
+/// <param name="Number">Which one it was; null where it wasn't there, or its disk doesn't say.</param>
+/// <param name="IsMaking">Whether it wasn't there and is to be made: any other that isn't there by then was there.</param>
+internal sealed record LandingFolder(string Top, string At, FileNumber? Number, bool IsMaking);
 
 /// <summary>Items that depend on each other, landed together or not at all.</summary>
 /// <param name="Paths">Their paths, in no batch yet: of unit and home 0.</param>

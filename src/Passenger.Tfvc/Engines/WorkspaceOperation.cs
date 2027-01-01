@@ -24,21 +24,23 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     /// <summary>Looks at the disk and works out in what order all of it can be landed, and what has to be left. A folder of
     /// the workspace's that is gone or empty though it has items there may be a disk that isn't mounted: all in it is left
     /// (<see cref="LeftWhy.Away"/>), or it would be landed beneath. Only where that isn't plain is the server asked.</summary>
-    /// <param name="isEmptied">Whether the person said that it is so by their own hand.</param>
-    public async Task<LandingPlan> PlanAsync(IReadOnlyList<Landing> landings, Mappings mappings, CancellationToken cancel, bool isEmptied = false)
+    /// <param name="emptied">Those of an earlier plan's <see cref="LandingPlan.Away"/> that the person said are so by their
+    /// own hand.</param>
+    public async Task<LandingPlan> PlanAsync(IReadOnlyList<Landing> landings, Mappings mappings, CancellationToken cancel, IReadOnlyCollection<string>? emptied = null)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
-        (string Top, bool IsMissing, bool IsHad)[] bare = DiskSights.BareOf(landings, mappings);
+        (LandingFolder Folder, bool IsBare, bool IsHad)[] folders = DiskSights.FoldersOf(landings, mappings.Mapped);
+        HashSet<string> own = new(emptied ?? [], PathNames.Comparer);
         List<string> away = [];
-        foreach ((string top, bool _, bool isHad) in isEmptied ? [] : bare)
+        foreach ((LandingFolder folder, bool isBare, bool isHad) in folders)
         {
-            if (isHad || await IsHadAsync(top, mappings, cancel).ConfigureAwait(false))
+            if (isBare && !own.Contains(folder.Top) && (isHad || await IsHadAsync(folder.Top, mappings, cancel).ConfigureAwait(false)))
             {
-                away.Add(top);
+                away.Add(folder.Top);
             }
         }
-        LandingPlan plan = LandingPlanner.Plan(landings, DiskSights.Of(landings, mappings, of.Journal.Read(), [.. away], cancel));
-        return new LandingPlan(plan.Units, plan.Left) { Tops = [.. mappings.Tops], Making = [.. bare.Where(one => one.IsMissing).Select(one => one.Top).Except(away)] };
+        LandingPlan plan = LandingPlanner.Plan(landings, DiskSights.Of(landings, mappings, of.Journal.Read(), away, cancel));
+        return new LandingPlan(plan.Units, plan.Left) { Away = away, Folders = [.. folders.Select(one => one.Folder)] };
     }
 
     /// <summary>Whether the workspace has any item in one of its folders, as the server says.</summary>
@@ -75,6 +77,10 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             Leave(one);
         }
         LinkedList<LandingUnit> waiting = new(plan.Units);
+        Dictionary<string, LandingFolder> folders = plan.Folders.ToDictionary(folder => folder.Top, PathNames.Comparer);
+        LandingTops tops = new(folders.Keys);
+        // The one disk a unit is on, 0 where it doesn't say; null for one on several.
+        ulong? DiskOf(LandingUnit unit) => unit.Paths.Select(path => tops.Around(path.At).Select(top => folders[top].Number?.Volume).FirstOrDefault(disk => disk is not null) ?? 0).Distinct().Take(2).ToArray() is [ulong only] ? only : null;
         HashSet<string> leaving = new(plan.Units.SelectMany(unit => unit.Paths).Where(path => path.Folder == false).Select(path => path.At), PathNames.Comparer);
         Exception? ended = null;
         while (waiting.Count > 0 && ended is null)
@@ -84,7 +90,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                 ended = new OperationCanceledException(cancel);
                 break;
             }
-            ImmutableArray<LandingUnit> units = Taken(waiting, unit => unit.Paths.Any(path => path.Folder == false && staying.Contains(path.At)), Leave);
+            ImmutableArray<LandingUnit> units = Taken(waiting, unit => unit.Paths.Any(path => path.Folder == false && staying.Contains(path.At)), DiskOf, Leave);
             if (units.IsEmpty)
             {
                 break;
@@ -92,7 +98,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             LandingBatch batch;
             try
             {
-                batch = new LandingBatch(tools, StageOf(units, plan.Tops, plan.Making, leaving), [.. units.SelectMany(unit => unit.Landings)], contents, cancel);
+                batch = new LandingBatch(tools, StageOf(units, folders, leaving), [.. units.SelectMany(unit => unit.Landings)], contents, cancel);
             }
             catch (Exception refused) when (refused is IOException or UnauthorizedAccessException or TfvcJournalFailure)
             {
@@ -132,12 +138,14 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     }
 
     /// <summary>The next units a batch holds: one of any size, or several of no more files than
-    /// <see cref="WorkspaceOperations.MostFiles"/>. Folders that go wait until it is known what became of the files in them:
-    /// one that still holds a file left in it is left too, or the server would take it for gone.</summary>
-    private ImmutableArray<LandingUnit> Taken(LinkedList<LandingUnit> waiting, Func<LandingUnit, bool> isHolding, Action<LandingLeft> leave)
+    /// <see cref="WorkspaceOperations.MostFiles"/>, all on one disk, as one that goes away holds up all of its batch. Folders
+    /// that go wait until it is known what became of the files in them: one that still holds a file left in it is left too,
+    /// or the server would take it for gone.</summary>
+    private ImmutableArray<LandingUnit> Taken(LinkedList<LandingUnit> waiting, Func<LandingUnit, bool> isHolding, Func<LandingUnit, ulong?> diskOf, Action<LandingLeft> leave)
     {
         ImmutableArray<LandingUnit>.Builder taken = ImmutableArray.CreateBuilder<LandingUnit>();
-        for (int files = 0; waiting.First is { Value: { } next } && (files == 0 || (files + next.Paths.Length <= of.MostFiles && next.IsGoing == taken[0].IsGoing)); waiting.RemoveFirst())
+        bool IsBeside(LandingUnit next) => next.IsGoing == taken[0].IsGoing && diskOf(next) is { } disk && disk == diskOf(taken[0]);
+        for (int files = 0; waiting.First is { Value: { } next } && (files == 0 || (files + next.Paths.Length <= of.MostFiles && IsBeside(next))); waiting.RemoveFirst())
         {
             if (next.IsGoing && isHolding(next))
             {
@@ -155,18 +163,22 @@ public sealed class WorkspaceOperation : IAsyncDisposable
 
     /// <summary>A batch of units as the journal names it. Each path's own files lie in the nearest folder that is there and
     /// stays, so that none has to be made before its paths are claimed, and none is in the way of a folder that goes.</summary>
-    internal static StageLine StageOf(ImmutableArray<LandingUnit> units, ImmutableArray<string> tops, ImmutableArray<string> making, IReadOnlySet<string> leaving)
+    /// <param name="folders">The workspace's, by what is mapped; one that is made here is told.</param>
+    private static StageLine StageOf(ImmutableArray<LandingUnit> units, Dictionary<string, LandingFolder> folders, IReadOnlySet<string> leaving)
     {
+        LandingTops tops = new(folders.Keys);
         ImmutableArray<JournalPath>.Builder paths = ImmutableArray.CreateBuilder<JournalPath>();
         ImmutableArray<JournalRow>.Builder rows = ImmutableArray.CreateBuilder<JournalRow>();
         Dictionary<string, int> homes = new(PathNames.Comparer);
         Dictionary<string, string> near = new(PathNames.Comparer);
         HashSet<string> used = new(PathNames.Comparer);
+        // Folders that stay whatever becomes of their items: a disk's own, and those in no other.
+        HashSet<string> staying = new(PathNames.Comparer);
         string Near(string folder)
         {
             if (!near.TryGetValue(folder, out string? home))
             {
-                near.Add(folder, home = used.Contains(folder) || (!leaving.Contains(folder) && Directory.Exists(folder)) ? folder : Near(Path.GetDirectoryName(folder)!));
+                near.Add(folder, home = staying.Contains(folder) || (!leaving.Contains(folder) && Directory.Exists(folder)) ? folder : Near(Path.GetDirectoryName(folder)!));
             }
             return home;
         }
@@ -175,28 +187,49 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             int first = paths.Count;
             foreach (JournalPath path in one.Paths)
             {
-                string top = tops.First(top => PathNames.Within(path.At, top));
-                // A file mapped by itself is a top too, and lies in a folder that isn't the workspace's.
-                string folder = path.Folder is null && PathNames.Same(path.At, top) ? Path.GetDirectoryName(top)! : top;
-                if (used.Add(top) && !Directory.Exists(folder))
+                LandingFolder? outer = null;
+                foreach (string top in tops.Around(path.At).Reverse())
                 {
-                    Directory.CreateDirectory(making.Contains(top, PathNames.Comparer) ? folder : throw new TfvcJournalFailure(TfvcJournalFailureKind.Away, TfvcWords.JournalAway(folder)));
+                    LandingFolder folder = used.Add(top) ? folders[top] = Reached(folders[top], tops, isInAnother: outer is not null) : folders[top];
+                    if (outer is null || (folder.Number is { } number && number.Volume != outer.Number?.Volume))
+                    {
+                        staying.Add(folder.At);
+                    }
+                    outer ??= folder;
                 }
-                string home = PathNames.Same(path.At, folder) ? folder : Near(Path.GetDirectoryName(path.At)!);
-                if (!homes.TryGetValue(home, out int number))
+                string home = PathNames.Same(path.At, outer!.At) ? outer.At : Near(Path.GetDirectoryName(path.At)!);
+                if (!homes.TryGetValue(home, out int at))
                 {
-                    homes.Add(home, number = homes.Count);
+                    homes.Add(home, at = homes.Count);
                 }
-                paths.Add(path with { Unit = unit, Home = number, Had = path.Before is null ? null : DiskGround.StampOf(path.At) });
+                paths.Add(path with { Unit = unit, Home = at, Had = path.Before is null ? null : DiskGround.StampOf(path.At), Born = path.Before is null ? null : FileIdentity.BornAt(path.At) });
             }
             JournalHad? Shifted(JournalHad? had) => had is null ? null : had with { Path = had.Path + first };
             rows.AddRange(one.Rows.Select(row => row with { From = Shifted(row.From), To = Shifted(row.To) }));
         }
         return new StageLine(Guid.NewGuid().ToString("N")[..16], [.. used], [.. homes.OrderBy(home => home.Value).Select(home =>
         {
-            FileNumber number = FileIdentity.At(home.Key) ?? default;
+            FileNumber number = tops.NumberOf(home.Key) ?? default;
             return new JournalHome(home.Key, number.Volume, number.Number);
         })], paths.ToImmutable(), rows.ToImmutable());
+    }
+
+    /// <summary>One of the workspace's folders as something is about to be landed in it: made, where it was to be, or the very
+    /// one that was there as the landing was planned. What stands in the place of a disk that went is another.</summary>
+    /// <param name="isInAnother">Whether it lies in another, in which the landing makes it as any folder.</param>
+    private static LandingFolder Reached(LandingFolder folder, LandingTops tops, bool isInAnother)
+    {
+        if (folder.IsMaking && isInAnother && !Directory.Exists(folder.At))
+        {
+            return folder;
+        }
+        if (folder.IsMaking)
+        {
+            Directory.CreateDirectory(folder.At);
+            return folder with { Number = tops.NumberOf(folder.At), IsMaking = false };
+        }
+        return Directory.Exists(folder.At) && (folder.Number is not { } was || tops.NumberOf(folder.At) == was)
+            ? folder : throw new TfvcJournalFailure(TfvcJournalFailureKind.Away, TfvcWords.JournalAway(folder.At));
     }
 
     /// <summary>Settles what earlier operations left, the oldest first. A server that fails is thrown, as nothing new is
@@ -208,7 +241,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         foreach (JournalBatch batch in of.IsLookedBack ? [.. state.Open] : LookedBack(state))
         {
             LandingBatch hands = new(tools, batch, cancel);
-            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, Write(_ => null).EditedIn(batch)), of.Through(hands)).ConfigureAwait(false);
+            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, Write(_ => null).KeptFrom(batch)), of.Through(hands)).ConfigureAwait(false);
             if (!run.IsStopped)
             {
                 continue;
@@ -234,7 +267,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         foreach (JournalBatch batch in state.Batches.Where(batch => files.Any(file => batch.Claims(file.At))))
         {
             LandingBatch hands = new(tools, batch, CancellationToken.None);
-            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, state.EditedIn(batch)), of.Through(hands), run => run.Phase > LandingPhase.Deciding).ConfigureAwait(false);
+            LandingRun run = await LandingBatch.RunAsync(LandingRun.Resume(batch.Shape, batch.Last, batch.Backs, state.KeptFrom(batch)), of.Through(hands), run => run.Phase > LandingPhase.Deciding).ConfigureAwait(false);
             if (run.IsStopped)
             {
                 ExceptionDispatchInfo.Throw(hands.WhyStopped);
@@ -253,7 +286,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
             if (batch is { Last: LandingLine.Done, IsOpen: false })
             {
                 bool[] kept = [.. batch.Backs];
-                DiskGround ground = new(batch.Stage, tools.Kept) { Brought = batch.Brought };
+                DiskGround ground = new(batch.Stage, tools.Kept) { Brought = batch.Brought, IsDone = true };
                 foreach ((int at, JournalPath path) in batch.Paths.Index())
                 {
                     kept[path.Unit] |= since.Contains(path.At);

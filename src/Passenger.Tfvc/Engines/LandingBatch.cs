@@ -43,6 +43,7 @@ internal sealed class LandingBatch : ILandingHands
     private readonly bool[] later;
     private readonly HashSet<int> heeded = [];
     private readonly Dictionary<int, HeldRow> has = [];
+    private Dictionary<int, HeldRow> pending = [];
     private ImmutableArray<JournalLitter> litter;
     private TimeSpan waited;
     private int at;
@@ -146,8 +147,8 @@ internal sealed class LandingBatch : ILandingHands
         return answer;
     }
 
-    /// <summary>Looks at one of a path's files. What is told of a file checked out since it was landed, or left, is the version
-    /// it was made from, whatever it holds by now.</summary>
+    /// <summary>Looks at one of a path's files. What is told of a file checked out since it was landed, or left, here or by
+    /// another client, is the version it was made from, whatever it holds by now.</summary>
     private async ValueTask<LandingAnswer> LookAsync(LandingRun run, LandingStep step)
     {
         JournalPath path = Stage.Paths[step.Path];
@@ -157,32 +158,46 @@ internal sealed class LandingBatch : ILandingHands
         {
             return seen;
         }
-        EditedPath? edit = EditOf(path.At);
+        JournalRow[] rows = [.. run.Shape.RowsAt(step.Path).Select(row => Stage.Rows[row])];
+        (int ItemId, int Version)? edit = EditOf(path.At) ?? PendingOn(rows);
         if (path is { Stands: true, After: not null } && !wentBack)
         {
             // Nothing took its place, so nothing else tells the person that it isn't what it was taken for.
             after[path.Unit] ??= edit is not null ? LeftWhy.CheckedOut : seen.Holds == LandingHolds.Unread ? WhyUnread : LeftWhy.EditedHere;
         }
-        return edit is null || seen.Holds != LandingHolds.Other ? seen : seen with { Holds = MadeFrom(step.Path, edit) };
+        return edit is null || seen.Holds != LandingHolds.Other ? seen : seen with { Holds = MadeFrom(step.Path, rows, edit.Value) };
     }
 
     /// <summary>Which of a path's two versions a file checked out was made from, by what who checked it out was told or knew.</summary>
-    private LandingHolds MadeFrom(int path, EditedPath edit)
+    private static LandingHolds MadeFrom(int path, JournalRow[] rows, (int ItemId, int Version) edit)
     {
         bool Is(JournalRow row, JournalHad? had) => had?.Path == path && row.ItemId == edit.ItemId && had.Version == edit.Version;
-        return Stage.Rows.Any(row => Is(row, row.To)) ? LandingHolds.After : Stage.Rows.Any(row => Is(row, row.From)) ? LandingHolds.Before : LandingHolds.Other;
+        return rows.Any(row => Is(row, row.To)) ? LandingHolds.After : rows.Any(row => Is(row, row.From)) ? LandingHolds.Before : LandingHolds.Other;
     }
 
-    private EditedPath? EditOf(string path)
+    private (int ItemId, int Version)? EditOf(string path)
     {
         try
         {
-            return tools.Write(_ => null).Edits.GetValueOrDefault(path);
+            return tools.Write(_ => null).Edits.GetValueOrDefault(path) is { } edit ? (edit.ItemId, edit.Version) : null;
         }
         catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    /// <summary>The one of some rows' items that another client has checked out, as the server said when it was last asked.</summary>
+    private (int ItemId, int Version)? PendingOn(JournalRow[] rows)
+    {
+        foreach (int item in rows.Select(row => row.ItemId))
+        {
+            if (pending.TryGetValue(item, out HeldRow one) && (one.Change & ChangeKinds.Edit) != 0)
+            {
+                return (item, one.Version);
+            }
+        }
+        return null;
     }
 
     /// <summary>Whether the file a row speaks of was checked out as the row left it.</summary>
@@ -363,68 +378,81 @@ internal sealed class LandingBatch : ILandingHands
         }
     }
 
-    /// <summary>Tells the server that the rows to be lowered are not here, but for those somebody checked out since they were
-    /// planned: that is asked before, and after again, as it may have been between.</summary>
+    /// <summary>Tells the server that the rows to be lowered are not here, but for those another client got otherwise or
+    /// checked out since they were planned: that is asked before, and after again, as it may have been between.</summary>
     private async ValueTask<LandingAnswer> LowerAsync(LandingRun run)
     {
         int[] rows = [.. Stage.Rows.Index().Where(row => run.IsLowered(run.Shape.Rows[row.Index])).Select(row => row.Index)];
         HashSet<int> left = [];
         bool isTold = false;
-        int[] Staying(int[] of, Func<int, bool> isChanged)
+        bool IsTheirs(int row, HeldRow held) => (held.Change & ~landings[row].Change) != 0;
+        int[] Going(int[] of, Func<int, LeftWhy?> whyNot)
         {
-            left.UnionWith(of.Where(isChanged).Select(UnitOf));
+            foreach (int row in of)
+            {
+                if (whyNot(row) is { } not)
+                {
+                    left.Add(UnitOf(row));
+                    why[UnitOf(row)] ??= not;
+                }
+            }
             return [.. of.Where(row => !left.Contains(UnitOf(row)))];
         }
         LandingAnswer lowered = await AskedAsync(async token =>
         {
             await HoldingAsync(rows.Select(row => Stage.Rows[row]), token).ConfigureAwait(false);
+            ImmutableArray<RowStands> stands = Teller.Stands(Stage, has);
             // One that is by neither of its names any more was renamed.
-            int[] goes = Staying(rows, row => !has.TryGetValue(Stage.Rows[row].ItemId, out HeldRow held) || (held.Change & ~landings[row].Change) != 0);
+            int[] goes = Going(rows, row => !has.TryGetValue(Stage.Rows[row].ItemId, out HeldRow held) || IsTheirs(row, held) ? LeftWhy.CheckedOut : stands[row] != RowStands.From ? LeftWhy.EditedHere : null);
             if (goes.Length == 0)
             {
                 return LandingSaid.Done;
             }
             Dictionary<int, HeldRow> had = new(has);
-            ImmutableArray<RowStands> gone = [.. run.Known.Select((known, row) => goes.Contains(row) ? RowStands.Gone : known)];
+            HashSet<int> going = [.. goes];
+            ImmutableArray<RowStands> gone = [.. run.Known.Select((known, row) => going.Contains(row) ? RowStands.Gone : known)];
             await tools.Server.HaveAsync(tools.Workspace, Teller.Updates(Stage, goes, run.Known, gone, has), token).ConfigureAwait(false);
             isTold = true;
-            Dictionary<int, ChangeKinds> pending = await PendingAsync(goes, token).ConfigureAwait(false);
-            int[] stays = Staying(goes, row => (pending.GetValueOrDefault(Stage.Rows[row].ItemId) & ~landings[row].Change) != 0);
-            LocalVersionUpdate[] back = [.. goes.Except(stays).Select(row => Stage.Rows[row].ItemId).Where(item => had.TryGetValue(item, out HeldRow one) && one.Local is not null)
-                .Select(item => new LocalVersionUpdate(had[item].Item, item, had[item].Local, had[item].Version)).OrderBy(one => one.Local, StringComparer.Ordinal)];
+            await PendingAsync(goes, token).ConfigureAwait(false);
+            bool IsPending(int row) => IsTheirs(row, pending.GetValueOrDefault(Stage.Rows[row].ItemId));
+            int[] stays = Going(goes, row => IsPending(row) ? LeftWhy.CheckedOut : null);
+            LocalVersionUpdate? Back(int row)
+            {
+                int item = Stage.Rows[row].ItemId;
+                HeldRow back = IsPending(row) ? pending[item] : had[item];
+                // One that a rename took where nobody says can't be said to be anywhere.
+                string? local = back.Local ?? ((back.Change & ChangeKinds.Rename) != 0 ? null : had[item].Local);
+                return local is null ? null : new LocalVersionUpdate(back.Item, item, local, back.Version);
+            }
+            LocalVersionUpdate[] back = [.. goes.Except(stays).Select(Back).OfType<LocalVersionUpdate>().OrderBy(one => one.Local, StringComparer.Ordinal)];
             if (back.Length > 0)
             {
                 await tools.Server.HaveAsync(tools.Workspace, back, token).ConfigureAwait(false);
             }
             return LandingSaid.Done;
         }).ConfigureAwait(false);
-        foreach (int unit in left)
-        {
-            why[unit] ??= LeftWhy.CheckedOut;
-        }
         if (lowered.Said == LandingSaid.Refused && !isTold)
         {
             // It concerns those rows' units alone: the others go on.
             (Failure, lowered) = (null, new LandingAnswer(LandingSaid.Done));
-            foreach (int unit in rows.Select(UnitOf))
-            {
-                left.Add(unit);
-                why[unit] ??= LeftWhy.ServerRefused;
-            }
+            Going(rows, _ => LeftWhy.ServerRefused);
         }
         return lowered.Said == LandingSaid.Refused ? new LandingAnswer(LandingSaid.Lost) : lowered with { Left = [.. why.Select((_, unit) => left.Contains(unit))] };
     }
 
-    /// <summary>What is pending on some rows' items, one renamed since named by what it was.</summary>
-    private async Task<Dictionary<int, ChangeKinds>> PendingAsync(int[] rows, CancellationToken token)
+    /// <summary>Takes note of what is pending on some rows' items, each asked for by every name it may have: where that is, by
+    /// its name at the server without it, and the version it was made on, whatever the workspace is told to have since.</summary>
+    private async Task PendingAsync(int[] rows, CancellationToken token)
     {
-        Dictionary<int, ChangeKinds> pending = [];
-        await tools.Server.PendingAsync(tools.Workspace, tools.Workspace, [.. rows.Select(row => new ItemSpec(Stage.Rows[row].From!.Item))], downloads: false, (_, change) =>
+        pending = [];
+        ItemSpec[] asked = [.. rows.SelectMany(row => (IEnumerable<string?>)[Stage.Rows[row].From?.Item, Stage.Rows[row].To?.Item, has.GetValueOrDefault(Stage.Rows[row].ItemId).Item])
+            .OfType<string>().Distinct(StringComparer.Ordinal).Select(item => new ItemSpec(item))];
+        await (asked.Length == 0 ? Task.CompletedTask : tools.Server.PendingAsync(tools.Workspace, tools.Workspace, asked, downloads: false, (_, change) =>
         {
-            pending[change.ItemId] = pending.GetValueOrDefault(change.ItemId) | change.Change;
+            string item = (change.Change & ChangeKinds.Rename) != 0 ? change.SourceServerItem ?? change.ServerItem : change.ServerItem;
+            pending[change.ItemId] = new HeldRow(item, change.Local, change.Version, pending.GetValueOrDefault(change.ItemId).Change | change.Change);
             return ValueTask.CompletedTask;
-        }, token).ConfigureAwait(false);
-        return pending;
+        }, token)).ConfigureAwait(false);
     }
 
     private int UnitOf(int row) => Stage.Paths[(Stage.Rows[row].From ?? Stage.Rows[row].To)!.Path].Unit;
@@ -434,6 +462,8 @@ internal sealed class LandingBatch : ILandingHands
         LandingAnswer asked = await AskedAsync(async token =>
         {
             await HoldingAsync(Stage.Rows, token).ConfigureAwait(false);
+            // One that was told to be gone is nobody's here, though another client has it checked out.
+            await PendingAsync([.. Stage.Rows.Index().Where(row => has.TryGetValue(row.Item.ItemId, out HeldRow held) ? (held.Change & ChangeKinds.Edit) != 0 : row.Item.Lowers).Select(row => row.Index)], token).ConfigureAwait(false);
             return LandingSaid.Done;
         }).ConfigureAwait(false);
         return asked with { Rows = Teller.Stands(Stage, has) };

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 
 namespace Passenger.Tfvc;
@@ -9,16 +10,21 @@ namespace Passenger.Tfvc;
 internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
 {
     private readonly Lock gate = new();
+    private readonly LandingTops tops = new(stage.Tops);
 
     /// <summary>The number each disk has now, by the one it had.</summary>
     private readonly Dictionary<ulong, ulong> disks = [];
 
+    /// <summary>The batch's own files by their names, as they were last looked for.</summary>
     private Dictionary<string, string>? found;
 
     /// <summary>The homes that weren't where they were as <see cref="found"/> was made.</summary>
     private readonly HashSet<int> gone = [];
 
-    /// <summary>Where a file of a home's is, or would be; null where the disk the home is on isn't there.</summary>
+    /// <summary>Whether the batch was done with: its files are then looked for only on a disk that is there.</summary>
+    public bool IsDone { get; init; }
+
+    /// <summary>Where a file of a home's is, or would be; null where it may be on a disk that isn't there.</summary>
     public string? Of(int home, string file)
     {
         JournalHome one = stage.Homes[home];
@@ -28,33 +34,27 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
             // A disk that numbers nothing.
             return here;
         }
-        ulong? disk;
         lock (gate)
         {
-            disk = DiskOf(one.Device);
-        }
-        if (disk is not { } now || IsThere(one, now))
-        {
-            return disk is null ? null : here;
-        }
-        if (DiskAbove(one.At) != now)
-        {
-            return null;
-        }
-        lock (gate)
-        {
-            return Found(home).GetValueOrDefault(file, here);
+            return DiskOf(one.Device) is not { } now ? null
+                : IsThere(one, now) ? here
+                : DiskAbove(one.At) != now ? null
+                : Elsewhere(home, file) ?? (IsBare(one, now) ? null : here);
         }
     }
 
-    private static bool IsThere(JournalHome home, ulong disk) => FileIdentity.At(home.At) == new FileNumber(disk, home.File);
+    /// <summary>The files in a folder that go by a batch's name; none where it can't be read.</summary>
+    public static IEnumerable<string> FilesIn(string folder, string batch) =>
+        Directory.EnumerateFiles(folder, batch + "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 });
+
+    private bool IsThere(JournalHome home, ulong disk) => tops.NumberOf(home.At) == new FileNumber(disk, home.File);
 
     /// <summary>The disk of the nearest folder that is there, a home itself among them.</summary>
-    private static ulong? DiskAbove(string folder)
+    private ulong? DiskAbove(string folder)
     {
         for (string? above = folder; above is not null; above = Path.GetDirectoryName(above))
         {
-            if (FileIdentity.At(above) is { } number)
+            if (tops.NumberOf(above) is { } number)
             {
                 return number.Volume;
             }
@@ -62,9 +62,17 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
         return null;
     }
 
+    /// <summary>Whether the workspace's folder that a home lies in isn't there or has nothing in it, as where a disk isn't
+    /// mounted, and isn't known for the one it was.</summary>
+    private bool IsBare(JournalHome home, ulong disk)
+    {
+        string top = tops.Around(home.At).FirstOrDefault(home.At);
+        return !LandingTops.HoldsAny(top) && !stage.Homes.Any(one => PathNames.Same(one.At, top) && IsThere(one, disk));
+    }
+
     /// <summary>The number a disk has now. One it didn't have before is believed where a home that has its own number there
     /// still holds something of the batch's, or all its homes do have theirs, and not each is the top of a disk, as those
-    /// have one number on all.</summary>
+    /// have one number on all; or else where the batch's own files are, whatever numbers a disk gives.</summary>
     private ulong? DiskOf(ulong device)
     {
         if (disks.TryGetValue(device, out ulong known))
@@ -72,12 +80,12 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
             return known;
         }
         JournalHome[] homes = [.. stage.Homes.Where(home => home.Device == device)];
-        ILookup<ulong, int> places = stage.Homes.Index().Where(home => home.Item.Device == device).Select(home => (Home: home.Index, Now: FileIdentity.At(home.Item.At)))
+        ILookup<ulong, int> places = stage.Homes.Index().Where(home => home.Item.Device == device).Select(home => (Home: home.Index, Now: tops.NumberOf(home.Item.At)))
             .Where(one => one.Now is { } now && now.Number == stage.Homes[one.Home].File).ToLookup(one => one.Now!.Value.Volume, one => one.Home);
         ulong? disk = places.Contains(device) ? device
             : places.FirstOrDefault(place => place.Any(isKnown)) is { } sure ? sure.Key
             : places.Count == 1 && places.Single() is { } only && only.Count() == homes.Length && only.Any(home => !IsTop(stage.Homes[home].At, only.Key)) ? only.Key
-            : homes.Any(home => DiskAbove(home.At) == device) ? device : null;
+            : homes.Any(home => DiskAbove(home.At) == device && !IsBare(home, device)) ? device : Holding(device);
         if (disk is { } now)
         {
             disks.Add(device, now);
@@ -85,28 +93,52 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
         return disk;
     }
 
-    private static bool IsTop(string folder, ulong disk) => Path.GetDirectoryName(folder) is not { } above || FileIdentity.At(above)?.Volume != disk;
+    private bool IsTop(string folder, ulong disk) => Path.GetDirectoryName(folder) is not { } above || tops.NumberOf(above)?.Volume != disk;
 
-    /// <summary>The batch's own files wherever they are in the workspace, as a folder that held some was renamed. All of it is
-    /// walked, so only once for the folders that are gone by then, and again for one that goes later.</summary>
-    private Dictionary<string, string> Found(int home)
+    /// <summary>The disk that has files of the batch's own that were on another by its number: in a home, or wherever the
+    /// folder that held them went.</summary>
+    private ulong? Holding(ulong device)
     {
-        if (found is not null && gone.Contains(home))
+        bool IsOf(string file) => HomeOf(Path.GetFileName(file.AsSpan())) is { } home && stage.Homes[home].Device == device;
+        string? held = InHomes().SelectMany(one => one.Files).FirstOrDefault(IsOf) ?? (IsDone ? null : (found ?? Look()).Values.FirstOrDefault(IsOf));
+        return held is null ? null : tops.NumberOf(Path.GetDirectoryName(held)!)?.Volume;
+    }
+
+    /// <summary>The home of one of the batch's own files, by its name.</summary>
+    private int? HomeOf(ReadOnlySpan<char> name)
+    {
+        ReadOnlySpan<char> path = name[stage.Id.Length..];
+        return int.TryParse(path[..Math.Max(path.IndexOfAnyExceptInRange('0', '9'), 0)], NumberStyles.None, CultureInfo.InvariantCulture, out int at) && at < stage.Paths.Length ? stage.Paths[at].Home : null;
+    }
+
+    private IEnumerable<(string Folder, IEnumerable<string> Files)> InHomes() => stage.Homes.Where(home => Directory.Exists(home.At)).Select(home => (home.At, FilesIn(home.At, stage.Id)));
+
+    /// <summary>Where one of the batch's own files is now that its home isn't where it was; null where it is nowhere. Looked
+    /// for only once for the homes that are gone by then, again for one that goes later, and where its folder went once more.</summary>
+    private string? Elsewhere(int home, string file)
+    {
+        Dictionary<string, string> files = found is not null && gone.Contains(home) ? found : Look();
+        if (files.TryGetValue(file, out string? at) && !Directory.Exists(Path.GetDirectoryName(at)))
         {
-            return found;
+            files = Look();
         }
-        gone.Add(home);
+        return files.GetValueOrDefault(file);
+    }
+
+    /// <summary>Looks for the batch's own files in its homes and all through the workspace's folders.</summary>
+    private Dictionary<string, string> Look()
+    {
         gone.UnionWith(stage.Homes.Index().Where(one => !(disks.TryGetValue(one.Item.Device, out ulong disk) && IsThere(one.Item, disk))).Select(one => one.Index));
         HashSet<ulong> homes = [.. stage.Homes.Select(one => one.File)];
         found = new(StringComparer.Ordinal);
         // Where a folder was copied its files are there twice: they are its own where it is the same folder, else where it was.
-        foreach ((string folder, IEnumerable<string> files) in stage.Homes.Where(one => Directory.Exists(one.At)).Select(one => (one.At, Directory.EnumerateFiles(one.At, stage.Id + "*")))
-            .Concat(stage.Tops.Where(Directory.Exists).SelectMany(top => PathNames.FilesUnder(top, _ => true, (folder, name) => name.StartsWith(stage.Id) ? Path.Join(folder, name) : null)).Select(one => (one.Folder, (IEnumerable<string>)one.Files))))
+        foreach ((string folder, IEnumerable<string> files) in InHomes().Concat(stage.Tops.Where(Directory.Exists)
+            .SelectMany(top => PathNames.FilesUnder(top, under => !tops.Contains(under), (folder, name) => name.StartsWith(stage.Id) ? Path.Join(folder, name) : null)).Select(one => (one.Folder, (IEnumerable<string>)one.Files))))
         {
             bool? isHome = null;
             foreach (string file in files)
             {
-                if (!found.TryAdd(Path.GetFileName(file), file) && (isHome ??= FileIdentity.At(folder) is { } number && homes.Contains(number.Number)) == true)
+                if (!found.TryAdd(Path.GetFileName(file), file) && (isHome ??= tops.NumberOf(folder) is { } number && homes.Contains(number.Number)) == true)
                 {
                     found[Path.GetFileName(file)] = file;
                 }

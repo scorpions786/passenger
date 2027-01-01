@@ -13,8 +13,14 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
 
     public Mappings Mapped { get; init; } = new([new WorkingFolder(TfvcRig.Project, folder, WorkingFolderType.Map, RecursionType.Full)]);
 
-    /// <summary>Whether the person says that a folder with nothing in it is so by their own hand.</summary>
-    public bool IsEmptied { get; init; }
+    /// <summary>The folders with nothing in them that the person says are so by their own hand.</summary>
+    public string[] Emptied { get; set; } = [];
+
+    /// <summary>Those the last plan left as they may be disks that aren't mounted.</summary>
+    public IReadOnlyList<string> Away { get; private set; } = [];
+
+    /// <summary>What writes a file otherwise than by its download alone.</summary>
+    public Func<ContentWriter, ContentWriter> Writes { get; init; } = contents => contents;
 
     public static TfvcConnection Connection(Uri collection) =>
         new(collection, TfvcCredentials.Token("not-a-real-token", new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)), new TfvcSignIns(null), () => true, false);
@@ -26,13 +32,14 @@ internal sealed class LandingGet(TfvcServer server, WorkspaceName workspace, str
     {
         await using WorkspaceOperation operation = await operations.BeginAsync(Cancel);
         (IReadOnlyList<Landing> landings, ContentWriter contents) = await WantedAsync(version);
-        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel, IsEmptied);
+        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel, Emptied);
         planned?.Invoke();
         if (plannedAgain)
         {
-            plan = await operation.PlanAsync(landings, Mapped, Cancel, IsEmptied);
+            plan = await operation.PlanAsync(landings, Mapped, Cancel, Emptied);
         }
-        return await operation.LandAsync(plan, contents, cancel ?? Cancel);
+        Away = plan.Away;
+        return await operation.LandAsync(plan, Writes(contents), cancel ?? Cancel);
     }
 
     /// <summary>What the server would have done to the files here for a version, and what writes each.</summary>

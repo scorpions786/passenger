@@ -10,22 +10,23 @@ internal sealed class DiskSights : ILandingSights
     private const int AtOnce = 8;
 
     private readonly Mappings mappings;
+    private readonly LandingTops tops;
     private readonly JournalState state;
     private readonly ConcurrentDictionary<string, LandingSight> seen = new(PathNames.Comparer);
     private readonly Dictionary<string, bool> straight = new(PathNames.Comparer);
     private readonly HashSet<string> claimed;
-    private readonly string[] away;
+    private readonly HashSet<string> away;
 
-    private DiskSights(Mappings mappings, JournalState state, string[] away)
+    private DiskSights(Mappings mappings, JournalState state, IEnumerable<string> away)
     {
-        this.away = away;
-        (this.mappings, this.state) = (mappings, state);
+        this.away = new HashSet<string>(away, PathNames.Comparer);
+        (this.mappings, tops, this.state) = (mappings, mappings.Mapped, state);
         claimed = new HashSet<string>(state.Batches.Where(batch => batch.Last == LandingLine.Claim)
             .SelectMany(batch => batch.Paths.Where(path => !batch.Backs[path.Unit]).SelectMany(path => (IEnumerable<string?>)[path.At, path.Was])).OfType<string>(), PathNames.Comparer);
     }
 
-    /// <param name="away">Those of the workspace's folders that aren't to be believed: see <see cref="BareOf"/>.</param>
-    public static DiskSights Of(IReadOnlyList<Landing> landings, Mappings mappings, JournalState state, string[] away, CancellationToken cancel)
+    /// <param name="away">Those of the workspace's folders that aren't to be believed: see <see cref="FoldersOf"/>.</param>
+    public static DiskSights Of(IReadOnlyList<Landing> landings, Mappings mappings, JournalState state, IEnumerable<string> away, CancellationToken cancel)
     {
         DiskSights sights = new(mappings, state, away);
         HashSet<string> here = new(landings.Select(landing => landing.From?.Local).OfType<string>(), PathNames.Comparer);
@@ -34,16 +35,31 @@ internal sealed class DiskSights : ILandingSights
         return sights;
     }
 
-    /// <summary>The workspace's folders that something is to be landed in though they aren't there or have nothing in them,
-    /// each with whether it isn't there and whether an item landed is from it.</summary>
-    public static (string Top, bool IsMissing, bool IsHad)[] BareOf(IReadOnlyList<Landing> landings, Mappings mappings)
+    /// <summary>The workspace's folders that something is to be landed in, as they are now: whether each has nothing in it or
+    /// isn't there, and whether an item landed is from it. Asked before anything in them is looked at, so that one that is
+    /// another folder by the time of the landing is known for it.</summary>
+    public static (LandingFolder Folder, bool IsBare, bool IsHad)[] FoldersOf(IReadOnlyList<Landing> landings, LandingTops tops)
     {
-        ILookup<string?, Landing> landed = landings.SelectMany(landing => PlacesOf(landing).Select(place => (Landing: landing, Top: mappings.Tops.FirstOrDefault(top => PathNames.Within(place.Local, top)))))
-            .Distinct().ToLookup(one => one.Top, one => one.Landing, PathNames.Comparer);
-        // A file may be mapped by itself: the folder it is in says it then.
-        string FolderOf(string top) => landed[top].Any(landing => landing.Type != ItemType.Folder && PlacesOf(landing).Any(place => PathNames.Same(place.Local, top))) ? Path.GetDirectoryName(top)! : top;
-        return [.. mappings.Tops.Where(top => landed.Contains(top) && !HoldsAny(FolderOf(top)))
-            .Select(top => (top, !Directory.Exists(FolderOf(top)), landed[top].Any(landing => landing.From is { } had && IsIn(had.Local, landing.Type, top))))];
+        Dictionary<string, (bool IsFile, bool IsHad)> landed = new(PathNames.Comparer);
+        foreach (Landing landing in landings)
+        {
+            foreach (LandingPlace place in PlacesOf(landing))
+            {
+                foreach (string top in tops.Around(place.Local))
+                {
+                    (bool isFile, bool isHad) = landed.GetValueOrDefault(top);
+                    landed[top] = (isFile || (landing.Type != ItemType.Folder && PathNames.Same(place.Local, top)), isHad || (place == landing.From && IsIn(place.Local, landing.Type, top)));
+                }
+            }
+        }
+        return [.. landed.Select(one =>
+        {
+            // A file may be mapped by itself: the folder it is in says it then.
+            string folder = one.Value.IsFile ? Path.GetDirectoryName(one.Key)! : one.Key;
+            FileNumber? number = tops.NumberOf(folder);
+            bool isThere = Directory.Exists(folder);
+            return (new LandingFolder(one.Key, folder, isThere ? number : null, !isThere), !LandingTops.HoldsAny(folder), one.Value.IsHad);
+        })];
     }
 
     /// <summary>Whether an item lies in one of the workspace's folders, which isn't empty then, or is the file mapped there.</summary>
@@ -51,29 +67,12 @@ internal sealed class DiskSights : ILandingSights
 
     private static IEnumerable<LandingPlace> PlacesOf(Landing landing) => ((IEnumerable<LandingPlace?>)[landing.From, landing.To]).OfType<LandingPlace>();
 
-    private static bool HoldsAny(string folder)
-    {
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(folder).Any();
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-        catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
-        {
-            // What it is refused, each file in it is too, and is left for that.
-            return true;
-        }
-    }
-
     public LandingSight At(string path) => seen.GetOrAdd(path, path => Look(path, isHad: false));
 
     public LeftWhy? Barred(string path) =>
         !IsWritten(path) ? LeftWhy.NameNotTaken
-        : !mappings.Tops.Any(top => PathNames.Within(path, top)) || !IsStraight(path) ? LeftWhy.OutsideMapping
-        : away.Any(top => PathNames.Within(path, top)) ? LeftWhy.Away
+        : !tops.Around(path).Any() || !IsStraight(path) ? LeftWhy.OutsideMapping
+        : tops.Around(path).Any(away.Contains) ? LeftWhy.Away
         : state.Edits.ContainsKey(path) ? LeftWhy.CheckedOut
         : claimed.Contains(path) ? LeftWhy.ClaimedElsewhere : null;
 
@@ -95,7 +94,7 @@ internal sealed class DiskSights : ILandingSights
     /// <summary>Whether no link on the way leads elsewhere: a folder that is one may end anywhere.</summary>
     private bool IsStraight(string path)
     {
-        if (mappings.Tops.Any(top => PathNames.Same(path, top)))
+        if (tops.Contains(path))
         {
             return true;
         }
@@ -111,12 +110,7 @@ internal sealed class DiskSights : ILandingSights
     /// proven before anything takes its place.</param>
     private LandingSight Look(string path, bool isHad)
     {
-        LandingThere there = DiskGround.There(path);
-        if (there == LandingThere.Link && mappings.Tops.Contains(path, PathNames.Comparer) && Directory.Exists(path))
-        {
-            // A disk mounted in a folder, which Windows has as a link.
-            there = LandingThere.Folder;
-        }
+        LandingThere there = tops.There(path);
         if (there != LandingThere.File)
         {
             return new LandingSight(there);
