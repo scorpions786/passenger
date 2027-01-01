@@ -44,7 +44,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
     {
         lock (gate)
         {
-            Make();
+            MakeFolder();
             using FileStream held = Hold();
             using FileStream file = new(FilePath, Alone(FileMode.OpenOrCreate));
             JournalState was = ReadOn(file);
@@ -110,7 +110,7 @@ internal sealed class JournalFile(string folder, Guid collection, WorkspaceName 
     private BegunLine Begin() => new(JournalText.Form, Guid.NewGuid().ToString("N")[..16], collection, workspace.Name, workspace.Owner);
 
     /// <summary>The folder is the person's alone: the journal names their files.</summary>
-    private void Make()
+    public void MakeFolder()
     {
         if (OperatingSystem.IsWindows())
         {

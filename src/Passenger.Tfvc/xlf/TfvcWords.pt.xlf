@@ -262,6 +262,11 @@
         <target state="new">Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</target>
         <note>Why a TFVC workspace's files are not changed: the folder Passenger keeps its records in, {folder}, is on a disk, often a network's, where a program can't keep others out of a file.</note>
       </trans-unit>
+      <trans-unit id="JournalAway">
+        <source>{folder} isn't there, and files in it were still being replaced: that goes on once it is back</source>
+        <target state="new">{folder} isn't there, and files in it were still being replaced: that goes on once it is back</target>
+        <note>Why some of a TFVC workspace's files are not changed: the drive or folder {folder}, its path, is gone, with files in it that Passenger had begun to replace.</note>
+      </trans-unit>
       <trans-unit id="JournalReplaced">
         <source>Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</source>
         <target state="new">Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</target>

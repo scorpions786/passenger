@@ -40,6 +40,29 @@ public sealed record Landing(int ItemId, ItemType Type, LandingPlace? From, Land
 /// <summary>Writes what a file is to hold, and answers what that is by its hash. The stream can go back and be cut.</summary>
 public delegate Task<Md5> ContentWriter(Landing landing, Stream into, CancellationToken cancel);
 
+/// <summary>A file put in its place, or taken from it.</summary>
+/// <param name="Was">Where what it held before can be read until the host answers; null where there was none.</param>
+public sealed record LandedFile(string Path, bool IsThere, string? Was);
+
+/// <summary>What the host is asked and told as files are landed, on any thread.</summary>
+public sealed record LandingSeams
+{
+    /// <summary>Which of some files have changes in an editor that are not saved: those are left.</summary>
+    public Func<IReadOnlyList<string>, ValueTask<IReadOnlySet<string>>>? InHand { get; init; }
+
+    /// <summary>A file is about to be changed.</summary>
+    public Action<string>? Writing { get; init; }
+
+    public Func<LandedFile, ValueTask>? Wrote { get; init; }
+
+    public Action<string>? Log { get; init; }
+}
+
+/// <summary>What became of a plan.</summary>
+/// <param name="Ended">What ended it before its end, or null: what is in neither list then was not begun, or is settled by
+/// the next operation.</param>
+public sealed record LandingReport(IReadOnlyList<Landing> Landed, IReadOnlyList<LandingLeft> Left, Exception? Ended);
+
 /// <summary>Why an item was left as it is. What depends on it is left with it.</summary>
 public enum LeftWhy
 {
@@ -100,8 +123,7 @@ public sealed class LandingPlan
 {
     internal LandingPlan(ImmutableArray<LandingUnit> units, IReadOnlyList<LandingLeft> left)
     {
-        Units = units;
-        Left = left;
+        (Units, Left) = (units, left);
         Count = units.Sum(unit => unit.Landings.Length);
     }
 
@@ -111,9 +133,18 @@ public sealed class LandingPlan
     public IReadOnlyList<LandingLeft> Left { get; }
 
     internal ImmutableArray<LandingUnit> Units { get; }
+
+    /// <summary>The workspace's folders on this machine.</summary>
+    internal ImmutableArray<string> Tops { get; init; } = [];
 }
 
 /// <summary>Items that depend on each other, landed together or not at all.</summary>
 /// <param name="Paths">Their paths, in no batch yet: of unit and home 0.</param>
 /// <param name="Rows">Their rows, one for each of them.</param>
-internal sealed record LandingUnit(ImmutableArray<Landing> Landings, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows);
+internal sealed record LandingUnit(ImmutableArray<Landing> Landings, ImmutableArray<JournalPath> Paths, ImmutableArray<JournalRow> Rows)
+{
+    public bool IsFolders => Landings.All(landing => landing.Type == ItemType.Folder);
+
+    /// <summary>Whether it is only folders, and one of them is to be gone.</summary>
+    public bool IsGoing => IsFolders && Paths.Any(path => path is { Folder: false, After: null });
+}

@@ -1,0 +1,411 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using Passenger.Core;
+
+namespace Passenger.Tfvc;
+
+/// <summary>Who does what a <see cref="LandingRun"/> decides.</summary>
+internal interface ILandingHands
+{
+    ValueTask<LandingAnswer> DoAsync(LandingRun run, LandingStep step);
+}
+
+/// <summary>What a batch is landed with, the same for all of an operation's.</summary>
+/// <param name="Write">Writes a line to the journal, as long as the operation still has the workspace.</param>
+internal sealed record LandingTools(Func<Func<JournalState, JournalLine?>, JournalState> Write, TfvcServer Server, WorkspaceName Workspace, KeptFiles Kept, LandingSeams Seams)
+{
+    /// <summary>How much is brought before what isn't begun is left to the next batch.</summary>
+    public long MostBytes { get; init; } = 64L << 20;
+}
+
+/// <summary>A batch of units on its way to its places, or one another operation left: each step of its
+/// <see cref="LandingRun"/> done to the journal, the disk and the server, and noted why a unit is left as it is.</summary>
+internal sealed class LandingBatch : ILandingHands
+{
+    private const int FilesAtOnce = 8;
+
+    /// <summary>How many units a server refuses to hear of before all it is told is taken for refused.</summary>
+    private const int MostRefused = 16;
+
+    /// <summary>For how long files are brought before what isn't begun is left to the next batch.</summary>
+    private static readonly TimeSpan MostBringing = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long a batch waits in all for other programs to let go of files, and how often it looks.</summary>
+    private static readonly TimeSpan MostWaiting = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(50);
+
+    private readonly LandingTools tools;
+    private readonly ImmutableArray<Landing> landings;
+    private readonly ContentWriter? contents;
+    private readonly CancellationToken cancel;
+    private readonly DiskGround ground;
+    private readonly LeftWhy?[] why;
+    private readonly bool[] later;
+    private readonly Dictionary<int, HeldRow> has = [];
+    private ImmutableArray<JournalLitter> litter;
+    private TimeSpan waited;
+    private int at;
+
+    /// <summary>A batch to be landed: <paramref name="landings"/> are its rows'.</summary>
+    public LandingBatch(LandingTools tools, StageLine stage, ImmutableArray<Landing> landings, ContentWriter contents, CancellationToken cancel)
+        : this(tools, new JournalBatch(stage), cancel)
+    {
+        (this.landings, this.contents) = (landings, contents);
+    }
+
+    /// <summary>One that was left, as the journal has it.</summary>
+    public LandingBatch(LandingTools tools, JournalBatch batch, CancellationToken cancel)
+    {
+        (this.tools, Stage, this.cancel) = (tools, batch.Stage, cancel);
+        ground = new DiskGround(batch.Stage, tools.Kept) { Brought = batch.Brought };
+        why = new LeftWhy?[batch.Backs.Length];
+        later = new bool[batch.Backs.Length];
+        litter = batch.Last == LandingLine.Done ? batch.Litter : default;
+    }
+
+    public StageLine Stage { get; }
+
+    /// <summary>What ended the batch before its end, or kept all of it from being brought.</summary>
+    public Exception? Failure { get; private set; }
+
+    /// <summary>What a run that stopped was stopped by: where nothing refused anything, its disk isn't there.</summary>
+    public Exception WhyStopped => Failure ?? ground.Refusal ?? new TfvcJournalFailure(TfvcJournalFailureKind.Away, TfvcWords.JournalAway(Stage.Homes[Stage.Paths[at].Home].At));
+
+    /// <summary>Why a unit was left, where it was for a reason of its own.</summary>
+    public LeftWhy? WhyOf(int unit) => why[unit];
+
+    /// <summary>Whether a unit is to be landed by another batch.</summary>
+    public bool IsLater(int unit) => later[unit];
+
+    /// <summary>Does all there is to do, until it is over or can't go on.</summary>
+    public static async Task<LandingRun> RunAsync(LandingRun run, ILandingHands hands, Func<LandingRun, bool>? until = null)
+    {
+        while (!run.IsOver && !run.IsStopped && until?.Invoke(run) != true)
+        {
+            run = run.Take(await hands.DoAsync(run, run.Next()).ConfigureAwait(false));
+        }
+        return run;
+    }
+
+    public async ValueTask<LandingAnswer> DoAsync(LandingRun run, LandingStep step)
+    {
+        at = step.Path;
+        LandingAnswer answer = step.Verb switch
+        {
+            LandingVerb.Write => await WriteAsync(run, step.Line).ConfigureAwait(false),
+            LandingVerb.Bring => await BringAsync().ConfigureAwait(false),
+            LandingVerb.Lower => await LowerAsync(run).ConfigureAwait(false),
+            LandingVerb.Move => await HeldAsync(() => ground.Move(step.Path, step.Name, step.To)).ConfigureAwait(false),
+            LandingVerb.Look => await HeldAsync(() => ground.Look(step.Path, step.Name, run.Phase, run.Backs[Stage.Paths[step.Path].Unit])).ConfigureAwait(false),
+            LandingVerb.Flush => run.Phase == LandingPhase.Flushing ? ground.Flush(run.Backs) : ground.FlushHomes(),
+            LandingVerb.Keep => ground.Keep(step.Path, step.Name),
+            LandingVerb.Delete => await HeldAsync(() => ground.Delete(step.Path, step.Name)).ConfigureAwait(false),
+            LandingVerb.Ask => await AskAsync().ConfigureAwait(false),
+            LandingVerb.Tell => await TellAsync(run).ConfigureAwait(false),
+            _ => throw new UnreachableException(),
+        };
+        if (step.Verb is LandingVerb.Move or LandingVerb.Look)
+        {
+            why[Stage.Paths[step.Path].Unit] ??= WhyNot(run.Phase, answer);
+        }
+        return answer;
+    }
+
+    private static LeftWhy? WhyNot(LandingPhase phase, LandingAnswer answer) => phase switch
+    {
+        LandingPhase.Proving when answer.Holds != LandingHolds.Before => answer.Holds == LandingHolds.Unread ? LeftWhy.Refused : LeftWhy.EditedHere,
+        LandingPhase.Clearing or LandingPhase.Placing => answer.Said switch
+        {
+            LandingSaid.Gone => phase == LandingPhase.Clearing ? LeftWhy.EditedHere : LeftWhy.Refused,
+            LandingSaid.Taken => LeftWhy.InTheWay,
+            LandingSaid.Held => LeftWhy.HeldByAnother,
+            LandingSaid.Refused => LeftWhy.Refused,
+            _ => null,
+        },
+        _ => null,
+    };
+
+    /// <summary>Tries again what another program only keeps for a moment, as a scanner does each new file on Windows: all of a
+    /// batch's tries share one wait, so that a program that lets go of nothing holds up no more than that.</summary>
+    private async ValueTask<LandingAnswer> HeldAsync(Func<LandingAnswer> act)
+    {
+        LandingAnswer answer = act();
+        while (ground.IsHeld && waited < MostWaiting)
+        {
+            waited += BetweenTries;
+            await Task.Delay(BetweenTries, CancellationToken.None).ConfigureAwait(false);
+            answer = act();
+        }
+        return answer;
+    }
+
+    private async ValueTask<LandingAnswer> WriteAsync(LandingRun run, LandingLine line)
+    {
+        ImmutableArray<bool> left = run.Backs;
+        try
+        {
+            switch (line)
+            {
+                case LandingLine.Stage:
+                    tools.Write(_ => Stage);
+                    break;
+                case LandingLine.Claim:
+                    tools.Write(state =>
+                    {
+                        left = Barred(state, run.Backs);
+                        return left.Contains(false) ? new ClaimLine(Stage.Id, UnitsOf(left), ground.Brought) : null;
+                    });
+                    Announce(left);
+                    break;
+                case LandingLine.Landed:
+                    tools.Write(_ => new LandedLine(Stage.Id, UnitsOf(run.Backs)));
+                    await ShowAsync(run.Backs).ConfigureAwait(false);
+                    break;
+                case LandingLine.Done when litter.IsDefault || !litter.SequenceEqual(LitterOf(run)):
+                    tools.Write(_ => new DoneLine(Stage.Id, litter = LitterOf(run)));
+                    break;
+            }
+            return new LandingAnswer(LandingSaid.Done, Left: line == LandingLine.Claim ? left : default);
+        }
+        catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
+        {
+            Failure ??= refused;
+            return new LandingAnswer(LandingSaid.Refused);
+        }
+    }
+
+    private static ImmutableArray<int> UnitsOf(ImmutableArray<bool> left) => [.. left.Index().Where(one => one.Item).Select(one => one.Index)];
+
+    private static ImmutableArray<JournalLitter> LitterOf(LandingRun run) => [.. run.Litter.Select(one => new JournalLitter(one.Path, one.Name))];
+
+    /// <summary>The units nothing may be done to, as the journal says now: a file of theirs was checked out since they were
+    /// staged, or is another batch's still.</summary>
+    private ImmutableArray<bool> Barred(JournalState state, ImmutableArray<bool> backs)
+    {
+        JournalBatch batch = state.Batch(Stage.Id)!;
+        ImmutableArray<bool> edited = state.EditedIn(batch);
+        HashSet<int> claimed = state.Batches.Any(other => other != batch && other.Last == LandingLine.Claim)
+            ? [.. Stage.Paths.Where(path => state.ClaimOf(path.At) is not null).Select(path => path.Unit)] : [];
+        for (int unit = 0; unit < why.Length; unit++)
+        {
+            why[unit] ??= backs[unit] || later[unit] ? null : edited[unit] ? LeftWhy.CheckedOut : claimed.Contains(unit) ? LeftWhy.ClaimedElsewhere : null;
+        }
+        return [.. backs.Select((back, unit) => back || edited[unit] || claimed.Contains(unit))];
+    }
+
+    private void Announce(ImmutableArray<bool> left)
+    {
+        foreach (JournalPath path in Stage.Paths.Where(path => !left[path.Unit]))
+        {
+            tools.Seams.Writing?.Invoke(path.At);
+        }
+    }
+
+    /// <summary>Lets the host see what was replaced while it is still there.</summary>
+    private async ValueTask ShowAsync(ImmutableArray<bool> backs)
+    {
+        if (tools.Seams.Wrote is not { } wrote)
+        {
+            return;
+        }
+        foreach ((int at, JournalPath path) in Stage.Paths.Index())
+        {
+            if (!backs[path.Unit] && (path.Before is not null || path.After is not null) && !path.Stands)
+            {
+                await wrote(new LandedFile(path.At, path.After is not null, path.Before is null ? null : ground.Own(at, LandingName.Aside))).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Brings the files, several at once. Units not begun once enough came are left to another batch; one whose file
+    /// can't be had is left by itself; what would keep every file from coming ends it all.</summary>
+    private async ValueTask<LandingAnswer> BringAsync()
+    {
+        long began = Stopwatch.GetTimestamp();
+        long bytes = 0;
+        bool[] begun = new bool[why.Length];
+        Dictionary<int, Landing> brings = [];
+        foreach ((int at, JournalRow row) in Stage.Rows.Index())
+        {
+            if (row.To is { } to && Stage.Paths[to.Path] is { After: not null, Stands: false })
+            {
+                brings[to.Path] = landings[at];
+            }
+        }
+        bool Begins(int unit)
+        {
+            lock (begun)
+            {
+                later[unit] |= !begun[unit] && begun.Contains(true) && (Volatile.Read(ref bytes) >= tools.MostBytes || Stopwatch.GetElapsedTime(began) >= MostBringing);
+                return begun[unit] = !later[unit] && why[unit] is null;
+            }
+        }
+        try
+        {
+            await Parallel.ForEachAsync(brings.Order(Comparer<KeyValuePair<int, Landing>>.Create((one, other) => one.Key - other.Key)),
+                new ParallelOptions { MaxDegreeOfParallelism = FilesAtOnce, CancellationToken = cancel }, async (one, token) =>
+                {
+                    int unit = Stage.Paths[one.Key].Unit;
+                    if (!Begins(unit))
+                    {
+                        return;
+                    }
+                    (LeftWhy? not, long length) = await BringAsync(one.Key, one.Value, token).ConfigureAwait(false);
+                    Interlocked.Add(ref bytes, length);
+                    lock (begun)
+                    {
+                        why[unit] ??= not;
+                    }
+                }).ConfigureAwait(false);
+            if (tools.Seams.InHand is { } inHand)
+            {
+                IReadOnlySet<string> edited = await inHand([.. Stage.Paths.Where(path => path.Before is not null).Select(path => path.At)]).ConfigureAwait(false);
+                foreach (JournalPath path in Stage.Paths.Where(path => edited.Contains(path.At)))
+                {
+                    why[path.Unit] ??= LeftWhy.InHand;
+                }
+            }
+        }
+        catch (Exception failed) when (failed is IOException or UnauthorizedAccessException or TfvcFailure or OperationCanceledException)
+        {
+            Failure = failed;
+            return new LandingAnswer(LandingSaid.Refused);
+        }
+        return new LandingAnswer(LandingSaid.Done, Left: [.. why.Select((not, unit) => not is not null || later[unit])]);
+    }
+
+    private async Task<(LeftWhy? Why, long Length)> BringAsync(int path, Landing landing, CancellationToken token)
+    {
+        try
+        {
+            return await ground.BringAsync(path, landing, contents!, token).ConfigureAwait(false);
+        }
+        catch (TfvcFailure none) when (none.Kind is TfvcFailureKind.Destroyed or TfvcFailureKind.Damaged)
+        {
+            return (none.Kind == TfvcFailureKind.Destroyed ? LeftWhy.Destroyed : LeftWhy.Damaged, 0);
+        }
+        catch (Exception refused) when (refused is UnauthorizedAccessException or PathTooLongException or DirectoryNotFoundException or FileNotFoundException)
+        {
+            return (LeftWhy.Refused, 0);
+        }
+    }
+
+    /// <summary>Tells the server that the rows to be lowered are not here, and looks whether somebody checked one out.</summary>
+    private async ValueTask<LandingAnswer> LowerAsync(LandingRun run)
+    {
+        int[] rows = [.. Stage.Rows.Index().Where(row => run.IsLowered(run.Shape.Rows[row.Index])).Select(row => row.Index)];
+        LandingAnswer lowered = await AskedAsync(async token =>
+        {
+            ImmutableArray<RowStands> gone = [.. run.Known.Select((known, row) => rows.Contains(row) ? RowStands.Gone : known)];
+            await tools.Server.HaveAsync(tools.Workspace, Teller.Updates(Stage, rows, run.Known, gone, has), token).ConfigureAwait(false);
+            await HoldingAsync(rows.Select(row => Stage.Rows[row]), token).ConfigureAwait(false);
+            return LandingSaid.Done;
+        }).ConfigureAwait(false);
+        if (lowered.Said == LandingSaid.Refused)
+        {
+            // It concerns those rows' units alone: the others go on.
+            Failure = null;
+        }
+        int[] units = [.. rows.Select(UnitOf).Distinct()];
+        int[] edited = [.. rows.Where(row => has.TryGetValue(Stage.Rows[row].ItemId, out HeldRow held) && (held.Change & ~landings[row].Change & ChangeKinds.Edit) != 0).Select(UnitOf)];
+        foreach (int unit in lowered.Said == LandingSaid.Refused || edited.Length > 0 ? units : [])
+        {
+            why[unit] ??= lowered.Said == LandingSaid.Refused ? LeftWhy.ServerRefused : edited.Contains(unit) ? LeftWhy.CheckedOut : null;
+            later[unit] = why[unit] is null;
+        }
+        return lowered.Said == LandingSaid.Done && edited.Length > 0 ? new LandingAnswer(LandingSaid.CheckedOut) : lowered;
+    }
+
+    private int UnitOf(int row) => Stage.Paths[(Stage.Rows[row].From ?? Stage.Rows[row].To)!.Path].Unit;
+
+    private async ValueTask<LandingAnswer> AskAsync()
+    {
+        LandingAnswer asked = await AskedAsync(async token =>
+        {
+            await HoldingAsync(Stage.Rows, token).ConfigureAwait(false);
+            return LandingSaid.Done;
+        }).ConfigureAwait(false);
+        return asked with { Rows = Teller.Stands(Stage, has) };
+    }
+
+    /// <summary>Takes note of how the server has some rows, and of those it has nowhere.</summary>
+    private async Task HoldingAsync(IEnumerable<JournalRow> rows, CancellationToken token)
+    {
+        Dictionary<int, HeldRow> held = [];
+        HashSet<int> asked = [.. rows.Select(row => row.ItemId)];
+        await tools.Server.WorkspaceItemsAsync(tools.Workspace, new ItemQuery(Teller.Asked(Stage, Stage.Rows.Where(row => asked.Contains(row.ItemId)))), (_, item) =>
+        {
+            held[item.ItemId] = new HeldRow(item.CommittedServerItem ?? item.ServerItem, item.Local, item.Changeset, item.Change);
+            return ValueTask.CompletedTask;
+        }, token).ConfigureAwait(false);
+        foreach (int item in asked)
+        {
+            has.Remove(item);
+            if (held.TryGetValue(item, out HeldRow one))
+            {
+                has.Add(item, one);
+            }
+        }
+    }
+
+    /// <summary>Tells the server of all rows at once, as it takes all or none; where it refuses, of half the units, and so on
+    /// down to the ones it refuses.</summary>
+    private async ValueTask<LandingAnswer> TellAsync(LandingRun run)
+    {
+        ImmutableArray<RowStands> stands = run.Wanted;
+        TfvcFailure? refusal = null;
+        int refused = 0;
+        async Task Tell(ArraySegment<IGrouping<int, int>> units, CancellationToken token)
+        {
+            IReadOnlyList<LocalVersionUpdate> updates = Teller.Updates(Stage, units.SelectMany(unit => unit), run.Known, run.Wanted, has);
+            try
+            {
+                await (updates.Count == 0 ? Task.CompletedTask : tools.Server.HaveAsync(tools.Workspace, updates, token)).ConfigureAwait(false);
+            }
+            catch (TfvcFailure fault) when (fault is { Kind: TfvcFailureKind.Fault, MayHaveRun: false, NoWorkspace: false } && refused < MostRefused)
+            {
+                if (units.Count > 1)
+                {
+                    await Tell(units[..(units.Count / 2)], token).ConfigureAwait(false);
+                    await Tell(units[(units.Count / 2)..], token).ConfigureAwait(false);
+                    return;
+                }
+                (refusal, refused) = (fault, refused + 1);
+                tools.Seams.Log?.Invoke($"TFVC: the server refuses {updates[0].ServerItem}: {fault.Message}");
+                stands = [.. stands.Select((stand, row) => units[0].Contains(row) ? run.Known[row] : stand)];
+            }
+        }
+        LandingAnswer told = await AskedAsync(async token =>
+        {
+            await Tell(Stage.Rows.Index().Select(row => row.Index).Where(row => run.Wanted[row] != run.Known[row]).GroupBy(UnitOf).ToArray(), token).ConfigureAwait(false);
+            return LandingSaid.Done;
+        }).ConfigureAwait(false);
+        told = told with { Rows = stands };
+        Failure ??= run.Take(told).IsStopped ? refusal : null;
+        return told;
+    }
+
+    /// <summary>Asks the server something that goes on for a while yet when the person no longer waits, as what it is told of
+    /// has been done.</summary>
+    private async ValueTask<LandingAnswer> AskedAsync(Func<CancellationToken, Task<LandingSaid>> ask)
+    {
+        using CancellationTokenSource ends = new();
+        using CancellationTokenRegistration ended = cancel.Register(() => ends.CancelAfter(AfterCancel));
+        try
+        {
+            return new LandingAnswer(await ask(ends.Token).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException given)
+        {
+            Failure ??= given;
+            return new LandingAnswer(LandingSaid.Lost);
+        }
+        catch (TfvcFailure failed)
+        {
+            Failure ??= failed;
+            return new LandingAnswer(failed.MayHaveRun || failed.Kind != TfvcFailureKind.Fault ? LandingSaid.Lost : LandingSaid.Refused);
+        }
+    }
+
+    private static readonly TimeSpan AfterCancel = TimeSpan.FromSeconds(10);
+}

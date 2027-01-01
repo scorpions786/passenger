@@ -80,9 +80,11 @@ internal sealed record JournalState
         return [.. edited];
     }
 
-    /// <summary>What the workspace has at a path where the server doesn't know it yet: the item and version last landed there.</summary>
-    public JournalRow? LandedAt(string path) => Batches.Where(batch => batch.Last == LandingLine.Landed)
-        .SelectMany(batch => batch.Stage.Rows.Where(row => row.To is { } to && !batch.Backs[batch.Paths[to.Path].Unit] && PathNames.Same(batch.Paths[to.Path].At, path))).LastOrDefault();
+    /// <summary>What the workspace has at a path where the server doesn't know it yet: the item and version last landed
+    /// there, and what it holds.</summary>
+    public (JournalRow Row, JournalHad At, Md5? Hash)? LandedAt(string path) => Batches.Where(batch => batch.Last == LandingLine.Landed)
+        .SelectMany(batch => batch.Stage.Rows.Where(row => row.To is { } to && !batch.Backs[batch.Paths[to.Path].Unit] && PathNames.Same(batch.Paths[to.Path].At, path))
+            .Select(row => ((JournalRow, JournalHad, Md5?)?)(row, row.To!, batch.Paths[row.To!.Path].After?.Hash ?? batch.Brought.FirstOrDefault(one => one.Path == row.To.Path).Hash))).LastOrDefault();
 
     /// <summary>The lines that say what this is, for a journal begun anew.</summary>
     public IEnumerable<JournalLine> Lines => Batches.SelectMany(batch => batch.Lines).Concat(Edits.IsEmpty ? [] : [new EditLine([.. Edits.Values.OrderBy(edit => edit.At, StringComparer.Ordinal)])]);

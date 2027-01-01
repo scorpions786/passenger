@@ -106,8 +106,8 @@ public sealed class TfvcContents(string folder, Action<string>? log = null)
     /// <summary>A file opened as one another program may be writing or removing.</summary>
     internal static FileStream Reading(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
 
-    /// <summary>What a file holds from its beginning, which it is left at.</summary>
-    internal static Md5 HashOf(FileStream file)
+    /// <summary>What a file holds from its beginning, which it is left at, copied <paramref name="into"/> another where there is one.</summary>
+    internal static Md5 HashOf(FileStream file, Stream? into = null)
     {
         byte[] chunk = ArrayPool<byte>.Shared.Rent(81920);
         try
@@ -117,6 +117,7 @@ public sealed class TfvcContents(string folder, Action<string>? log = null)
             while (file.Read(chunk) is > 0 and int got)
             {
                 made.AppendData(chunk, 0, got);
+                into?.Write(chunk, 0, got);
             }
             file.Position = 0;
             return Md5.Of(made.GetHashAndReset());

@@ -97,7 +97,7 @@ internal sealed class LandingPlanner
             }
             LandingUnit made = Made(unit);
             int depth = made.Paths.Where(path => path is { Folder: false, After: null }).Select(path => path.At.AsSpan().Count(Path.DirectorySeparatorChar)).DefaultIfEmpty().Min();
-            planned.Add((made, depth > 0 ? 2 : made.Landings.All(landing => landing.Type == ItemType.Folder) ? 0 : 1, -depth, made.Paths[0].At));
+            planned.Add((made, depth > 0 ? 2 : made.IsFolders ? 0 : 1, -depth, made.Paths[0].At));
         }
         // Folders to be there come first, and those to go last, the deepest before what it lies in: only an empty one goes.
         return new LandingPlan([.. planned.OrderBy(one => one.Turn).ThenBy(one => one.Depth).ThenBy(one => one.First, StringComparer.Ordinal).Select(one => one.Unit)], passed);

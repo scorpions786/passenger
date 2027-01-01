@@ -19,6 +19,9 @@ public enum TfvcJournalFailureKind
 
     /// <summary>It is another than an operation began with.</summary>
     Replaced,
+
+    /// <summary>The disk isn't there on which files were being replaced.</summary>
+    Away,
 }
 
 /// <summary>Why a workspace's files are left alone, said in each reader's language.</summary>

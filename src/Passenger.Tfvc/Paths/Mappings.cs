@@ -51,7 +51,12 @@ public sealed class Mappings
     /// for such a one.</summary>
     internal string? Elsewhere(string item, string told) => ToHere(item, asMapped: true) is { } here && PathNames.Same(here, told) ? null : LocalPaths.Real(told);
 
-    private string? ToServer(string path)
+    /// <summary>A path as the workspace names it, which its server is told; null where that is as the disk does.</summary>
+    internal string? ToldOf(string path) => HereOf(path) is { Here: { } here, Mapped: { } mapped } && !string.Equals(here, mapped, StringComparison.Ordinal)
+        ? Path.Join(mapped, path.AsSpan(here.Length)) : null;
+
+    /// <summary>The deepest mapped folder a path lies in.</summary>
+    private Folder? HereOf(string path)
     {
         Folder? nearest = null;
         foreach (Folder folder in folders)
@@ -61,7 +66,12 @@ public sealed class Mappings
                 nearest = folder;
             }
         }
-        if (nearest is not { Here: { } top })
+        return nearest;
+    }
+
+    private string? ToServer(string path)
+    {
+        if (HereOf(path) is not { Here: { } top } nearest)
         {
             return null;
         }
