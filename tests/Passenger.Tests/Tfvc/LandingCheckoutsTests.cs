@@ -1,3 +1,4 @@
+using System.Globalization;
 using Passenger.Core;
 using Passenger.Tfvc;
 
@@ -99,7 +100,8 @@ public sealed class LandingCheckoutsTests
                 File.Move(rig.PathOf("$/Shop/a"), rig.PathOf("$/Shop/z"));
             }
         }
-        operations.Through = Enum.TryParse(when, out LandingPhase phase) ? At(phase, () =>
+        bool isBefore = Enum.TryParse(when, out LandingPhase phase);
+        operations.Through = isBefore ? At(phase, () =>
         {
             Acts();
             return Task.CompletedTask;
@@ -109,6 +111,10 @@ public sealed class LandingCheckoutsTests
         Assert.Equal(["a CheckedOut"], report.Left.Select(left => $"{Path.GetFileName(left.Landing.From!.Local)} {left.Why}"));
         Check(rig, "a", versions[1], "a2", isRenamed ? "z" : null);
         Check(rig, "b", versions[0], "b1");
+        // One that has it as the server is first asked is never told to be gone, not even for a moment.
+        string item = HeldOf(rig, "a")!.ItemId.ToString(CultureInfo.InvariantCulture);
+        Assert.Equal(isBefore, !rig.Server.AskedOf("UpdateLocalVersion").SelectMany(asked => asked.Request!.Descendants())
+            .Any(update => update.Attribute("itemid")?.Value == item && update.Attribute("tlocal") is null));
     }
 
     /// <summary>The other client has gone back to an older version still, so neither the one planned nor the one it was at.</summary>
@@ -129,16 +135,18 @@ public sealed class LandingCheckoutsTests
         Check(rig, "a", versions[0], "the other's");
     }
 
+    /// <summary>The request that fails, whether its answer is lost or it is refused, and whether the server still lists the
+    /// file afterwards.</summary>
+    public static MatrixTheoryData<string, bool, bool> Failing => new(["QueryPendingSets", "UpdateLocalVersion"], [false, true], [false, true]);
+
     /// <summary>The server was told that the file is gone, and nothing came of giving it back.</summary>
     [Theory]
-    [InlineData("QueryPendingSets", true)]
-    [InlineData("QueryPendingSets", false)]
-    [InlineData("UpdateLocalVersion", true)]
-    [InlineData("UpdateLocalVersion", false)]
-    public async Task What_could_not_be_given_back_is_by_the_next_operation(string operation, bool isLost)
+    [MemberData(nameof(Failing))]
+    public async Task What_could_not_be_given_back_is_by_the_next_operation(string operation, bool isLost, bool isListed)
     {
         (LandingRig rig, TfvcServer server, WorkspaceOperations operations, int[] versions) = await RigAsync(1);
         await using LandingRig _ = rig;
+        rig.Workspace.ListsWhatIsGone = isListed;
         void Fails()
         {
             if (isLost)
@@ -238,6 +246,52 @@ public sealed class LandingCheckoutsTests
         await rig.SettleAsync(operations);
         Check(rig, "a", versions[1], "the other's");
         Check(rig, "b", versions[1], "b2");
+    }
+
+    /// <summary>A landing cut short tells that a file stands as it did, and hears nothing of another client that brought an older
+    /// version just then, in which somebody wrote without checking it out.</summary>
+    /// <param name="isBegun">Whether a file had been moved by then, and another of the same landing was checked out since.</param>
+    /// <param name="isEnded">Whether that process ends too, before it takes the version back.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_version_told_over_an_older_one_another_client_brought_is_taken_back(bool isBegun, bool isEnded)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        int first = rig.Server.Latest;
+        rig.Server.Commit("Moved", Rename("b", "c"));
+        int second = rig.Server.Commit("Moved too", Rename("a", "b"));
+        rig.Server.Commit("Third", Put("b", "a3"), Put("c", "b3"));
+        await rig.LandAsync();
+        TfvcServer server = await rig.ConnectAsync();
+        EditedPath c = Edited(rig, "c");
+        await rig.StopAtAsync(server, isBegun ? LandingPhase.Placing : LandingPhase.Claiming, first);
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        if (isBegun)
+        {
+            Assert.Equal(c.Version, Assert.Single(await operations.EditAsync([c], Cancel)).Version);
+            LandingRig.Write(c.At, "mine");
+        }
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, does) =>
+        {
+            if (run.Phase == LandingPhase.Telling)
+            {
+                rig.Workspace.Get("$/Shop/b", second);
+                LandingRig.Write(rig.PathOf("$/Shop/b"), "a1, changed");
+            }
+            return isEnded && run.Phase == LandingPhase.Correcting ? throw new LandingStopsTests.Stopped() : does();
+        });
+        if (isEnded)
+        {
+            await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => rig.SettleAsync(operations));
+            operations = await rig.OpenAsync(server: server);
+        }
+        await rig.SettleAsync(operations);
+        Assert.InRange(HeldOf(rig, "b")?.Version ?? 0, 0, second);
+        Assert.Equal("a1, changed", File.ReadAllText(rig.PathOf("$/Shop/b")));
+        Check(rig, "c", c.Version, isBegun ? "mine" : "b3");
     }
 
     /// <summary>Another client gets a version that is none of the landing's, and the file is then checked out here by the

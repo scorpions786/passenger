@@ -412,6 +412,32 @@ public sealed class WorkspaceOperationsTests
         Assert.Equal(edited, Assert.Single(rig.JournalOf().Edits).Value);
     }
 
+    /// <summary>What was read of a file says nothing of what the next operation puts there.</summary>
+    [Fact]
+    public async Task A_checkout_reads_a_file_again_that_was_landed_anew_meanwhile()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        int[] versions = [rig.Server.Latest, rig.Server.Commit("Third", Put("a", "a3"))];
+        EditedPath was = Edited(rig, "a");
+        await rig.StopAtAsync(server, LandingPhase.Cleaning, versions[0]);
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        int reads = 0;
+        Func<string, Md5?> hashes = operations.Hashes;
+        operations.Hashes = path =>
+        {
+            Md5? read = hashes(path);
+            if (reads++ == 0)
+            {
+                // The checkout reads on a thread of the pool, where nothing waits for it meanwhile.
+                Blocking.Until(rig.GetAsync(others, server, versions[1]));
+            }
+            return read;
+        };
+        EditedPath edited = Assert.Single(await operations.EditAsync([was], Cancel));
+        Assert.Equal((2, versions[1], "a3"), (reads, edited.Version, File.ReadAllText(was.At)));
+    }
+
     /// <summary>A process ended before it told the server that it took a file away, or put another item there; another client
     /// brought what is there now since.</summary>
     [Theory]

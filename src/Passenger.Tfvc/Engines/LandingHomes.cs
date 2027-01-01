@@ -43,9 +43,9 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
         }
     }
 
-    /// <summary>The files in a folder that go by a batch's name; none where it can't be read.</summary>
+    /// <summary>The files in a folder that go by a batch's name.</summary>
     public static IEnumerable<string> FilesIn(string folder, string batch) =>
-        Directory.EnumerateFiles(folder, batch + "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 });
+        Directory.EnumerateFiles(folder, batch + "*");
 
     private bool IsThere(JournalHome home, ulong disk) => tops.NumberOf(home.At) == new FileNumber(disk, home.File);
 
@@ -85,7 +85,7 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
         ulong? disk = places.Contains(device) ? device
             : places.FirstOrDefault(place => place.Any(isKnown)) is { } sure ? sure.Key
             : places.Count == 1 && places.Single() is { } only && only.Count() == homes.Length && only.Any(home => !IsTop(stage.Homes[home].At, only.Key)) ? only.Key
-            : homes.Any(home => DiskAbove(home.At) == device && !IsBare(home, device)) ? device : Holding(device);
+            : homes.Any(home => DiskAbove(home.At) == device) ? device : Holding(device);
         if (disk is { } now)
         {
             disks.Add(device, now);

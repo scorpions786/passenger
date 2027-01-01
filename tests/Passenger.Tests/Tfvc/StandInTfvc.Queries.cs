@@ -102,7 +102,7 @@ public sealed partial class StandInTfvc
         return table.Answer("Repository v4.0", "QueryWorkspaceItems", ("QueryWorkspaceItemsResult", Rows(asked, "items").Select(Spec).Select(spec => Row("WorkspaceItemSet",
             ("QueryPath", spec.Path), ("Pattern", spec.Pattern), ("Items", workspace.Seen().Where(one => Meant(spec, [one.Target], [one.Local ?? workspace.LocalFor(one.Target)])
                 && (type == "Any" || type == one.Item.Type) && state == (state == "Any" ? state : one.IsDeleted ? "Deleted" : "NonDeleted")
-                && (!one.IsDeleted || one.Pend is not null || (given & WithRecursiveDeletes) != 0)).Select(Told))))));
+                && (!one.IsDeleted || one.Pend is not null || (given & WithRecursiveDeletes) != 0) && (workspace.ListsWhatIsGone || one.IsDeleted || one.Local is not null)).Select(Told))))));
 
         XElement Told(StandInSeen one)
         {
