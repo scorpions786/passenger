@@ -80,11 +80,13 @@ public sealed class JournalTests : IDisposable
         Assert.Null(journal.Write(_ => Stage("one", "a.cs", "b.cs")).ClaimOf(At("a.cs")));
         JournalState claimed = journal.Write(_ => new ClaimLine("one", [1], []));
         Assert.Equal(("one", null), (claimed.ClaimOf(At("a.cs"))?.Id, claimed.ClaimOf(At("b.cs"))));
-        Assert.Null(claimed.LandedAt(At("a.cs")));
+        Assert.Null(claimed.StandsAt(At("a.cs"), new HashSet<string>()));
         JournalState landed = journal.Write(_ => new LandedLine("one", [1]));
         Assert.Null(landed.ClaimOf(At("a.cs")));
-        Assert.Equal((5, null), (landed.LandedAt(At("a.cs"))?.To?.Version, landed.LandedAt(At("b.cs"))));
-        Assert.Null(journal.Write(_ => new DoneLine("one", [])).LandedAt(At("a.cs")));
+        Assert.Equal((5, 3), (landed.StandsAt(At("a.cs"), new HashSet<string>())?.At.Version, landed.StandsAt(At("b.cs"), new HashSet<string>())?.At.Version));
+        JournalState done = journal.Write(_ => new DoneLine("one", []));
+        Assert.Null(done.StandsAt(At("a.cs"), new HashSet<string>()));
+        Assert.Equal(5, done.StandsAt(At("a.cs"), new HashSet<string> { "one" })?.At.Version);
         Assert.Empty(journal.Read().Open);
     }
 

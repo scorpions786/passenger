@@ -214,7 +214,7 @@ internal static class LandingTeller
     /// <summary>A version is told only where its bytes were just seen. Of anything else a row that stands no higher than what
     /// may be there is left, and one that does is taken away: a version too high would have a later check-in undo other
     /// people's changes unseen, where one too low only asks the person once more.</summary>
-    public static RowStands Wanted(LandingRow row, RowStands known, ImmutableArray<LandingFound> found, bool wentBack)
+    public static RowStands Wanted(LandingRow row, RowStands known, ImmutableArray<LandingFound> found, bool wentBack, bool untouched)
     {
         LandingHolds? to = row.To is { } at ? found[at].Place : null;
         LandingHolds stands = found[(row.From ?? row.To)!.Value].Place;
@@ -223,7 +223,7 @@ internal static class LandingTeller
             : known switch
             {
                 // A lowered row's text may be made from what stood there for a moment, another item's or a newer one.
-                RowStands.From => !row.Lowers && (wentBack || row.To == row.From) ? known : RowStands.Gone,
+                RowStands.From => untouched || (!row.Lowers && (wentBack || row.To == row.From)) ? known : RowStands.Gone,
                 RowStands.To => to == LandingHolds.Nothing ? known : RowStands.Gone,
                 // Another client's word holds where its text may stand: where nothing known does.
                 RowStands.Others => IsUnknown(stands) && IsUnknown(to ?? stands) ? known : RowStands.Gone,

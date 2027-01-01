@@ -1,0 +1,334 @@
+using System.Globalization;
+using System.Text;
+using Passenger.Core;
+using Passenger.Tfvc;
+
+namespace Passenger.Tests.Tfvc;
+
+/// <summary>What several operations on one workspace are to each other, in one Passenger or more: one at a time, none going
+/// on once it lost the workspace, a file the person checked out left alone, and what one left settled by whoever comes next,
+/// a machine that lost its power or a drive that is away included.</summary>
+[Collection(Beside.Name)]
+public sealed class WorkspaceOperationsTests
+{
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    private static StandInChange Put(string path, string text) => StandInChange.Put("$/Shop/" + path, text);
+
+    /// <summary>Two versions of two files, the first here.</summary>
+    private static async Task<(LandingRig Rig, TfvcServer Server, WorkspaceOperations Operations)> RigAsync()
+    {
+        LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        TfvcServer server = await rig.ConnectAsync();
+        return (rig, server, await rig.OpenAsync(server: server));
+    }
+
+    private static EditedPath Edited(LandingRig rig, string name)
+    {
+        StandInHeld held = rig.Workspace.Held.Single(held => held.ServerPath == "$/Shop/" + name);
+        return new EditedPath(rig.PathOf(held.ServerPath), held.ServerPath, held.ItemId, held.Version, null);
+    }
+
+    /// <summary>Lands until a phase, and ends there as its process would.</summary>
+    private static async Task StopAtAsync(LandingRig rig, TfvcServer server, LandingPhase phase)
+    {
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) => run.Phase == phase ? throw new LandingStopsTests.Stopped() : act());
+        await Assert.ThrowsAsync<LandingStopsTests.Stopped>(() => rig.GetAsync(operations, server));
+    }
+
+    [Fact]
+    public async Task An_operation_waits_for_the_one_that_has_the_workspace()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        WorkspaceOperation first = await operations.BeginAsync(Cancel);
+        using CancellationTokenSource given = new();
+        Task<WorkspaceOperation> second = others.BeginAsync(given.Token);
+        Task<WorkspaceOperation> third = operations.BeginAsync(Cancel);
+        given.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
+        Assert.False(third.IsCompleted, "Two operations have one workspace at once");
+        await first.DisposeAsync();
+        await (await third).DisposeAsync();
+    }
+
+    /// <summary>The folder of journals cleared, by a person or a program that cleans up, while an operation goes on.</summary>
+    [Theory]
+    [InlineData("journal")]
+    [InlineData("operation.lock")]
+    public async Task An_operation_that_lost_the_workspace_writes_nothing_more(string lost)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && lost == "operation.lock", "Windows lets nobody delete a lock file that is held");
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        await operations.EditAsync([Edited(rig, "b")], Cancel);
+        LandingReport report = await rig.GetAsync(operations, server, planned: () =>
+        {
+            string gone = Path.Join(Path.GetDirectoryName(rig.Journal), lost);
+            File.Delete(gone);
+            if (lost == "operation.lock")
+            {
+                File.WriteAllBytes(gone, []);
+            }
+        });
+        Assert.Equal(TfvcJournalFailureKind.Replaced, Assert.IsType<TfvcJournalFailure>(report.Ended).Kind);
+        Assert.Empty(report.Landed);
+        Assert.Equal("a1", File.ReadAllText(rig.PathOf("$/Shop/a")));
+        await operations.FreeAsync([rig.PathOf("$/Shop/b")]);
+        await rig.LandAsync();
+    }
+
+    [Fact]
+    public async Task A_file_checked_out_is_left_until_it_is_let_go_of()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        EditedPath asked = Edited(rig, "a");
+        Assert.Equal(asked, Assert.Single(await operations.EditAsync([asked], Cancel)));
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        Assert.Equal(new HeldPath(asked.At, HeldWhy.CheckedOut, null), Assert.Single(await others.HeldAsync()));
+        LandingReport report = await rig.GetAsync(others, server);
+        Assert.Equal((asked.At, LeftWhy.CheckedOut), (Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
+        Assert.Equal("a1", File.ReadAllText(asked.At));
+
+        await others.FreeAsync([asked.At]);
+        Assert.Empty(await operations.HeldAsync());
+        await rig.LandAsync();
+    }
+
+    /// <summary>Checked out once all is planned, which no look at the disk shows.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(true, 3)]
+    [InlineData(false, 0)]
+    [InlineData(false, 2)]
+    [InlineData(false, 3)]
+    public async Task A_file_checked_out_as_it_is_about_to_be_replaced_is_left(bool up, int phase)
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        if (!up)
+        {
+            await rig.LandAsync();
+        }
+        int has = Edited(rig, "a").Version;
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
+        {
+            if ((int)run.Phase == phase)
+            {
+                // As the App has it that has not asked the server for a while.
+                Assert.Equal(phase == 0 ? 0 : has, Assert.Single(await others.EditAsync([new EditedPath(rig.PathOf("$/Shop/a"), "$/Shop/a", 0, 0, null)], Cancel)).Version);
+                LandingRig.Write(rig.PathOf("$/Shop/a"), "mine");
+            }
+            return await act();
+        });
+        LandingReport report = await rig.GetAsync(operations, server, up ? rig.Server.Latest : rig.Server.Latest - 1);
+        Assert.Equal(LeftWhy.CheckedOut, Assert.Single(report.Left).Why);
+        Assert.Equal(("mine", up ? "b2" : "b1"), (File.ReadAllText(rig.PathOf("$/Shop/a")), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        rig.CheckSettled();
+        Assert.Equal(has, Edited(rig, "a").Version);
+    }
+
+    /// <summary>The workspace's last reading has the version before, which the new text was not made from.</summary>
+    [Fact]
+    public async Task A_checkout_is_of_the_version_that_is_there_before_the_server_hears_of_it()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        EditedPath asked = Edited(rig, "a");
+        await StopAtAsync(rig, server, LandingPhase.Cleaning);
+        Assert.Equal([HeldWhy.Untold, HeldWhy.Untold], (await operations.HeldAsync()).Select(held => held.Why));
+        int requests = rig.Server.Asked.Count;
+        EditedPath edited = Assert.Single(await operations.EditAsync([asked], Cancel));
+        Assert.Equal((asked.At, rig.Server.Latest), (edited.At, edited.Version));
+        Assert.NotNull(edited.Hash);
+        Assert.Equal(requests, rig.Server.Asked.Count);
+        LandingRig.Write(asked.At, "mine");
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        Assert.Equal("mine", File.ReadAllText(asked.At));
+        Assert.Equal(edited.Version, rig.Workspace.Held.Single(held => held.ServerPath == "$/Shop/a").Version);
+    }
+
+    /// <summary>The person waits for the disk alone, never for a server.</summary>
+    [Fact]
+    public async Task A_checkout_settles_what_a_process_that_ended_was_replacing()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        EditedPath asked = Edited(rig, "a");
+        await StopAtAsync(rig, server, LandingPhase.Placing);
+        Assert.False(File.Exists(asked.At), "The process did not end as the file was away");
+        Assert.Equal([HeldWhy.Landing, HeldWhy.Landing], (await operations.HeldAsync()).Select(held => held.Why));
+        int requests = rig.Server.Asked.Count;
+        EditedPath edited = Assert.Single(await operations.EditAsync([asked], Cancel));
+        Assert.Equal(requests, rig.Server.Asked.Count);
+        Assert.Equal("a" + (edited.Version == rig.Server.Latest ? 2 : 1).ToString(CultureInfo.InvariantCulture), File.ReadAllText(asked.At));
+        await operations.FreeAsync([asked.At]);
+        await rig.LandAsync();
+    }
+
+    [Fact]
+    public async Task A_checkout_waits_for_a_file_that_is_being_replaced()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        Task<IReadOnlyList<EditedPath>>? edits = null;
+        bool isEarly = false;
+        operations.Through = hands => new LandingStopsTests.Hands(hands, (run, _, act) =>
+        {
+            if (run.Phase == LandingPhase.Clearing)
+            {
+                edits ??= others.EditAsync([Edited(rig, "a")], Cancel);
+            }
+            isEarly |= run.Phase <= LandingPhase.Deciding && edits?.IsCompleted == true;
+            return act();
+        });
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Equal(2, report.Landed.Count);
+        Assert.Equal(rig.Server.Latest, Assert.Single(await edits!).Version);
+        Assert.False(isEarly, "A file was checked out as it was being replaced");
+        rig.CheckFiles();
+    }
+
+    /// <summary>A disk may forget the last renames as its power goes, though the server was told and the journal closed.</summary>
+    [Theory]
+    [InlineData("taken back", false)]
+    [InlineData("taken back", true)]
+    [InlineData("never was", false)]
+    public async Task What_a_power_cut_took_back_is_landed_again(string what, bool isEditedSince)
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        Assert.Equal(2, (await rig.GetAsync(operations, server)).Landed.Count);
+        JournalBatch done = rig.JournalOf().Batches.Last();
+        int path = done.Paths.Select(one => Path.GetFileName(one.At)).ToList().IndexOf("a");
+        string at = rig.PathOf("$/Shop/a");
+        string Own(LandingName name) => Path.Join(rig.Folder, DiskGround.NameOf(done.Id, path, name));
+        if (what == "never was")
+        {
+            LandingRig.Write(at, "a1");
+        }
+        else
+        {
+            File.Move(at, Own(LandingName.Staged));
+            File.WriteAllText(Own(LandingName.Aside), "a1");
+            if (isEditedSince)
+            {
+                File.WriteAllText(at, "mine");
+            }
+        }
+
+        await (await (await rig.OpenAsync(server: server)).BeginAsync(Cancel)).DisposeAsync();
+        rig.CheckSettled();
+        Assert.Empty(Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving));
+        string stands = File.ReadAllText(at);
+        StandInHeld? held = rig.Workspace.Held.SingleOrDefault(held => held.ServerPath == "$/Shop/a");
+        if (isEditedSince)
+        {
+            Assert.Equal("mine", stands);
+        }
+        else
+        {
+            Assert.True(held is null || stands == (held.Version == rig.Server.Latest ? "a2" : "a1"), $"The server takes version {held?.Version} to be there, where {stands} is");
+            LandingRig.Write(at, stands);
+            await rig.GetAsync(await rig.OpenAsync(server: server), server);
+            Assert.Equal(("a2", "b2"), (File.ReadAllText(at), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        }
+    }
+
+    /// <summary>A drive that isn't there keeps its files claimed, and everything else goes on. Another disk's number in the
+    /// journal stands for it, as a test can't take a drive out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_lies_on_a_drive_that_is_away_waits_for_it_or_is_given_up(bool comesBack)
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations _) = await RigAsync();
+        await using LandingRig disposed = rig;
+        await StopAtAsync(rig, server, LandingPhase.Placing);
+        ulong device = FileIdentity.At(rig.Folder)!.Value.Volume;
+        JournalState journal = rig.JournalOf();
+        File.WriteAllBytes(rig.Journal, [.. ((IEnumerable<JournalLine>)[journal.Begun!, .. journal.Lines])
+            .Select(line => line is StageLine stage ? stage with { Homes = [.. stage.Homes.Select(home => home with { Device = device + 1 })] } : line).SelectMany(JournalText.Written)]);
+        string away = rig.Folder + "-away";
+        Directory.Move(rig.Folder, away);
+
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        await using (WorkspaceOperation operation = await operations.BeginAsync(Cancel))
+        {
+            Assert.Equal(["a", "b"], operation.Unsettled.Select(one => Path.GetFileName(one.Path.At)).Order(StringComparer.Ordinal));
+            Assert.All(operation.Unsettled, one => Assert.Equal(TfvcJournalFailureKind.Away, Assert.IsType<TfvcJournalFailure>(one.Why).Kind));
+        }
+        HeldPath held = (await operations.HeldAsync())[0];
+        Assert.Equal(HeldWhy.Landing, held.Why);
+        if (!comesBack)
+        {
+            await operations.ForgetAsync(held.Operation!, Cancel);
+            Assert.Empty(await operations.HeldAsync());
+            rig.CheckSettled();
+        }
+        Directory.Move(away, rig.Folder);
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        rig.CheckSettled();
+        if (comesBack)
+        {
+            rig.CheckFiles();
+            await rig.LandAsync();
+        }
+        else
+        {
+            Assert.NotEmpty(Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving));
+        }
+    }
+
+    /// <summary>Three Passengers and a person who edits, all at once and for real: each operation is whole, and what was
+    /// checked out stays as the person wrote it.</summary>
+    [Fact]
+    public async Task Several_at_once_come_to_what_one_after_another_would()
+    {
+        await using LandingRig rig = new([.. Enumerable.Range(0, 12).Select(file => Put($"d{file % 3}/f{file}", $"{file} 1"))]);
+        int[] versions = [rig.Server.Latest, .. Enumerable.Range(2, 4).Select(version => rig.Server.Commit("All", [.. Enumerable.Range(0, 12).Where(file => file % version != 0).Select(file => Put($"d{file % 3}/f{file}", $"{file} {version}"))]))];
+        async Task Gets(int seed)
+        {
+            Random random = new(seed);
+            TfvcServer server = await rig.ConnectAsync();
+            WorkspaceOperations operations = await rig.OpenAsync(server: server);
+            operations.MostFiles = 5;
+            for (int get = 0; get < 12; get++)
+            {
+                LandingReport report = await rig.GetAsync(operations, server, versions[random.Next(versions.Length)]);
+                Assert.Null(report.Ended);
+                Assert.All(report.Left, left => Assert.True(left.Why is LeftWhy.CheckedOut or LeftWhy.EditedHere, $"{left.Landing.To?.Local} is left as {left.Why}"));
+            }
+        }
+        async Task Edits()
+        {
+            WorkspaceOperations operations = await rig.OpenAsync();
+            for (int edit = 0; edit < 40; edit++)
+            {
+                string at = rig.PathOf($"$/Shop/d{edit % 3}/f{edit % 12}");
+                await operations.EditAsync([new EditedPath(at, $"$/Shop/d{edit % 3}/f{edit % 12}", 0, 0, null)], Cancel);
+                string had = File.ReadAllText(at);
+                LandingRig.Write(at, $"mine {edit}");
+                await using (await operations.BeginAsync(Cancel))
+                {
+                    Assert.Equal($"mine {edit}", File.ReadAllText(at));
+                    StandInHeld held = rig.Workspace.Held.Single(held => PathNames.Same(StandInPaths.Native(held.Local!), at));
+                    Assert.Equal(had, Encoding.UTF8.GetString(rig.Server.Content(held.ServerPath, held.Version)!));
+                }
+                File.WriteAllText(at, had);
+                File.SetAttributes(at, File.GetAttributes(at) | FileAttributes.ReadOnly);
+                await operations.FreeAsync([at]);
+            }
+        }
+        await Task.WhenAll(Gets(1), Gets(2), Gets(3), Edits());
+        await rig.LandAsync();
+        Assert.Empty(rig.Kept);
+    }
+}

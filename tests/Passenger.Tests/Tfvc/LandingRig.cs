@@ -29,6 +29,8 @@ internal sealed class LandingRig : IAsyncDisposable
     /// <summary>Everything kept as no server had it.</summary>
     public string[] Kept => [.. Files(state).Where(file => Path.GetFileName(Path.GetDirectoryName(file)) == "kept" && !file.EndsWith(".from", StringComparison.Ordinal)).Select(File.ReadAllText).Order(StringComparer.Ordinal)];
 
+    private Mappings Mapped => new([new WorkingFolder(TfvcRig.Project, Folder, WorkingFolderType.Map, RecursionType.Full)]);
+
     public string PathOf(string serverPath) => rig.PathOf(serverPath);
 
     public async Task<TfvcServer> ConnectAsync()
@@ -84,11 +86,18 @@ internal sealed class LandingRig : IAsyncDisposable
     }
 
     /// <summary>Brings the workspace to a version by one operation.</summary>
-    public async Task<LandingReport> GetAsync(WorkspaceOperations operations, TfvcServer server, int version = int.MaxValue, CancellationToken? cancel = null)
+    /// <param name="planned">Done once all is asked and planned, before anything is landed.</param>
+    /// <param name="plannedAgain">Whether the plan is then made anew, so that it sees what was done.</param>
+    public async Task<LandingReport> GetAsync(WorkspaceOperations operations, TfvcServer server, int version = int.MaxValue, CancellationToken? cancel = null, Action? planned = null, bool plannedAgain = false)
     {
         await using WorkspaceOperation operation = await operations.BeginAsync(Cancel);
         (IReadOnlyList<Landing> landings, ContentWriter contents) = await WantedAsync(server, version);
-        LandingPlan plan = await operation.PlanAsync(landings, new Mappings([new WorkingFolder(TfvcRig.Project, Folder, WorkingFolderType.Map, RecursionType.Full)]), Cancel);
+        LandingPlan plan = await operation.PlanAsync(landings, Mapped, Cancel);
+        planned?.Invoke();
+        if (plannedAgain)
+        {
+            plan = await operation.PlanAsync(landings, Mapped, Cancel);
+        }
         return await operation.LandAsync(plan, contents, cancel ?? Cancel);
     }
 
@@ -121,16 +130,18 @@ internal sealed class LandingRig : IAsyncDisposable
 
     public void CheckSettled() => Assert.Empty(JournalOf().Open);
 
-    public JournalState JournalOf() => new JournalFile(Path.GetDirectoryName(Files(state).Single(file => Path.GetFileName(file) == "journal"))!, Server.InstanceId, Name).Read();
+    /// <summary>The journal's own file, once there is one.</summary>
+    public string Journal => Files(state).Single(file => Path.GetFileName(file) == "journal");
+
+    public JournalState JournalOf() => new JournalFile(Path.GetDirectoryName(Journal)!, Server.InstanceId, Name).Read();
 
     /// <summary>What is on the disk, a line for each file and folder.</summary>
     public IEnumerable<string> Shown() => new DirectoryInfo(Folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories)
         .Select(one => $"{PathNames.Relative(one.FullName, Folder)} {(one is FileInfo file ? $"{(file.IsReadOnly ? "marked" : "written")} {File.ReadAllText(file.FullName)}" : "folder")}").Append(". folder").Order(StringComparer.Ordinal);
 
     /// <summary>A file as the person leaves it, its mark taken off where it has one.</summary>
-    public void Write(string serverPath, string text)
+    public static void Write(string path, string text)
     {
-        string path = PathOf(serverPath);
         if (File.Exists(path))
         {
             File.SetAttributes(path, File.GetAttributes(path) & ~FileAttributes.ReadOnly);

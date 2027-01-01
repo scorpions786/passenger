@@ -249,7 +249,7 @@ internal sealed partial class LandingModel
         {
             Put((int)found.Place | (int)found.Staged << 3 | (int)found.Aside << 6, 9);
         }
-        foreach (bool back in run.Backs)
+        foreach (bool back in run.Backs.Concat(run.Untouched))
         {
             Put(back ? 1 : 0, 1);
         }

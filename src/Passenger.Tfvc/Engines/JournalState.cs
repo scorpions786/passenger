@@ -80,11 +80,25 @@ internal sealed record JournalState
         return [.. edited];
     }
 
-    /// <summary>What the workspace has at a path where the server doesn't know it yet: the item and version last landed
-    /// there, and what it holds.</summary>
-    public (JournalRow Row, JournalHad At, Md5? Hash)? LandedAt(string path) => Batches.Where(batch => batch.Last == LandingLine.Landed)
-        .SelectMany(batch => batch.Stage.Rows.Where(row => row.To is { } to && !batch.Backs[batch.Paths[to.Path].Unit] && PathNames.Same(batch.Paths[to.Path].At, path))
-            .Select(row => ((JournalRow, JournalHad, Md5?)?)(row, row.To!, batch.Paths[row.To!.Path].After?.Hash ?? batch.Brought.FirstOrDefault(one => one.Path == row.To.Path).Hash))).LastOrDefault();
+    /// <summary>What the workspace has at a path by the batches not yet settled, which know better than an earlier reading of
+    /// the server: what one of them landed there, or found as it was staged and left.</summary>
+    /// <param name="waitedFor">Batches settled only now, for who waited until they were.</param>
+    public (JournalRow Row, JournalHad At, Md5? Hash)? StandsAt(string path, IReadOnlySet<string> waitedFor)
+    {
+        foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Done || waitedFor.Contains(batch.Id)))
+        {
+            foreach (JournalRow row in batch.Stage.Rows)
+            {
+                bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[batch.Paths[(row.From ?? row.To)!.Path].Unit];
+                if ((isLeft || batch.Last != LandingLine.Claim) && (isLeft ? row.From : row.To) is { } had && PathNames.Same(batch.Paths[had.Path].At, path))
+                {
+                    JournalPath at = batch.Paths[had.Path];
+                    return (row, had, (isLeft ? at.Before?.Hash : null) ?? at.After?.Hash ?? batch.Brought.FirstOrDefault(one => one.Path == had.Path).Hash);
+                }
+            }
+        }
+        return null;
+    }
 
     /// <summary>The lines that say what this is, for a journal begun anew.</summary>
     public IEnumerable<JournalLine> Lines => Batches.SelectMany(batch => batch.Lines).Concat(Edits.IsEmpty ? [] : [new EditLine([.. Edits.Values.OrderBy(edit => edit.At, StringComparer.Ordinal)])]);

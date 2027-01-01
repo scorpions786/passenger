@@ -20,7 +20,7 @@ internal sealed class LandingRun
     {
         Shape = shape;
         Found = [.. Enumerable.Repeat(default(LandingFound), shape.Paths.Length)];
-        Backs = [.. Enumerable.Repeat(false, shape.Units)];
+        Backs = Untouched = [.. Enumerable.Repeat(false, shape.Units)];
         Known = [.. shape.Rows.Select(row => row.From is null ? RowStands.Gone : RowStands.From)];
         Wanted = Known;
     }
@@ -28,7 +28,7 @@ internal sealed class LandingRun
     private LandingRun(LandingRun other)
     {
         (Shape, Phase, At, Name, Tries, Resumed, Asks, IsTold) = (other.Shape, other.Phase, other.At, other.Name, other.Tries, other.Resumed, other.Asks, other.IsTold);
-        (Found, Backs, Known, Wanted, Litter) = (other.Found, other.Backs, other.Known, other.Wanted, other.Litter);
+        (Found, Backs, Untouched, Known, Wanted, Litter) = (other.Found, other.Backs, other.Untouched, other.Known, other.Wanted, other.Litter);
     }
 
     public LandingShape Shape { get; }
@@ -59,6 +59,10 @@ internal sealed class LandingRun
     /// <summary>Which units went back, or were never begun.</summary>
     public ImmutableArray<bool> Backs { get; private init; }
 
+    /// <summary>Which of them this run itself left before anything was done: of one that settles what another left, nobody
+    /// knows whether the server had been told already.</summary>
+    public ImmutableArray<bool> Untouched { get; private init; }
+
     /// <summary>The landing's own files that would not go, or kept changing as they were kept: the journal names them as it
     /// closes, and each later operation tries again.</summary>
     public ImmutableArray<(int Path, LandingName Name)> Litter { get; private init; } = [];
@@ -84,7 +88,7 @@ internal sealed class LandingRun
         LandingRun run = new(shape) { Resumed = true, Asks = true };
         return last switch
         {
-            LandingLine.Stage => run.LeftAll().Cleaned(),
+            LandingLine.Stage => new LandingRun(run) { Backs = run.All }.Cleaned(),
             LandingLine.Claim => new LandingRun(run) { Backs = backs }.Finding(0),
             LandingLine.Landed => new LandingRun(run) { Backs = backs }.Cleaned(),
             LandingLine.Done => new LandingRun(run) { Backs = backs, IsTold = true }.Cleaned(),
@@ -120,7 +124,7 @@ internal sealed class LandingRun
     public LandingRun Take(LandingAnswer answer) => Phase switch
     {
         LandingPhase.Staging => OrStop(answer, () => In(LandingPhase.Bringing)),
-        LandingPhase.Bringing => answer.Said == LandingSaid.Done ? Without(answer.Left).Brought() : LeftAll().Cleaned(),
+        LandingPhase.Bringing => answer.Said == LandingSaid.Done ? Without(answer.Left).Brought() : Without(All).Cleaned(),
         LandingPhase.Lowering => Lowered(answer.Said),
         LandingPhase.Claiming => OrStop(answer, () => Without(answer.Left).OrCleaned(run => run.Clearing(0))),
         LandingPhase.Clearing => answer.Said == LandingSaid.Done ? Clearing(At + 1, Unit) : Finding(Unit),
@@ -171,10 +175,10 @@ internal sealed class LandingRun
     /// <summary>Whether a file could not be moved though nothing stands in its way.</summary>
     private static bool IsBarred(LandingAnswer answer) => answer.Said is LandingSaid.Held or LandingSaid.Refused;
 
-    private LandingRun LeftAll() => new(this) { Backs = [.. Backs.Select(_ => true)] };
+    private ImmutableArray<bool> All => [.. Backs.Select(_ => true)];
 
     /// <summary>Without the units something was against before anything was moved: they are left as they are.</summary>
-    private LandingRun Without(ImmutableArray<bool> left) => left.IsDefault ? this : new(this) { Backs = [.. Backs.Zip(left, (back, leave) => back || leave)] };
+    private LandingRun Without(ImmutableArray<bool> left) => left.IsDefault ? this : new(this) { Backs = [.. Backs.Zip(left, (back, leave) => back || leave)], Untouched = [.. Untouched.Zip(left, (never, leave) => never || leave)] };
 
     private LandingRun OrCleaned(Func<LandingRun, LandingRun> next) => Backs.Contains(false) ? next(this) : Cleaned();
 
@@ -322,7 +326,7 @@ internal sealed class LandingRun
                 return new(this) { Phase = LandingPhase.Seeing, At = at };
             }
         }
-        LandingRun wants = new(this) { Wanted = [.. Shape.Rows.Select((row, at) => LandingTeller.Wanted(row, Known[at], Found, WentBack(row)))] };
+        LandingRun wants = new(this) { Wanted = [.. Shape.Rows.Select((row, at) => LandingTeller.Wanted(row, Known[at], Found, WentBack(row), Untouched[UnitOf(row)]))] };
         return wants.In(wants.Wanted.SequenceEqual(Known) ? LandingPhase.Closing : LandingPhase.Telling);
     }
 

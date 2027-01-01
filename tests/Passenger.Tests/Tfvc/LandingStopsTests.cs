@@ -20,10 +20,10 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
     private static StandInChange Delete(string path) => StandInChange.Delete("$/Shop/" + path);
 
     /// <summary>The process ends: nothing of it runs on.</summary>
-    private sealed class Stopped : Exception;
+    internal sealed class Stopped : Exception;
 
     /// <summary>Asks before each step what comes of it, which is the step's own doing where nothing else is said.</summary>
-    private sealed class Hands(ILandingHands inner, Func<LandingRun, LandingStep, Func<ValueTask<LandingAnswer>>, ValueTask<LandingAnswer>> does) : ILandingHands
+    internal sealed class Hands(ILandingHands inner, Func<LandingRun, LandingStep, Func<ValueTask<LandingAnswer>>, ValueTask<LandingAnswer>> does) : ILandingHands
     {
         private bool isStopped;
 
@@ -106,6 +106,53 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
         Assert.True(steps > 50, $"Only {steps} steps were stopped at");
     }
 
+    /// <summary>A program that opened the file before it was replaced writes into it after any step: as long as nothing came
+    /// in its place, the file stands there as written and the item is left; later, what was written is kept, unless the file
+    /// was deleted before, when Linux and macOS let a program write into nothing.</summary>
+    [Fact]
+    public async Task What_a_program_writes_into_a_file_it_has_open_is_never_lost()
+    {
+        bool isOver = false;
+        List<string> ends = [];
+        for (int at = 0; !isOver; at++)
+        {
+            await using LandingRig rig = new(Put("a", "a1"));
+            int after = rig.Server.Commit("All", Put("a", "a2"));
+            TfvcServer server = await rig.ConnectAsync();
+            string path = rig.PathOf("$/Shop/a");
+            File.SetAttributes(path, FileAttributes.Normal);
+            await using FileStream open = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+            FileNumber? number = FileIdentity.At(path);
+            (int step, LandingPhase? phase, bool isThere) = (0, null, false);
+            WorkspaceOperations operations = await rig.OpenAsync(server: server);
+            operations.MostWaiting = TimeSpan.Zero;
+            operations.Through = hands => new Hands(hands, (run, _, act) =>
+            {
+                if (step++ == at)
+                {
+                    phase = run.Phase;
+                    isThere = Directory.GetFiles(rig.Folder).Any(file => FileIdentity.At(file) == number);
+                    open.SetLength(0);
+                    open.Write("a person's"u8);
+                }
+                return act();
+            });
+            LandingReport report = await rig.GetAsync(operations, server, after);
+            isOver = phase is null;
+            // Windows deletes no file that is open to be written: the next operation does, once it is closed.
+            open.Dispose();
+            await (await operations.BeginAsync(Cancel)).DisposeAsync();
+            bool isLeft = phase <= LandingPhase.Proving;
+            Assert.Null(report.Ended);
+            Assert.Equal(isLeft ? "a person's" : "a2", File.ReadAllText(path));
+            Assert.Equal(isLeft ? [LeftWhy.EditedHere] : [], report.Left.Select(left => left.Why));
+            Assert.Equal(!isLeft && isThere ? ["a person's"] : [], rig.Kept);
+            rig.CheckSettled();
+            ends.Add(isLeft ? "left" : isThere ? "kept" : "gone");
+        }
+        Assert.Equal(OperatingSystem.IsWindows() ? ["left", "kept"] : ["left", "kept", "gone"], ends.Distinct());
+    }
+
     private static string[] Own(LandingRig rig) => [.. Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving, SearchOption.AllDirectories)];
 
     [Theory]
@@ -124,14 +171,16 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
             TfvcServer server = await rig.ConnectAsync();
             WorkspaceOperations[] passengers = [await rig.OpenAsync(server: server), await rig.OpenAsync(server: server)];
             List<string> told = [];
+            int acts = random.Next(3, 15);
             foreach (WorkspaceOperations passenger in passengers)
             {
                 passenger.MostFiles = random.Next(1, 12);
+                passenger.MostWaiting = TimeSpan.Zero;
                 passenger.Through = hands => new Hands(hands, async (run, step, act) =>
                 {
-                    if (random.Next(12) == 0)
+                    if (random.Next(acts) == 0)
                     {
-                        told.Add(other.Act());
+                        told.Add(other.Act(((LandingBatch)hands).Stage.Paths[step.Path].At));
                     }
                     switch (random.Next(60))
                     {
@@ -161,6 +210,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                 {
                 }
             }
+            other.Dispose();
             string Story(string what) => $"Seed {seed}, round {round}: {what}\n{string.Join('\n', told)}\n{string.Join('\n', rig.Shown())}";
             WorkspaceOperations next = await rig.OpenAsync(server: server);
             await (await next.BeginAsync(Cancel)).DisposeAsync();
@@ -206,11 +256,12 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
 
         public string? MadeFrom(string text) => written.GetValueOrDefault(text);
 
-        public string Act()
+        /// <param name="at">What is being replaced, which it is after as often as not.</param>
+        public string Act(string at)
         {
-            string name = Names[random.Next(Names.Length)];
-            string path = rig.PathOf("$/Shop/" + name);
-            switch (random.Next(5))
+            string path = random.Next(2) == 0 ? at : rig.PathOf("$/Shop/" + Names[random.Next(Names.Length)]);
+            string? name = PathNames.Relative(path, rig.Folder);
+            switch (open is not null && random.Next(2) == 0 ? 2 : random.Next(5))
             {
                 case 0 when File.Exists(path):
                     Forget(File.ReadAllText(path));
@@ -222,13 +273,13 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                     open = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
                     number = FileIdentity.At(path);
                     return $"  another program opens {name}";
-                case 2 when open is not null:
+                case 2 when open is { } held:
                     string? now = Directory.GetFiles(rig.Folder, "*", SearchOption.AllDirectories).FirstOrDefault(file => FileIdentity.At(file) == number);
-                    string was = new StreamReader(open).ReadToEnd();
+                    string was = new StreamReader(held).ReadToEnd();
                     string text = Text(was);
-                    open.SetLength(0);
-                    open.Write(Encoding.UTF8.GetBytes(text));
-                    open.Dispose();
+                    held.SetLength(0);
+                    held.Write(Encoding.UTF8.GetBytes(text));
+                    held.Dispose();
                     open = null;
                     if (now is not null)
                     {
@@ -240,7 +291,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                     string? had = File.Exists(path) ? File.ReadAllText(path) : null;
                     string made = Text(had);
                     Forget(had);
-                    rig.Write("$/Shop/" + name, made);
+                    LandingRig.Write(path, made);
                     there.Add(made);
                     return $"  another program writes {made} to {name}, {had} before";
                 default:

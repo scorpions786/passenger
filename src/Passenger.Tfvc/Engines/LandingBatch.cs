@@ -16,6 +16,9 @@ internal sealed record LandingTools(Func<Func<JournalState, JournalLine?>, Journ
 {
     /// <summary>How much is brought before what isn't begun is left to the next batch.</summary>
     public long MostBytes { get; init; } = 64L << 20;
+
+    /// <summary>How long a batch waits in all for other programs to let go of files.</summary>
+    public TimeSpan MostWaiting { get; init; } = TimeSpan.FromSeconds(2);
 }
 
 /// <summary>A batch of units on its way to its places, or one another operation left: each step of its
@@ -30,8 +33,6 @@ internal sealed class LandingBatch : ILandingHands
     /// <summary>For how long files are brought before what isn't begun is left to the next batch.</summary>
     private static readonly TimeSpan MostBringing = TimeSpan.FromSeconds(15);
 
-    /// <summary>How long a batch waits in all for other programs to let go of files, and how often it looks.</summary>
-    private static readonly TimeSpan MostWaiting = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan BetweenTries = TimeSpan.FromMilliseconds(50);
 
     private readonly LandingTools tools;
@@ -96,7 +97,7 @@ internal sealed class LandingBatch : ILandingHands
             LandingVerb.Bring => await BringAsync().ConfigureAwait(false),
             LandingVerb.Lower => await LowerAsync(run).ConfigureAwait(false),
             LandingVerb.Move => await HeldAsync(() => ground.Move(step.Path, step.Name, step.To)).ConfigureAwait(false),
-            LandingVerb.Look => await HeldAsync(() => ground.Look(step.Path, step.Name, run.Phase, run.Backs[Stage.Paths[step.Path].Unit])).ConfigureAwait(false),
+            LandingVerb.Look => await LookAsync(run, step).ConfigureAwait(false),
             LandingVerb.Flush => run.Phase == LandingPhase.Flushing ? ground.Flush(run.Backs) : ground.FlushHomes(),
             LandingVerb.Keep => ground.Keep(step.Path, step.Name),
             LandingVerb.Delete => await HeldAsync(() => ground.Delete(step.Path, step.Name)).ConfigureAwait(false),
@@ -130,13 +131,36 @@ internal sealed class LandingBatch : ILandingHands
     private async ValueTask<LandingAnswer> HeldAsync(Func<LandingAnswer> act)
     {
         LandingAnswer answer = act();
-        while (ground.IsHeld && waited < MostWaiting)
+        while (ground.IsHeld && waited < tools.MostWaiting)
         {
             waited += BetweenTries;
             await Task.Delay(BetweenTries, CancellationToken.None).ConfigureAwait(false);
             answer = act();
         }
         return answer;
+    }
+
+    /// <summary>Looks at one of a path's files. What is told of a file checked out since it was landed, or left, is the version
+    /// it was made from, whatever it holds by now.</summary>
+    private async ValueTask<LandingAnswer> LookAsync(LandingRun run, LandingStep step)
+    {
+        bool wentBack = run.Backs[Stage.Paths[step.Path].Unit];
+        LandingAnswer seen = await HeldAsync(() => ground.Look(step.Path, step.Name, run.Phase, wentBack)).ConfigureAwait(false);
+        return run.Phase is LandingPhase.Seeing or LandingPhase.SeeingAgain && seen.Holds == LandingHolds.Other && IsCheckedOut(step.Path, wentBack)
+            ? seen with { Holds = wentBack ? LandingHolds.Before : LandingHolds.After } : seen;
+    }
+
+    private bool IsCheckedOut(int path, bool wentBack)
+    {
+        try
+        {
+            return tools.Write(_ => null).Edits.TryGetValue(Stage.Paths[path].At, out EditedPath? edit)
+                && Stage.Rows.Any(row => row.ItemId == edit.ItemId && (wentBack ? row.From : row.To) is { } had && had.Path == path && had.Version == edit.Version);
+        }
+        catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async ValueTask<LandingAnswer> WriteAsync(LandingRun run, LandingLine line)
@@ -147,7 +171,12 @@ internal sealed class LandingBatch : ILandingHands
             switch (line)
             {
                 case LandingLine.Stage:
-                    tools.Write(_ => Stage);
+                    tools.Write(state =>
+                    {
+                        // Who checks a file out from now on is told the version that is here, so nothing before may go on.
+                        _ = Barred(state, run.Backs);
+                        return Stage;
+                    });
                     break;
                 case LandingLine.Claim:
                     tools.Write(state =>
@@ -182,9 +211,8 @@ internal sealed class LandingBatch : ILandingHands
     /// staged, or is another batch's still.</summary>
     private ImmutableArray<bool> Barred(JournalState state, ImmutableArray<bool> backs)
     {
-        JournalBatch batch = state.Batch(Stage.Id)!;
-        ImmutableArray<bool> edited = state.EditedIn(batch);
-        HashSet<int> claimed = state.Batches.Any(other => other != batch && other.Last == LandingLine.Claim)
+        ImmutableArray<bool> edited = state.EditedIn(new JournalBatch(Stage));
+        HashSet<int> claimed = state.Batches.Any(other => other.Id != Stage.Id && other.Last == LandingLine.Claim)
             ? [.. Stage.Paths.Where(path => state.ClaimOf(path.At) is not null).Select(path => path.Unit)] : [];
         for (int unit = 0; unit < why.Length; unit++)
         {

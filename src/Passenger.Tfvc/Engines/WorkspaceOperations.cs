@@ -39,6 +39,8 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
 
     internal long MostBytes { get; set; } = 64L << 20;
 
+    internal TimeSpan MostWaiting { get; set; } = TimeSpan.FromSeconds(2);
+
     internal JournalFile Journal => journal;
 
     private static string FolderOf(Guid collection, WorkspaceName workspace) =>
@@ -78,16 +80,20 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     public async Task<IReadOnlyList<EditedPath>> EditAsync(IReadOnlyList<EditedPath> files, CancellationToken cancel)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        HashSet<string> waitedFor = [];
         while (true)
         {
             ImmutableArray<EditedPath> edited = default;
             journal.Write(state =>
             {
-                if (files.Any(file => state.ClaimOf(file.At) is not null))
+                string[] claims = [.. files.Select(file => state.ClaimOf(file.At)?.Id).OfType<string>()];
+                waitedFor.UnionWith(claims);
+                if (claims.Length > 0)
                 {
                     return null;
                 }
-                edited = [.. files.Select(file => Newest(state, file))];
+                edited = [.. files.Select(file => state.StandsAt(file.At, waitedFor) is { } stands
+                    ? file with { Item = stands.At.Item, ItemId = stands.Row.ItemId, Version = stands.At.Version, Hash = stands.Hash } : file)];
                 return new EditLine(edited);
             });
             if (!edited.IsDefault)
@@ -102,9 +108,6 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
             await Task.Delay(BetweenLooks, cancel).ConfigureAwait(false);
         }
     }
-
-    private static EditedPath Newest(JournalState state, EditedPath file) => state.LandedAt(file.At) is { } landed
-        ? file with { Item = landed.At.Item, ItemId = landed.Row.ItemId, Version = landed.At.Version, Hash = landed.Hash } : file;
 
     /// <summary>Notes that files are no longer checked out.</summary>
     public async Task FreeAsync(IReadOnlyList<string> files)
@@ -124,7 +127,7 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     }
 
     internal LandingTools ToolsOf(Func<Func<JournalState, JournalLine?>, JournalState> write) =>
-        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")), seams) { MostBytes = MostBytes };
+        new(write, server, workspace, new KeptFiles(Path.Join(journal.Folder, "kept")), seams) { MostBytes = MostBytes, MostWaiting = MostWaiting };
 }
 
 /// <summary>A workspace held against every other operation on it, in this process or another, for as long as this lives.</summary>
