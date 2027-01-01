@@ -449,7 +449,7 @@ public static partial class PathNames
 
     /// <summary>Whether a folder ignores case in its entries' names: on macOS as its volume says, on Windows as the folder
     /// itself does (one made case-sensitive says so); null for one that is not there. One that cannot say ignores it.</summary>
-    private static unsafe bool? IgnoresCase(string folder)
+    internal static unsafe bool? IgnoresCase(string folder)
     {
         if (!OperatingSystem.IsWindows())
         {

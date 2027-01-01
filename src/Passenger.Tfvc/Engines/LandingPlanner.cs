@@ -51,12 +51,12 @@ internal sealed class LandingPlanner
     private readonly bool[] stays;
 
     /// <summary>The landing that has, or is to have, its item at each path here and at the server.</summary>
-    private readonly Dictionary<string, int> from = new(PathNames.Comparer);
-    private readonly Dictionary<string, int> to = new(PathNames.Comparer);
+    private readonly Dictionary<string, int> from = new(DiskNames.Comparer);
+    private readonly Dictionary<string, int> to = new(DiskNames.Comparer);
     private readonly Dictionary<string, int> toItem = new(ServerPaths.Comparer);
 
     /// <summary>The paths that change between file and folder, and which they are to be.</summary>
-    private readonly Dictionary<string, bool> turned = new(PathNames.Comparer);
+    private readonly Dictionary<string, bool> turned = new(DiskNames.Comparer);
 
     private LandingPlanner(IReadOnlyList<Landing> landings, ILandingSights sights)
     {
@@ -77,10 +77,10 @@ internal sealed class LandingPlanner
             {
                 throw new ArgumentException(null, nameof(landings));
             }
+            stays[at] = IsStaying(landing);
             Joins(from, landing.From?.Local, at);
             Joins(to, landing.To?.Local, at);
             Joins(toItem, landing.To?.Item, at);
-            stays[at] = IsStaying(landing);
         }
         for (int at = 0; at < landings.Count; at++)
         {
@@ -117,14 +117,21 @@ internal sealed class LandingPlanner
 
     /// <summary>Whether an item is to be where it is, by how the disk takes the two names: one that has é and e with its
     /// accent for the same renames nothing between them, and what is taken away by one is gone by the other.</summary>
-    private bool IsStaying(Landing landing) => landing is { From: { } before, To: { } after } && (PathNames.Same(before.Local, after.Local)
+    private bool IsStaying(Landing landing) => landing is { From: { } before, To: { } after } && (DiskNames.Same(before.Local, after.Local)
         || (sights.At(after.Local).There is LandingThere.File or LandingThere.Folder && sights.AreOne(before.Local, after.Local)));
 
-    /// <summary>Notes who has a path. Two that are to have one depend on each other, and neither is landed.</summary>
+    /// <summary>Notes who has a path. Two that are to have one depend on each other, and neither is landed; but where the
+    /// server has two names that are one to the disk, one of them can be: what is there already, or else the first.</summary>
     private void Joins(Dictionary<string, int> by, string? path, int at)
     {
         if (path is null || by.TryAdd(path, at))
         {
+            return;
+        }
+        if (by == to && to[path] is var other && !PathNames.Same(path, landings[other].To!.Local))
+        {
+            (int has, int not) = stays[at] && !stays[other] ? (at, other) : (other, at);
+            (to[path], left[not]) = (has, LeftWhy.InTheWay);
             return;
         }
         left[at] = left[by[path]] = LeftWhy.Conflict;
@@ -292,7 +299,7 @@ internal sealed class LandingPlanner
 
     private LandingUnit Made(List<int> unit)
     {
-        SortedDictionary<string, JournalPath> paths = new(PathNames.Comparer);
+        SortedDictionary<string, JournalPath> paths = new(DiskNames.Comparer);
         foreach ((Landing landing, bool isStaying) in unit.Select(at => (landings[at], stays[at])))
         {
             if (landing.From is { } place && !isStaying)
@@ -309,13 +316,13 @@ internal sealed class LandingPlanner
         // What stands there already stays: nobody takes it aside to put the same back.
         ImmutableArray<JournalPath> made = [.. paths.Values.Select(path => turned.TryGetValue(path.At, out bool isFolder) ? path with { Folder = isFolder } : path)
             .Select(path => path.Stands ? path with { Before = null } : path)];
-        Dictionary<string, int> places = new(PathNames.Comparer);
+        Dictionary<string, int> places = new(DiskNames.Comparer);
         foreach (JournalPath path in made)
         {
             places.Add(path.At, places.Count);
         }
         JournalHad? Had(LandingPlace? place, string? at) => place is null ? null
-            : new(place.Item, places[at!], place.Version, (place.Told ?? sights.Told(place.Local) ?? place.Local) is { } told && !PathNames.Same(told, at!) ? told : null);
+            : new(place.Item, places[at!], place.Version, (place.Told ?? sights.Told(place.Local) ?? place.Local) is { } told && !PathNames.Same(told, made[places[at!]].At) ? told : null);
         JournalRow Row(Landing landing, int at) => new(landing.ItemId, Had(landing.From, (stays[at] ? landing.To : landing.From)?.Local), Had(landing.To, landing.To?.Local), Lowers(landing, at));
         return new LandingUnit([.. unit.Select(at => landings[at])], made, [.. unit.Select(at => Row(landings[at], at))]);
     }

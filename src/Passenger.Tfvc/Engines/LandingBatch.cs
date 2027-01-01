@@ -361,6 +361,7 @@ internal sealed class LandingBatch : ILandingHands
             if (tools.Seams.InHand is { } inHand)
             {
                 IReadOnlySet<string> edited = await inHand([.. Stage.Paths.Where(path => path.Before is not null).Select(path => path.At)]).ConfigureAwait(false);
+                edited = new HashSet<string>(edited, DiskNames.Comparer);
                 foreach (JournalPath path in Stage.Paths.Where(path => edited.Contains(path.At)))
                 {
                     why[path.Unit] ??= LeftWhy.InHand;

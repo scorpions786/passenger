@@ -276,6 +276,67 @@ public sealed class LandingFilesTests : IDisposable
         await rig.LandAsync();
     }
 
+    /// <summary>A file nobody could read is not marked for what it may hold: its editor would be told that nothing is changed.</summary>
+    [Fact]
+    public async Task A_held_file_that_was_changed_stays_one_to_write_to()
+    {
+        await using LandingRig rig = new(Put("a", "a1"));
+        rig.Server.Commit("The same again", Put("a", "a1"));
+        string a = rig.PathOf("$/Shop/a");
+        LandingRig.Write(a, "mine");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.MostWaiting = TimeSpan.Zero;
+        await using (FileStream _ = new(a, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Single((await rig.GetAsync(operations, server)).Left);
+        }
+        Assert.Equal((false, "mine"), ((File.GetAttributes(a) & FileAttributes.ReadOnly) != 0, File.ReadAllText(a)));
+        rig.CheckSettled();
+    }
+
+    /// <summary>An access list that lets nobody read a file, or nobody delete it, is given on to the one that was to take its
+    /// place, which goes all the same.</summary>
+    /// <param name="isRead">Whether it is the deleting that the list refuses, or the reading.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_closed_to_all_leaves_nothing_of_the_landing_s_behind(bool isRead)
+    {
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "Linux has no such lists");
+        await using LandingRig rig = new(Put("a", "a1"), Put("b", "b1"));
+        rig.Server.Commit("All", Put("a", "a2"), Put("b", "b2"));
+        string a = rig.PathOf("$/Shop/a");
+        async Task ToldAsync(string program, params string[] arguments) =>
+            Assert.True((await ChildProcesses.RunAsync(ChildProcesses.Command(program, arguments), cancel: Cancel)).Succeeded, $"{program} {string.Join(' ', arguments)} failed");
+        if (OperatingSystem.IsWindows())
+        {
+            await ToldAsync("icacls.exe", a, "/deny", isRead ? "*S-1-1-0:(DE)" : "*S-1-1-0:(RD)");
+        }
+        else
+        {
+            await ToldAsync("/bin/chmod", "+a", isRead ? "everyone deny delete" : "everyone deny read", a);
+        }
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        operations.MostWaiting = TimeSpan.Zero;
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Null(report.Ended);
+        Assert.Empty(rig.Own);
+        rig.CheckSettled();
+        // Where its folder lets a file go that lets nobody delete it, as on Windows, it is landed.
+        Assert.Equal(OperatingSystem.IsWindows() && isRead ? [] : [a], report.Left.Select(left => left.Landing.To!.Local));
+        if (OperatingSystem.IsWindows())
+        {
+            await ToldAsync("icacls.exe", a, "/reset");
+        }
+        else
+        {
+            await ToldAsync("/bin/chmod", "-N", a);
+        }
+        await rig.LandAsync();
+    }
+
     /// <summary>A file system that has no rename which never replaces, and no links, can put nothing back.</summary>
     [Fact]
     public async Task Where_nothing_could_be_put_back_nothing_is_taken_out_of_its_place()
@@ -313,8 +374,17 @@ public sealed class LandingFilesTests : IDisposable
             LandingRig.Write(file, File.ReadAllText(file));
             File.WriteAllText(file + ":note", "the person's");
             File.SetAttributes(file, FileAttributes.Hidden | FileAttributes.ReadOnly);
-            // Everyone may read it, and nobody write, mark or delete it.
+            // Everyone may read it, and nobody write, mark or delete it: what it had of its own before is taken off first.
+            await ListedAsync(file, "/reset");
             await ListedAsync(file, "/inheritance:r", "/grant:r", "*S-1-1-0:(RX)");
+            Assert.Throws<UnauthorizedAccessException>(() => File.SetAttributes(file, FileAttributes.Normal));
+        }
+        // A stream another program has is no less the person's than the text beside it.
+        await using (FileStream _ = new(a + ":note", FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            TfvcServer server = await rig.ConnectAsync();
+            LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
+            Assert.Equal((null, a, LeftWhy.HeldByAnother), (report.Ended, Assert.Single(report.Left).Landing.To!.Local, report.Left[0].Why));
         }
         await rig.LandAsync();
         foreach (string file in (string[])[a, c])

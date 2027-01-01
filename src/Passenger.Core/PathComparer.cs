@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Passenger.Core;
 
 /// <summary>Paths compared as the folders holding their names tell letter case: two paths alike but for case name one place
@@ -11,17 +13,44 @@ public sealed class PathComparer : StringComparer
     private const int Kept = 1024;
 
     private readonly Func<string, bool?> ignoresCase;
+    private readonly bool composes;
 
     /// <summary>The folders asked and their answers, replaced whole and never changed, so read without a lock.</summary>
     private (string Folder, bool Ignores)[] answers = [];
 
     /// <param name="ignoresCaseIn">Whether a folder ignores case in its entries' names; null for one that is not there, for
     /// which the nearest folder above it that is answers. Where none is, case is ignored.</param>
-    public PathComparer(Func<string, bool?> ignoresCaseIn) => ignoresCase = ignoresCaseIn;
+    /// <param name="isComposing">Whether a letter with its accent, and the letter with the accent after it, are one name.</param>
+    public PathComparer(Func<string, bool?> ignoresCaseIn, bool isComposing = false) => (ignoresCase, composes) = (ignoresCaseIn, isComposing);
 
     /// <summary>Whether two paths name one place.</summary>
-    public bool Same(ReadOnlySpan<char> path, ReadOnlySpan<char> other) =>
-        path.SequenceEqual(other) || path.Equals(other, StringComparison.OrdinalIgnoreCase) && CaseIgnoredAlong(path, other);
+    public bool Same(ReadOnlySpan<char> path, ReadOnlySpan<char> other)
+    {
+        if (path.SequenceEqual(other))
+        {
+            return true;
+        }
+        if (composes && !(Ascii.IsValid(path) && Ascii.IsValid(other)))
+        {
+            path = Composed(path.ToString());
+            other = Composed(other.ToString());
+        }
+        return path.Equals(other, StringComparison.OrdinalIgnoreCase) && CaseIgnoredAlong(path, other);
+    }
+
+    /// <summary>A path with each letter and its accent as one character, where such are one name.</summary>
+    internal string Composed(string path)
+    {
+        try
+        {
+            return composes ? path.Normalize(NormalizationForm.FormC) : path;
+        }
+        catch (ArgumentException)
+        {
+            // Half a character, which no disk has in a name.
+            return path;
+        }
+    }
 
     /// <summary>Whether a path lies inside a folder, at any depth, as <see cref="PathNames.IsUnder(string, string)"/> takes
     /// it, the names down to the folder compared as their folders tell case.</summary>
@@ -67,7 +96,7 @@ public sealed class PathComparer : StringComparer
     public override int GetHashCode(string obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        return string.GetHashCode(obj, StringComparison.OrdinalIgnoreCase);
+        return string.GetHashCode(Composed(obj), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Ignoring case, and paths alike but for case that name two places by their characters.</summary>
@@ -77,6 +106,7 @@ public sealed class PathComparer : StringComparer
         {
             return x is null ? y is null ? 0 : -1 : 1;
         }
+        (x, y) = (Composed(x), Composed(y));
         int order = string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
         return order != 0 ? order : Same(x, y) ? 0 : string.CompareOrdinal(x, y);
     }

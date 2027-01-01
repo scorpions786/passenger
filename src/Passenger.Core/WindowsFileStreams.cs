@@ -8,7 +8,7 @@ namespace Passenger.Core;
 /// from (Zone.Identifier), what another program notes of it. A file written to take another's place has none of them but
 /// what it is given.</summary>
 [SupportedOSPlatform("windows")]
-internal static class WindowsFileStreams
+internal sealed class WindowsFileStreams : IDisposable
 {
     private const uint ReadAttributes = 0x0080;
     private const int StreamInfo = 7;
@@ -53,21 +53,42 @@ internal static class WindowsFileStreams
         return names;
     }
 
-    /// <summary>Gives a file just made the streams another has. What the system refuses is left out.</summary>
-    public static void Give(string from, string made)
+    private readonly List<FileStream> opened = [];
+
+    /// <summary>Opens the streams of one file and the same, empty yet, of one just made: before that one gets the first's
+    /// access list, which may let nobody write. What is refused or held is thrown, as the streams are no one else's to have.</summary>
+    public WindowsFileStreams(string from, string made)
     {
-        foreach (string name in Of(from))
+        try
         {
-            try
+            foreach (string name in Of(from))
             {
-                using FileStream read = new(PathNames.Openable(from + name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using FileStream written = new(PathNames.Openable(made + name), FileMode.Create, FileAccess.Write, FileShare.Read);
-                read.CopyTo(written);
-                written.Flush(flushToDisk: true);
+                opened.Add(new FileStream(PathNames.Openable(from + name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                opened.Add(new FileStream(PathNames.Openable(made + name), FileMode.Create, FileAccess.Write, FileShare.Read));
             }
-            catch (Exception refused) when (refused is IOException or UnauthorizedAccessException)
-            {
-            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Gives the one just made what is in the other's, on the disk.</summary>
+    public void Fill()
+    {
+        for (int at = 0; at < opened.Count; at += 2)
+        {
+            opened[at].CopyTo(opened[at + 1]);
+            opened[at + 1].Flush(flushToDisk: true);
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (FileStream stream in opened)
+        {
+            stream.Dispose();
         }
     }
 }

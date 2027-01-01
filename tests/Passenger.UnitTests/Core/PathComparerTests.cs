@@ -28,6 +28,25 @@ public class PathComparerTests
         ("A set keyed by paths holds both names where case is told and finds either spelling where it is ignored", test => test.A_set_keyed_by_paths_holds_both_names_where_case_is_told_and_finds_either_spelling_where_it_is_ignored()),
         ("A path is under a folder spelled in another case only where the folders holding the names that differ ignore case", test => test.A_path_is_under_a_folder_spelled_in_another_case_only_where_the_folders_holding_the_names_that_differ_ignore_case()));
 
+    /// <summary>Of names longer or shorter for an accent, as macOS's disks take for one.</summary>
+    [Fact]
+    public void An_accent_written_apart_is_another_name_but_where_it_is_told_to_be_one()
+    {
+        const string One = "caf\u00e9", Two = "cafe\u0301";
+        PathComparer composing = new(folder => !Within(folder, At("cs")), isComposing: true);
+        string[] same = [At("plain", One, "a"), At("plain", Two, "a"), At("plain", Two.ToUpperInvariant(), "A")];
+        Assert.Single(new HashSet<string>(same, composing));
+        Assert.All(same, path => Assert.Equal(0, composing.Compare(path, same[0])));
+        Assert.Equal(3, new HashSet<string>([At("cs", One), At("cs", Two), At("cs", Two.ToUpperInvariant()), At("cs", "cafe")], composing).Count);
+        Assert.Equal(2, new HashSet<string>(same, comparer).Count);
+        // Half a character is in no name, and no reason to fail.
+        Assert.False(composing.Equals(At("plain", "\ud83d"), At("plain", One)));
+        Assert.Equal(OperatingSystem.IsMacOS(), DiskNames.Same(At(One), At(Two)));
+        Assert.Equal(OperatingSystem.IsMacOS(), DiskNames.IsUnder(At(One, "a"), At(Two)));
+        Assert.True(DiskNames.IsUnder(At(One, "a"), At(One)));
+        Assert.False(DiskNames.IsUnder(At(One + "x", "a"), At(Two)));
+    }
+
     private void Names_differing_only_in_case_are_two_files_where_their_folder_tells_case_and_one_where_it_ignores_it()
     {
         Assert.False(comparer.Equals(At("cs", "README.md"), At("cs", "readme.md")), "README.md and readme.md on a case-sensitive volume compared as one file");

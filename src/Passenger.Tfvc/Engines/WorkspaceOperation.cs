@@ -31,7 +31,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         FolderSights sights = new(mappings);
         (LandingFolder Folder, bool IsBare, bool IsHad)[] folders = sights.Of(landings);
-        HashSet<string> own = new(emptied ?? [], PathNames.Comparer);
+        HashSet<string> own = new(emptied ?? [], DiskNames.Comparer);
         List<string> away = [];
         foreach ((LandingFolder folder, bool isBare, bool isHad) in folders)
         {
@@ -72,7 +72,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         List<Landing> landed = [];
         List<LandingLeft> left = [];
-        HashSet<string> staying = new(PathNames.Comparer);
+        HashSet<string> staying = new(DiskNames.Comparer);
         void Leave(LandingLeft one)
         {
             left.Add(one);
@@ -84,7 +84,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         {
             Leave(one);
         }
-        Dictionary<string, LandingFolder> folders = plan.Folders.ToDictionary(folder => folder.Top, PathNames.Comparer);
+        Dictionary<string, LandingFolder> folders = plan.Folders.ToDictionary(folder => folder.Top, DiskNames.Comparer);
         LandingTops tops = new(folders.Keys);
         HashSet<string> unmade = Made(folders, tops, plan.Units);
         LinkedList<LandingUnit> waiting = [];
@@ -104,7 +104,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         }
         // The one disk a unit is on, 0 where it doesn't say; null for one on several.
         ulong? DiskOf(LandingUnit unit) => unit.Paths.Select(path => tops.Around(path.At).Select(top => folders[top].Number?.Volume).FirstOrDefault(disk => disk is not null) ?? 0).Distinct().Take(2).ToArray() is [ulong only] ? only : null;
-        HashSet<string> leaving = new(plan.Units.SelectMany(unit => unit.Paths).Where(path => path.Folder == false).Select(path => path.At), PathNames.Comparer);
+        HashSet<string> leaving = new(plan.Units.SelectMany(unit => unit.Paths).Where(path => path.Folder == false).Select(path => path.At), DiskNames.Comparer);
         Exception? ended = null;
         while (waiting.Count > 0 && ended is null)
         {
@@ -194,11 +194,11 @@ public sealed class WorkspaceOperation : IAsyncDisposable
         LandingTops tops = new(folders.Keys);
         ImmutableArray<JournalPath>.Builder paths = ImmutableArray.CreateBuilder<JournalPath>();
         ImmutableArray<JournalRow>.Builder rows = ImmutableArray.CreateBuilder<JournalRow>();
-        Dictionary<string, int> homes = new(PathNames.Comparer);
-        Dictionary<string, string> near = new(PathNames.Comparer);
-        HashSet<string> used = new(PathNames.Comparer);
+        Dictionary<string, int> homes = new(DiskNames.Comparer);
+        Dictionary<string, string> near = new(DiskNames.Comparer);
+        HashSet<string> used = new(DiskNames.Comparer);
         // Folders that stay whatever becomes of their items: a disk's own, and those in no other.
-        HashSet<string> staying = new(PathNames.Comparer);
+        HashSet<string> staying = new(DiskNames.Comparer);
         string Near(string folder)
         {
             if (staying.Contains(folder))
@@ -210,7 +210,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                 // One in a folder that goes does so too, though nobody says it, unless it is where a disk is mounted.
                 string above = Path.GetDirectoryName(folder)!;
                 home = Near(above);
-                near.Add(folder, home = Directory.Exists(folder) && ((PathNames.Same(home, above) && !leaving.Contains(folder)) || of.Mounts(folder)) ? folder : home);
+                near.Add(folder, home = Directory.Exists(folder) && ((DiskNames.Same(home, above) && !leaving.Contains(folder)) || of.Mounts(folder)) ? folder : home);
             }
             return home;
         }
@@ -229,7 +229,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
                     }
                     outer ??= folder;
                 }
-                string home = PathNames.Same(path.At, outer!.At) ? outer.At : Near(Path.GetDirectoryName(path.At)!);
+                string home = DiskNames.Same(path.At, outer!.At) ? outer.At : Near(Path.GetDirectoryName(path.At)!);
                 if (!homes.TryGetValue(home, out int at))
                 {
                     homes.Add(home, at = homes.Count);
@@ -251,8 +251,8 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     /// there.</summary>
     private static HashSet<string> Made(Dictionary<string, LandingFolder> folders, LandingTops tops, ImmutableArray<LandingUnit> units)
     {
-        HashSet<string> making = new(folders.Values.Where(folder => folder.IsMaking && tops.IsOutermost(folder.Top)).Select(folder => folder.Top), PathNames.Comparer);
-        HashSet<string> unmade = new(PathNames.Comparer);
+        HashSet<string> making = new(folders.Values.Where(folder => folder.IsMaking && tops.IsOutermost(folder.Top)).Select(folder => folder.Top), DiskNames.Comparer);
+        HashSet<string> unmade = new(DiskNames.Comparer);
         foreach (string top in making.Count == 0 ? [] : units.SelectMany(unit => unit.Paths).SelectMany(path => tops.Around(path.At)).Where(making.Remove))
         {
             try
@@ -336,7 +336,7 @@ public sealed class WorkspaceOperation : IAsyncDisposable
     /// of its files; any other hides nothing that an older one lost, as it did nothing to them, or that is lost too.</summary>
     private IReadOnlyList<JournalBatch> LookedBack(JournalState state)
     {
-        HashSet<string> since = new(state.Edits.Keys, PathNames.Comparer);
+        HashSet<string> since = new(state.Edits.Keys, DiskNames.Comparer);
         bool isAway = false;
         foreach (JournalBatch batch in state.Batches.Reverse())
         {

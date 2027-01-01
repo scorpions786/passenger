@@ -68,7 +68,7 @@ internal sealed class LandingHomes(StageLine stage, Func<int, bool> isKnown)
     private bool IsBare(JournalHome home, ulong disk)
     {
         string top = tops.Around(home.At).FirstOrDefault(home.At);
-        return !tops.HoldsAny(top) && !stage.Homes.Any(one => PathNames.Same(one.At, top) && IsThere(one, disk));
+        return !tops.HoldsAny(top) && !stage.Homes.Any(one => DiskNames.Same(one.At, top) && IsThere(one, disk));
     }
 
     /// <summary>The number a disk has now. One it didn't have before is believed where a home that has its own number there

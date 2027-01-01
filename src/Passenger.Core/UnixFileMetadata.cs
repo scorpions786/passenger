@@ -33,6 +33,9 @@ internal static unsafe partial class UnixFileMetadata
     private const uint CopyAcl = 1 << 0;
     private const uint CopyXattr = 1 << 2;
 
+    /// <summary>ACL_TYPE_EXTENDED, the one kind of list macOS has.</summary>
+    private const int ExtendedAcl = 0x100;
+
     /// <summary>What the regular file at a path has, null when there is none there (or a symlink, or anything else), and
     /// on a Linux whose C library has no statx (glibc before 2.28), where the write goes on as a plain replace.</summary>
     public static UnixFile? Of(string path)
@@ -224,6 +227,20 @@ internal static unsafe partial class UnixFileMetadata
         }
     }
 
+    /// <summary>Takes the access control list off a macOS file, which may keep even its owner from reading or deleting it: for
+    /// one of Passenger's own that is to go. False where the system refuses it, and on Linux, whose lists do no such thing.</summary>
+    public static bool Free(string path)
+    {
+        IntPtr none = OperatingSystem.IsMacOS() ? NewAcl(0) : IntPtr.Zero;
+        if (none == IntPtr.Zero)
+        {
+            return false;
+        }
+        int answer = SetAcl(path, ExtendedAcl, none);
+        _ = FreeAcl(none);
+        return answer == 0;
+    }
+
     /// <summary>The names of a Linux file's extended attributes the process may read, each ending in its NUL.</summary>
     private static List<byte[]> AttributeNames(string path)
     {
@@ -301,6 +318,15 @@ internal static unsafe partial class UnixFileMetadata
 
     [LibraryImport("libc", EntryPoint = "copyfile", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int CopyFile(string from, string to, IntPtr state, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "acl_init")]
+    private static partial IntPtr NewAcl(int count);
+
+    [LibraryImport("libc", EntryPoint = "acl_set_file", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int SetAcl(string path, int type, IntPtr acl);
+
+    [LibraryImport("libc", EntryPoint = "acl_free")]
+    private static partial int FreeAcl(IntPtr acl);
 
     [LibraryImport("libc", EntryPoint = "listxattr", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint ListAttributes(string path, byte* list, nuint size);

@@ -8,14 +8,14 @@ namespace Passenger.Tfvc;
 internal sealed class FolderSights(Mappings mappings)
 {
     private readonly LandingTops tops = mappings.Mapped;
-    private readonly Dictionary<string, (FileNumber? Number, bool IsThere, bool IsHolding)> seen = new(PathNames.Comparer);
+    private readonly Dictionary<string, (FileNumber? Number, bool IsThere, bool IsHolding)> seen = new(DiskNames.Comparer);
 
     /// <summary>Those that something is landed in, as they are now: whether one may be bare and is to have something, and
     /// whether an item landed is from it. Asked before anything in them is looked at, so that one that is another folder by
     /// the time of the landing is known for it.</summary>
     public (LandingFolder Folder, bool IsBare, bool IsHad)[] Of(IReadOnlyList<Landing> landings)
     {
-        Dictionary<string, (bool IsFile, bool IsAsked, bool IsHad)> landed = new(PathNames.Comparer);
+        Dictionary<string, (bool IsFile, bool IsAsked, bool IsHad)> landed = new(DiskNames.Comparer);
         foreach (Landing landing in landings)
         {
             foreach (LandingPlace place in ((IEnumerable<LandingPlace?>)[landing.From, landing.To]).OfType<LandingPlace>())
@@ -24,7 +24,7 @@ internal sealed class FolderSights(Mappings mappings)
                 foreach (string top in tops.Around(place.Local))
                 {
                     (bool isFile, bool wasAsked, bool isHad) = landed.GetValueOrDefault(top);
-                    landed[top] = (isFile || (landing.Type != ItemType.Folder && PathNames.Same(place.Local, top)), wasAsked || isAsked,
+                    landed[top] = (isFile || (landing.Type != ItemType.Folder && DiskNames.Same(place.Local, top)), wasAsked || isAsked,
                         isHad || (isAsked && place == landing.From && IsIn(place.Local, landing.Type, top)));
                     isAsked &= !Seen(top).IsHolding;
                 }
@@ -46,12 +46,12 @@ internal sealed class FolderSights(Mappings mappings)
         {
             return false;
         }
-        string outermost = tops.Around(at).First(one => PathNames.Same(one, top) || Seen(one).IsHolding);
-        return PathNames.Same(outermost, top);
+        string outermost = tops.Around(at).First(one => DiskNames.Same(one, top) || Seen(one).IsHolding);
+        return DiskNames.Same(outermost, top);
     }
 
     /// <summary>Whether an item in one of the folders is something of its own there, or is the file mapped there.</summary>
-    private bool IsIn(string item, ItemType type, string top) => type == ItemType.Folder ? PathNames.IsUnder(item, top) && !tops.Leads(item) : PathNames.Within(item, top);
+    private bool IsIn(string item, ItemType type, string top) => type == ItemType.Folder ? DiskNames.IsUnder(item, top) && !tops.Leads(item) : (DiskNames.Same(item, top) || DiskNames.IsUnder(item, top));
 
     private (FileNumber? Number, bool IsThere, bool IsHolding) Seen(string folder)
     {

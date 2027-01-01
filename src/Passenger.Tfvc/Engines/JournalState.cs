@@ -44,7 +44,7 @@ internal sealed record JournalBatch(StageLine Stage)
     /// <summary>Each of its paths by its name, and by the one it had where the disk takes both for one.</summary>
     private Dictionary<string, int> Placed()
     {
-        Dictionary<string, int> placed = new(Paths.Length, PathNames.Comparer);
+        Dictionary<string, int> placed = new(Paths.Length, DiskNames.Comparer);
         foreach ((int at, string? name) in Paths.Index().Select(one => (one.Index, (string?)one.Item.At)).Concat(Paths.Index().Select(one => (one.Index, one.Item.Was))))
         {
             _ = name is not null && placed.TryAdd(name, at);
@@ -143,7 +143,7 @@ internal sealed record JournalState
     /// <summary>Those with something to settle, and the last that were done, the oldest first.</summary>
     public ImmutableArray<JournalBatch> Batches { get; private init; } = [];
 
-    public ImmutableDictionary<string, EditedPath> Edits { get; private init; } = ImmutableDictionary.Create<string, EditedPath>(PathNames.Comparer);
+    public ImmutableDictionary<string, EditedPath> Edits { get; private init; } = ImmutableDictionary.Create<string, EditedPath>(DiskNames.Comparer);
 
     public IEnumerable<JournalBatch> Open => Batches.Where(batch => batch.IsOpen);
 

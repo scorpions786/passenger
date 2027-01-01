@@ -91,22 +91,31 @@ public static partial class AtomicFile
 
     /// <summary>Writes beside a file the one that is to take its place, under a name its writer chose, and leaves it there,
     /// on the disk: made new, given what the file at <paramref name="replaced"/> keeps (its named streams on Windows too),
-    /// filled, and then marked as <paramref name="finish"/> has it, its moment and its mode. A failure is thrown, whatever
-    /// was written left.</summary>
+    /// filled, and then marked as <paramref name="finish"/> has it, its moment and its mode. A failure is thrown, one to have
+    /// those streams too, whatever was written left.</summary>
     public static async Task StageAsync(string replaced, string temporary, Func<FileStream, Task> fill, Action<SafeFileHandle> finish)
     {
         string full = Path.GetFullPath(replaced);
         await using FileStream stream = new(temporary, Options(null, FileOptions.Asynchronous));
-        Prepare(stream, full, temporary, Kept(full), null);
         if (OperatingSystem.IsWindows())
         {
-            WindowsFileStreams.Give(full, temporary);
+            using WindowsFileStreams streams = new(full, temporary);
+            Prepare(stream, full, temporary, Kept(full), null);
+            streams.Fill();
+        }
+        else
+        {
+            Prepare(stream, full, temporary, Kept(full), null);
         }
         await fill(stream).ConfigureAwait(false);
         await stream.FlushAsync().ConfigureAwait(false);
         finish(stream.SafeFileHandle);
         stream.Flush(flushToDisk: true);
     }
+
+    /// <summary>Lets this user read and delete a file that Passenger made, whatever it was given of the one it was to replace
+    /// that says otherwise. False where the system refuses it.</summary>
+    public static bool Free(string path) => OperatingSystem.IsWindows() ? WindowsFileAccess.Free(path) : UnixFileMetadata.Free(path);
 
     private delegate void Filling<TState>(FileStream stream, TState state) where TState : allows ref struct;
 

@@ -120,6 +120,111 @@ public sealed class LandingSpellingsTests
         bool isOne = File.Exists(was);
         await Edits();
         Assert.Equal(isOne ? [next] : [], edits.Select(edit => edit.Version));
+        // It is the person's in every landing after, until it is free again by either name.
+        rig.Server.Commit("Changed", Put(Two, "3"));
+        report = await rig.GetAsync(operations, server);
+        Assert.Equal(isOne ? [LeftWhy.CheckedOut] : [], report.Left.Select(left => left.Why));
+        string now = rig.PathOf("$/Shop/" + Two);
+        Assert.Equal(isOne ? "2" : "3", File.ReadAllText(now));
+        await operations.FreeAsync([now]);
+        Assert.Empty((await rig.GetAsync(operations, server)).Left);
+        Assert.Equal("3", File.ReadAllText(now));
+    }
+
+    /// <summary>A file with unsaved changes is left, by whichever name its editor has it.</summary>
+    [Fact]
+    public async Task A_file_in_an_editor_by_its_old_name_is_left()
+    {
+        await using LandingRig rig = new(Put(One, "1"), Put("b", "1"));
+        rig.Server.Commit("Spelled anew", Put(One, "2"), Rename(One, Two), Put("b", "2"));
+        string was = rig.PathOf("$/Shop/" + One);
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await rig.GetAsync(await rig.OpenAsync(new LandingSeams { InHand = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string>([was])) }, server), server);
+        Assert.Equal((null, LeftWhy.InHand), (report.Ended, Assert.Single(report.Left).Why));
+        Assert.Equal(("1", "2"), (File.ReadAllText(was), File.ReadAllText(rig.PathOf("$/Shop/b"))));
+        await rig.LandAsync();
+    }
+
+    /// <summary>Files that go to each other's places while their folder is spelled anew stand in nobody's way.</summary>
+    [Fact]
+    public async Task Files_change_places_in_a_folder_that_is_spelled_anew()
+    {
+        await using LandingRig rig = new(Put($"{One}/a", "1"), Put($"{One}/b", "2"), Put($"{One}/c", "3"));
+        rig.Server.Commit("Aside", Rename($"{One}/a", $"{One}/t"));
+        rig.Server.Commit("The one", Rename($"{One}/b", $"{One}/a"));
+        rig.Server.Commit("The other", Rename($"{One}/t", $"{One}/b"));
+        rig.Server.Commit("The folder", Rename(One, Two));
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal(["2", "1", "3"], ((string[])["a", "b", "c"]).Select(file => File.ReadAllText(rig.PathOf($"$/Shop/{Two}/{file}"))));
+        rig.CheckSettled();
+    }
+
+    /// <summary>A folder that goes, but for the person's own text in it, is still one the server has to know of.</summary>
+    [Fact]
+    public async Task A_folder_that_keeps_a_file_by_its_old_name_is_told_of()
+    {
+        await using LandingRig rig = new(Put($"{One}/x", "x1"), Put($"{One}/y", "y1"));
+        LandingRig.Write(rig.PathOf($"$/Shop/{One}/x"), "mine");
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        rig.Server.Commit("Spelled anew", Rename(One, Two));
+        Assert.Contains(LeftWhy.EditedHere, (await rig.GetAsync(operations, server)).Left.Select(left => left.Why));
+        rig.Server.Commit("Gone", StandInChange.Delete("$/Shop/" + Two));
+        LandingReport report = await rig.GetAsync(operations, server);
+        Assert.Null(report.Ended);
+        Assert.Equal("mine", File.ReadAllText(rig.PathOf($"$/Shop/{One}/x")));
+        // By the one name or the other, whichever the folder has.
+        Assert.Contains(rig.Workspace.Held, held => held.ServerPath.Count('/') == 2 && File.Exists(Path.Join(rig.PathOf(held.ServerPath), "x")));
+        rig.CheckSettled();
+    }
+
+    /// <summary>A folder that only gets other letters, in one the person deleted, is made as any other, and holds nothing else up.</summary>
+    [Theory]
+    [InlineData(One, Two)]
+    [InlineData("sub", "Sub")]
+    public async Task A_folder_spelled_anew_in_one_that_is_gone_is_made(string was, string now)
+    {
+        await using LandingRig rig = new(Put("a", "a1"), StandInChange.Folder($"$/Shop/Lib/{was}"));
+        rig.Server.Commit("Spelled anew", Rename($"Lib/{was}", $"Lib/{now}"), Put("a", "a2"));
+        Directory.Delete(rig.PathOf("$/Shop/Lib"), recursive: true);
+        TfvcServer server = await rig.ConnectAsync();
+        LandingReport report = await rig.GetAsync(await rig.OpenAsync(server: server), server);
+        Assert.Null(report.Ended);
+        Assert.Empty(report.Left);
+        Assert.Equal([rig.PathOf($"$/Shop/Lib/{now}")], Directory.GetDirectories(rig.PathOf("$/Shop/Lib")));
+        rig.CheckSettled();
+    }
+
+    /// <summary>A server may have two files by names that are one to the disk: the one that is there is kept up, and the other
+    /// left, not both, and not told of though it holds the same.</summary>
+    /// <param name="isHad">Whether the workspace has the one before the other comes.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_two_items_with_names_that_are_one_only_one_is_there(bool isHad)
+    {
+        await using LandingRig rig = new(isHad ? [Put(One, "1")] : [Put("b", "1")]);
+        rig.Server.Commit("Another", isHad ? [Put(Two, "other")] : [Put(One, "1"), Put(Two, "1")]);
+        TfvcServer server = await rig.ConnectAsync();
+        WorkspaceOperations operations = await rig.OpenAsync(server: server);
+        LandingReport first = await rig.GetAsync(operations, server);
+        bool isOne = Directory.GetFiles(rig.Folder).Count(file => Path.GetFileName(file).StartsWith("caf", StringComparison.Ordinal)) == 1;
+        Assert.Equal((null, isOne ? 1 : 0), (first.Ended, first.Left.Count));
+        string[] here = [.. rig.Workspace.Held.Select(held => held.ServerPath).Where(path => path is "$/Shop/" + One or "$/Shop/" + Two)];
+        Assert.Equal(isOne ? 1 : 2, here.Length);
+        foreach (string text in (string[])["1", "2", "3"])
+        {
+            rig.Server.Commit("Both", Put(One, One + text), Put(Two, Two + text));
+            LandingReport report = await rig.GetAsync(operations, server);
+            Assert.Null(report.Ended);
+            Assert.Equal(isOne ? [LeftWhy.InTheWay] : [], report.Left.Select(left => left.Why));
+            Assert.DoesNotContain(report.Left, left => here.Contains(left.Landing.To!.Item));
+            Assert.All(here, item => Assert.Equal(Path.GetFileName(item) + text, File.ReadAllText(rig.PathOf(item))));
+        }
+        rig.CheckSettled();
     }
 
     /// <summary>A file the person gave a second name is two files to a landing, as any two that hold the same.</summary>

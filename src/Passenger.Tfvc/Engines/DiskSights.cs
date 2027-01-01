@@ -12,24 +12,24 @@ internal sealed class DiskSights : ILandingSights
     private readonly Mappings mappings;
     private readonly LandingTops tops;
     private readonly JournalState state;
-    private readonly ConcurrentDictionary<string, LandingSight> seen = new(PathNames.Comparer);
-    private readonly Dictionary<string, bool> straight = new(PathNames.Comparer);
+    private readonly ConcurrentDictionary<string, LandingSight> seen = new(DiskNames.Comparer);
+    private readonly Dictionary<string, bool> straight = new(DiskNames.Comparer);
     private readonly HashSet<string> claimed;
     private readonly HashSet<string> away;
 
     private DiskSights(Mappings mappings, JournalState state, IEnumerable<string> away)
     {
-        this.away = new HashSet<string>(away, PathNames.Comparer);
+        this.away = new HashSet<string>(away, DiskNames.Comparer);
         (this.mappings, tops, this.state) = (mappings, mappings.Mapped, state);
-        claimed = new HashSet<string>(state.Batches.SelectMany(batch => batch.Paths.Where(path => batch.Holds(path.Unit)).SelectMany(path => (IEnumerable<string?>)[path.At, path.Was])).OfType<string>(), PathNames.Comparer);
+        claimed = new HashSet<string>(state.Batches.SelectMany(batch => batch.Paths.Where(path => batch.Holds(path.Unit)).SelectMany(path => (IEnumerable<string?>)[path.At, path.Was])).OfType<string>(), DiskNames.Comparer);
     }
 
     /// <param name="away">Those of the workspace's folders that aren't to be believed: see <see cref="FolderSights"/>.</param>
     public static DiskSights Of(IReadOnlyList<Landing> landings, Mappings mappings, JournalState state, IEnumerable<string> away, CancellationToken cancel)
     {
         DiskSights sights = new(mappings, state, away);
-        HashSet<string> here = new(landings.Select(landing => landing.From?.Local).OfType<string>(), PathNames.Comparer);
-        string[] places = [.. here.Concat(landings.Select(landing => landing.To?.Local).OfType<string>()).Distinct(PathNames.Comparer)];
+        HashSet<string> here = new(landings.Select(landing => landing.From?.Local).OfType<string>(), DiskNames.Comparer);
+        string[] places = [.. here.Concat(landings.Select(landing => landing.To?.Local).OfType<string>()).Distinct(DiskNames.Comparer)];
         ApartScheduler.ForEach("tfvc plan", places, AtOnce, cancel, place => sights.seen[place] = sights.Look(place, here.Contains(place)));
         return sights;
     }

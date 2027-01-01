@@ -97,6 +97,10 @@ public static class FileRenames
         return OfUnix(Libc.Rename(from, to, 0), from);
     }
 
+    /// <summary>Gives a file or folder another spelling of the name it has, which its disk takes for the same. .NET refuses a
+    /// folder on macOS that, where only an accent is written otherwise.</summary>
+    public static FileRenamed Respell(string from, string to) => OperatingSystem.IsWindows() ? PutNew(from, to) : OfUnix(Libc.Rename(from, to, 0), from);
+
     /// <summary>Gives a file a second name, where nothing stands under it.</summary>
     private static FileRenamed Linked(string from, string to)
     {

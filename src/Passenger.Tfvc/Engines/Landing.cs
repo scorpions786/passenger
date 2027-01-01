@@ -54,7 +54,8 @@ public sealed record LandedFile(string Path, bool IsThere, string? Was);
 /// <summary>What the host is asked and told as files are landed, on any thread.</summary>
 public sealed record LandingSeams
 {
-    /// <summary>Which of some files have changes in an editor that are not saved: those are left.</summary>
+    /// <summary>Which of some files have changes in an editor that are not saved: those are left. Each is asked for, and told of
+    /// below, by the name it is to have, which the disk may spell otherwise (<see cref="DiskNames"/> tells whether two are one).</summary>
     public Func<IReadOnlyList<string>, ValueTask<IReadOnlySet<string>>>? InHand { get; init; }
 
     /// <summary>A file is about to be changed.</summary>

@@ -6,7 +6,7 @@ namespace Passenger.Tfvc;
 /// may be a disk of its own mounted there, which Windows has as a link: what is asked of it is asked of that disk.</summary>
 internal sealed class LandingTops(IEnumerable<string> tops)
 {
-    private readonly HashSet<string> tops = new(tops, PathNames.Comparer);
+    private readonly HashSet<string> tops = new(tops, DiskNames.Comparer);
     private HashSet<string>? leading;
 
     /// <summary>The folders that lead to them.</summary>
@@ -16,7 +16,7 @@ internal sealed class LandingTops(IEnumerable<string> tops)
         {
             if (leading is null)
             {
-                leading = new HashSet<string>(PathNames.Comparer);
+                leading = new HashSet<string>(DiskNames.Comparer);
                 foreach (string top in tops)
                 {
                     for (string? above = Path.GetDirectoryName(top); above is not null && leading.Add(above); above = Path.GetDirectoryName(above))

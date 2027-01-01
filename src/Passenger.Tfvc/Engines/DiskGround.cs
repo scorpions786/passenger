@@ -271,7 +271,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         }
         try
         {
-            using FileStream file = TfvcContents.Reading(at);
+            using FileStream file = phase == LandingPhase.Cleaning && name != LandingName.Place ? Freeing(at, TfvcContents.Reading) : TfvcContents.Reading(at);
             JournalStamp stamp = StampOf(at);
             Md5 hash = TfvcContents.HashOf(file);
             looked[(path, name)] = stamp;
@@ -392,31 +392,35 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return LandingSaid.Gone;
         }
-        using FileStream? alone = OperatingSystem.IsWindows() ? new(own, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 0) : null;
+        using FileStream? alone = OperatingSystem.IsWindows() ? Freeing(own, own => new FileStream(own, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 0)) : null;
         if (name != LandingName.New && (!looked.TryGetValue((path, name), out JournalStamp seen) || StampOf(own) != seen))
         {
             return LandingSaid.Taken;
         }
-        try
-        {
-            DeleteOwn();
-        }
-        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && WindowsFileAccess.Clear(own))
-        {
-            // The list it got from the file it was, or was to replace, let nobody delete it.
-            DeleteOwn();
-        }
-        return LandingSaid.Done;
-
-        void DeleteOwn()
+        return Freeing(own, own =>
         {
             if (OperatingSystem.IsWindows())
             {
                 File.SetAttributes(own, FileAttributes.Normal);
             }
             File.Delete(own);
-        }
+            return LandingSaid.Done;
+        });
     });
+
+    /// <summary>Does to one of the landing's own files what the access list it got, from the file it was or was to replace,
+    /// may refuse: then that goes, and only this user reaches it.</summary>
+    private static T Freeing<T>(string own, Func<string, T> act)
+    {
+        try
+        {
+            return act(own);
+        }
+        catch (UnauthorizedAccessException) when (AtomicFile.Free(own))
+        {
+            return act(own);
+        }
+    }
 
     /// <summary>Ends what a batch does to the disk while its paths are still claimed: folders made and taken away, files that
     /// stood right already marked, and all of it flushed.</summary>
@@ -426,7 +430,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
         {
             return LandingSaid.Away;
         }
-        HashSet<string> folders = new(stage.Homes.Select(home => home.At), PathNames.Comparer);
+        HashSet<string> folders = new(stage.Homes.Select(home => home.At), DiskNames.Comparer);
         foreach ((int at, JournalPath path) in stage.Paths.Index())
         {
             string home = stage.Homes[path.Home].At;
@@ -439,7 +443,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             {
                 Passing(() => MarkStanding(at, after.ReadOnly));
             }
-            for (string? folder = Path.GetDirectoryName(path.At); folder is not null && PathNames.IsUnder(folder, home) && folders.Add(folder); folder = Path.GetDirectoryName(folder))
+            for (string? folder = Path.GetDirectoryName(path.At); folder is not null && DiskNames.IsUnder(folder, home) && folders.Add(folder); folder = Path.GetDirectoryName(folder))
             {
             }
         }
@@ -478,17 +482,17 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
 
     private bool IsTurned(int unit) => (turned ??= [.. stage.Paths.Where(path => path is { Folder: false, After: not null }).Select(path => path.Unit)]).Contains(unit);
 
-    private static void MakeFolder(JournalPath path)
+    private static void MakeFolder(JournalPath path) => Passing(() =>
     {
-        if (path is { Was: { } was, IsNamedAnew: true } && PathNames.IsSpelled(was) && FileIdentity.At(was) == FileIdentity.At(path.At))
+        if (There(path.At) == LandingThere.Nothing)
         {
-            Passing(() => Directory.Move(was, path.At));
+            Directory.CreateDirectory(path.At);
         }
-        else if (There(path.At) == LandingThere.Nothing)
+        else if (path is { Was: { } was, IsNamedAnew: true } && PathNames.IsSpelled(was) && FileIdentity.At(was) == FileIdentity.At(path.At))
         {
-            Passing(() => Directory.CreateDirectory(path.At));
+            _ = FileRenames.Respell(was, path.At);
         }
-    }
+    });
 
     /// <summary>Does what is well without: a folder that isn't empty stays, one that can't be made is not told of, and a
     /// file whose mark can't be changed is as it was.</summary>
@@ -504,7 +508,7 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
     }
 
     /// <summary>Marks a file first and then reads it, as an editor that heeds the mark changes it no more; one that holds
-    /// something else gets its mark back.</summary>
+    /// something else, or that nobody can read now, gets its mark back.</summary>
     private void MarkStanding(int path, bool readOnly)
     {
         string at = stage.Paths[path].At;
@@ -518,10 +522,18 @@ internal sealed class DiskGround(StageLine stage, KeptFiles kept)
             return;
         }
         Mark(at, readOnly);
-        using FileStream file = TfvcContents.Reading(at);
-        if (TfvcContents.HashOf(file) != HashOf(path))
+        bool isIt = false;
+        try
         {
-            Mark(at, had);
+            using FileStream file = TfvcContents.Reading(at);
+            isIt = TfvcContents.HashOf(file) == HashOf(path);
+        }
+        finally
+        {
+            if (!isIt)
+            {
+                Mark(at, had);
+            }
         }
     }
 

@@ -23,6 +23,10 @@ public static partial class WindowsFileAccess
     private const uint ProtectedList = 0x80000000;
     private const uint UnprotectedList = 0x20000000;
     private const int FileObject = 1;
+
+    /// <summary>FILE_ALL_ACCESS.</summary>
+    private const int AllAccess = 0x1F01FF;
+
     private const int InsufficientBuffer = 122;
 
     /// <summary>The list's marks that a file keeps beside its entries: inheritance turned off, and entries marked by where they came from.</summary>
@@ -101,12 +105,19 @@ public static partial class WindowsFileAccess
         }
     }
 
-    /// <summary>Takes the list a file has of its own off it, so that it is reached as any new file in its folder: for one of
-    /// Passenger's, whose list may keep even its owner from deleting it. False where the system refuses that.</summary>
-    public static bool Clear(string path)
+    /// <summary>Lets this user do anything with a file and nobody else, whatever its list and its folder's say: for one of
+    /// Passenger's own that is to go, whose list may keep even its owner from that. False where the system refuses it.</summary>
+    public static bool Free(string path)
     {
+        using WindowsIdentity process = WindowsIdentity.GetCurrent();
         using SafeFileHandle handle = Open(path, ReadControl | WriteDac);
-        return !handle.IsInvalid && SetSecurityInfo(handle, FileObject, DaclInformation | UnprotectedList, IntPtr.Zero, IntPtr.Zero, Binary(new RawAcl(GenericAcl.AclRevision, 0)), IntPtr.Zero) == 0;
+        if (handle.IsInvalid || process.User is not { } user)
+        {
+            return false;
+        }
+        RawAcl alone = new(GenericAcl.AclRevision, 1);
+        alone.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, AllAccess, user, isCallback: false, opaque: null));
+        return SetSecurityInfo(handle, FileObject, DaclInformation | ProtectedList, IntPtr.Zero, IntPtr.Zero, Binary(alone), IntPtr.Zero) == 0;
     }
 
     /// <summary>Sets a list as <paramref name="kept"/> has it: one marked by where its entries came from through the

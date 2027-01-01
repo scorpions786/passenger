@@ -61,6 +61,22 @@ public sealed class FileRenamesTests : IDisposable
         Assert.Equal([file], Directory.GetFiles(root));
     }
 
+    /// <summary>Another spelling is another name on some disks, and on others the folder's own.</summary>
+    [Fact]
+    public void A_folder_gets_another_spelling_of_its_name()
+    {
+        foreach ((string was, string now) in ((string, string)[])[("caf\u00e9", "cafe\u0301"), ("lib", "Lib")])
+        {
+            Directory.CreateDirectory(At(was));
+            Write(Path.Join(was, "in"), "1");
+            Assert.Equal(FileRenamed.Done, FileRenames.Respell(At(was), At(now)));
+            Assert.Equal([At(now)], Directory.GetDirectories(root));
+            Assert.Equal("1", File.ReadAllText(At(Path.Join(now, "in"))));
+            Directory.Delete(At(now), recursive: true);
+        }
+        Assert.Equal(FileRenamed.Gone, FileRenames.Respell(At("none"), At("None")));
+    }
+
     /// <summary>A disk that numbers nothing gives every file the same number, which says nothing of them.</summary>
     [Fact]
     public void Two_paths_are_one_file_only_where_its_number_says_so()
