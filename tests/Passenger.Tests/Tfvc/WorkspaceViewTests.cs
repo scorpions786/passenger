@@ -62,7 +62,7 @@ public sealed class WorkspaceViewTests
         // As long as it was, so that only reading it tells; one of another length is not read.
         of.Write(A, "$/Shop/src/x.cs");
         of.Write("$/Shop/read.md", "longer");
-        File.Delete(of.Rig.PathOf(C));
+        of.Delete(C);
         Assert.Empty(await of.Rig.RequestsAsync(() => of.View.LookAsync([of.Rig.PathOf(A), of.Rig.PathOf("$/Shop/read.md"), Path.GetDirectoryName(of.Rig.PathOf(C))!], Cancel)));
         Assert.Equal($"{C} missing, $/Shop/read.md changed, {A} changed", Loose(of.State));
         Assert.Equal((true, 1), (of.State.Doubted, of.View.Hashed));
@@ -326,6 +326,14 @@ public sealed class WorkspaceViewTests
             string file = Rig.PathOf(item);
             File.SetAttributes(file, FileAttributes.Normal);
             File.WriteAllText(file, text);
+        }
+
+        /// <summary>Deletes a file, which Windows does only once its read-only mark is off.</summary>
+        public void Delete(string item)
+        {
+            string file = Rig.PathOf(item);
+            File.SetAttributes(file, FileAttributes.Normal);
+            File.Delete(file);
         }
 
         public IReadOnlyDictionary<string, Task<Stream?>> Open(params string[] items) => new BaseContents(State.Reading, Contents).Open(() => Task.FromResult(Server), Server.InstanceId, items, Cancel);

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Passenger.Core;
 using Passenger.Tfvc;
 
 namespace Passenger.UnitTests.Tfvc;
@@ -8,7 +9,7 @@ namespace Passenger.UnitTests.Tfvc;
 /// the file a reading of a workspace is kept in for the next start.</summary>
 public sealed class DiskLookTests : IDisposable
 {
-    private readonly string root = Directory.CreateTempSubdirectory("passenger-disk-").FullName;
+    private readonly string root = PathNames.Canonical(Directory.CreateTempSubdirectory("passenger-disk-").FullName);
 
     private static CancellationToken Ends => TestContext.Current.CancellationToken;
 
@@ -54,7 +55,7 @@ public sealed class DiskLookTests : IDisposable
         Assert.Equal(0, look.Hashed);
 
         void Then(string[] changed, params (string, bool)[] expected) =>
-            Assert.Equal(expected, Found(found = look.Again(found, [.. changed.Select(path => Path.Join(root, path))], Ends)));
+            Assert.Equal(expected, Found(found = look.Again(found, [.. changed.Select(Here)], Ends)));
 
         Write("src/a.cs", "src/A.cs");
         Write("src/new.cs", "new");
@@ -94,10 +95,10 @@ public sealed class DiskLookTests : IDisposable
             (["work/main/src"], [all[0], all[3]]),
         ])
         {
-            Assert.Equal(found, Found(look.Again([], [.. named.Select(path => Path.Join(root, path))], Ends)).Order());
+            Assert.Equal(found, Found(look.Again([], [.. named.Select(Here)], Ends)).Order());
         }
 
-        WorkingFolder Mapped(string item, string to) => new(item.Length == 0 ? "$/Shop" : "$/Shop/" + item, Path.Join(root, to), WorkingFolderType.Map, RecursionType.Full);
+        WorkingFolder Mapped(string item, string to) => new(item.Length == 0 ? "$/Shop" : "$/Shop/" + item, Here(to), WorkingFolderType.Map, RecursionType.Full);
     }
 
     [Fact]
@@ -162,6 +163,9 @@ public sealed class DiskLookTests : IDisposable
         Assert.Null(readings.Read(collection, reading.Name, root));
     }
 
+    /// <summary>A path below the folder as this system writes it, which is how Passenger has every path.</summary>
+    private string Here(string path) => Path.Combine([root, .. path.Split('/')]);
+
     private IEnumerable<(string, bool)> Found(IReadOnlyList<LooseItem> items) =>
         items.Select(item => (Path.GetRelativePath(root, item.Path).Replace('\\', '/'), item.Missing));
 
@@ -184,7 +188,7 @@ public sealed class DiskLookTests : IDisposable
 
     private void Write(string path, string content, bool readOnly = false)
     {
-        string file = Path.Join(root, path);
+        string file = Here(path);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         if (File.Exists(file))
         {
