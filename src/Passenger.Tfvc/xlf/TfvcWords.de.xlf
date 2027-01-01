@@ -242,6 +242,36 @@
         <target state="translated" state-qualifier="leveraged-mt">{item} ist nicht mehr so, wie Passenger es zuletzt von {server} gelesen hat: Aktualisiere, um es erneut zu lesen</target>
         <note>Why what a file was before its changes is not shown: something else, as Visual Studio, changed the TFVC workspace since; {item} the file's path on the server ($/Shop/a.cs), {server} the server's address.</note>
       </trans-unit>
+      <trans-unit id="JournalDamaged">
+        <source>Passenger's record of what it was doing in this workspace is damaged, so nothing is changed in it: {file}</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passengers Aufzeichnung darüber, was es in diesem Arbeitsbereich gerade tat, ist beschädigt. Deshalb wird darin nichts geändert: {file}</target>
+        <note>Why a TFVC workspace's files are not changed; the record is a file Passenger keeps of files it is replacing, to finish or undo that after a crash; {file} its path.</note>
+      </trans-unit>
+      <trans-unit id="JournalNewer">
+        <source>A newer Passenger has changed this workspace, so this one leaves its files alone</source>
+        <target state="translated" state-qualifier="leveraged-mt">Eine neuere Passenger-Version hat diesen Arbeitsbereich geändert, daher lässt diese hier seine Dateien unverändert</target>
+        <note>Why a TFVC workspace's files are not changed: a newer version of Passenger keeps its record of them in a form this version doesn't know.</note>
+      </trans-unit>
+      <trans-unit id="JournalBusy">
+        <source>Another Passenger is changing this workspace and does not answer</source>
+        <target state="translated" state-qualifier="leveraged-mt">Eine andere Passenger-Instanz ändert gerade diesen Arbeitsbereich und antwortet nicht</target>
+        <note>Why a TFVC workspace's files are not changed: another window of Passenger holds the record of them for longer than is waited.</note>
+      </trans-unit>
+      <trans-unit id="JournalUnlocked">
+        <source>Files can't be locked in {folder}, so two Passengers could change this workspace at once, and nothing is changed</source>
+        <target state="translated" state-qualifier="leveraged-mt">In {folder} lassen sich Dateien nicht sperren. Zwei Passenger-Instanzen könnten diesen Arbeitsbereich also gleichzeitig ändern, daher wird nichts geändert</target>
+        <note>Why a TFVC workspace's files are not changed: the folder Passenger keeps its records in, {folder}, is on a disk, often a network's, where a program can't keep others out of a file.</note>
+      </trans-unit>
+      <trans-unit id="JournalAway">
+        <source>{folder} isn't there, and files in it were still being replaced: that goes on once it is back</source>
+        <target state="translated" state-qualifier="leveraged-mt">{folder} ist nicht vorhanden, und darin wurden noch Dateien ersetzt: Das geht weiter, sobald der Ordner wieder da ist</target>
+        <note>Why some of a TFVC workspace's files are not changed: the drive or folder {folder}, its path, is gone, with files in it that Passenger had begun to replace.</note>
+      </trans-unit>
+      <trans-unit id="JournalReplaced">
+        <source>Passenger's record of what it is doing in this workspace was deleted or replaced meanwhile, so it stopped</source>
+        <target state="translated" state-qualifier="leveraged-mt">Passengers Aufzeichnung darüber, was es in diesem Arbeitsbereich gerade tut, wurde währenddessen gelöscht oder ersetzt. Deshalb hat Passenger angehalten</target>
+        <note>Why a TFVC workspace's files were not all changed: another program took away the file Passenger keeps of files it is replacing.</note>
+      </trans-unit>
     </body>
   </file>
 </xliff>

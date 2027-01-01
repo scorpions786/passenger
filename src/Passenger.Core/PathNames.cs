@@ -75,6 +75,10 @@ public static partial class PathNames
         return full;
     }
 
+    /// <summary>Whether a folder has an entry in just these letters, where the disk takes others for the same. Lists it.</summary>
+    public static bool IsSpelled(string path) =>
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!).Any(one => Path.GetFileName(one.AsSpan()).SequenceEqual(Path.GetFileName(path.AsSpan())));
+
     /// <summary>A path as a walk of its folder names it (<see cref="FilesUnder"/>): its own name in its folder's canonical
     /// path, which a link's <paramref name="canonical"/> path is not; where nothing along it is a link, its canonical path.</summary>
     public static string Walked(string path, string canonical) =>
@@ -445,7 +449,7 @@ public static partial class PathNames
 
     /// <summary>Whether a folder ignores case in its entries' names: on macOS as its volume says, on Windows as the folder
     /// itself does (one made case-sensitive says so); null for one that is not there. One that cannot say ignores it.</summary>
-    private static unsafe bool? IgnoresCase(string folder)
+    internal static unsafe bool? IgnoresCase(string folder)
     {
         if (!OperatingSystem.IsWindows())
         {

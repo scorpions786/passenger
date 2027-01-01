@@ -195,7 +195,7 @@ public sealed partial class StandInTfvc
     private StandInItem Said(StandInWorkspace workspace, string path, int version, bool isGone)
     {
         return items.Values.Where(item => isGone ? item.Revisions.Exists(revision => StandInPaths.Same(revision.Path, path)) : IsThere(item))
-            .MaxBy(item => !workspace.Rows.TryGetValue(item.Id, out StandInHeldRow? row) ? 0 : row.Version == version || IsThere(item) ? 2 : 1)
+            .MaxBy(item => !workspace.Rows.TryGetValue(item.Id, out StandInHeldRow? row) ? 0 : IsThere(item) ? 3 : row.Version == version ? 2 : 1)
                 ?? throw new MalformedException($"a version updated of {path} at {version}, which was never there");
 
         bool IsThere(StandInItem item) => item.Revisions.Exists(revision => revision.Changeset == version && StandInPaths.Same(revision.Path, path) && (isGone || revision.DeletionId == 0));

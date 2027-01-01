@@ -23,7 +23,14 @@ public static partial class WindowsFileAccess
     private const uint ProtectedList = 0x80000000;
     private const uint UnprotectedList = 0x20000000;
     private const int FileObject = 1;
+
+    /// <summary>FILE_ALL_ACCESS.</summary>
+    private const int AllAccess = 0x1F01FF;
+
     private const int InsufficientBuffer = 122;
+
+    /// <summary>OWNER RIGHTS: whoever owns the file.</summary>
+    private static readonly SecurityIdentifier OwnerRights = new("S-1-3-4");
 
     /// <summary>The list's marks that a file keeps beside its entries: inheritance turned off, and entries marked by where they came from.</summary>
     private const ControlFlags ListMarks = ControlFlags.DiscretionaryAclProtected | ControlFlags.DiscretionaryAclAutoInherited;
@@ -101,6 +108,54 @@ public static partial class WindowsFileAccess
         }
     }
 
+    /// <summary>Whether a file has no other name (hard link); true where that can't be told, as on a disk that has none.</summary>
+    public static bool IsOnlyName(string path)
+    {
+        using SafeFileHandle handle = Open(path, 0);
+        return IsOnlyName(handle);
+    }
+
+    private static bool IsOnlyName(SafeFileHandle handle) =>
+        handle.IsInvalid || !Kernel32.GetFileInformationByHandle(handle, out Kernel32.FileInformation information) || information.Links <= 1;
+
+    /// <summary>Lets this user do anything with a file and nobody else, whatever its list and its folder's say: for one of
+    /// Passenger's own that is to go, whose list may keep even its owner from that. Its owner too, as a share may know this
+    /// user by another name. False where the system refuses it or the file has another name, which keeps the list.</summary>
+    public static bool Free(string path)
+    {
+        using SafeFileHandle handle = Open(path, ReadControl | WriteDac);
+        return !handle.IsInvalid && IsOnlyName(handle) && Free(handle);
+    }
+
+    private static bool Free(SafeFileHandle handle)
+    {
+        using WindowsIdentity process = WindowsIdentity.GetCurrent();
+        if (process.User is not { } user)
+        {
+            return false;
+        }
+        RawAcl alone = new(GenericAcl.AclRevision, 2);
+        alone.InsertAce(0, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, AllAccess, user, isCallback: false, opaque: null));
+        alone.InsertAce(1, new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, AllAccess, OwnerRights, isCallback: false, opaque: null));
+        return SetSecurityInfo(handle, FileObject, DaclInformation | ProtectedList, IntPtr.Zero, IntPtr.Zero, Binary(alone), IntPtr.Zero) == 0;
+    }
+
+    /// <summary>Opens a file for what its list may not let this user do: that is theirs alone while it is opened, and then as it
+    /// was, whatever names the file has. The last error is the opening's.</summary>
+    public static SafeFileHandle OpenedUp(string path, uint access)
+    {
+        using SafeFileHandle listing = Open(path, ReadControl | WriteDac);
+        if (listing.IsInvalid || Of(listing) is not { } kept || !Free(listing))
+        {
+            return Open(path, access);
+        }
+        SafeFileHandle opened = Open(path, access);
+        int error = Marshal.GetLastPInvokeError();
+        List(listing, kept, Binary(kept));
+        Marshal.SetLastPInvokeError(error);
+        return opened;
+    }
+
     /// <summary>Sets a list as <paramref name="kept"/> has it: one marked by where its entries came from through the
     /// system's inheritance, which marks it so and takes the folder's entries afresh; one unmarked (an older tool's) as it
     /// stands, which that would mark.</summary>
@@ -150,7 +205,8 @@ public static partial class WindowsFileAccess
         return bytes;
     }
 
-    private static SafeFileHandle Open(string path, uint access) =>
+    /// <summary>Opens a file for some access and keeps nobody else from it; invalid where that is refused, the last error why.</summary>
+    internal static SafeFileHandle Open(string path, uint access) =>
         Kernel32.CreateFile(PathNames.Openable(Path.GetFullPath(path)), access, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]

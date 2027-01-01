@@ -163,6 +163,10 @@ public sealed class StandInWorkspace
     /// <summary>Whether it is a local workspace, which the server only says of it.</summary>
     public bool IsLocal { get; set; }
 
+    /// <summary>Whether it lists an item it was told to be gone while a change is pending on it. TEE's sources don't say what a
+    /// real server does.</summary>
+    public bool ListsWhatIsGone { get; set; } = true;
+
     /// <summary>Whether a file's time is set to its check-in's, for which the client is told every item checked in.</summary>
     public bool SetsFileTimeToCheckIn { get; set; }
 

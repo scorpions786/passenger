@@ -14,12 +14,16 @@ public sealed class TfvcManyChangesTests
     private const int Few = 100;
     private const int Many = 10_000;
 
+    /// <summary>The bytes one change more may cost for each that is pending already.</summary>
+    private const long Most = 48;
+
     [AvaloniaFact]
     public void One_change_more_costs_the_windows_thread_much_the_same_among_ten_thousand_as_among_a_hundred()
     {
         long few = OneMore(Few);
         long many = OneMore(Many);
-        Assert.True(many <= few * 2, $"One change more allocated {many:N0} bytes on the window's thread among {Many:N0} pending and {few:N0} among {Few}, so each costs the whole list again");
+        // A few lists of them all are passed on, 8 bytes for each: an object for each would be more.
+        Assert.True(many - few <= Most * (Many - Few), $"One change more allocated {many:N0} bytes on the window's thread among {Many:N0} pending and {few:N0} among {Few}, so each costs the whole list again");
     }
 
     /// <summary>The least that one file checked out more allocates on the window's thread as a Refresh brings it, the Commit

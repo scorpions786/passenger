@@ -164,7 +164,7 @@ public sealed partial class DiskImageUpdater : InPlaceUpdater
         {
             return null;
         }
-        if (failed is not (CrossDevice or NotSupported))
+        if (failed is not (CrossDevice or Libc.NotSupported))
         {
             return Words.Verbatim(Marshal.GetPInvokeErrorMessage(failed));
         }
@@ -181,7 +181,7 @@ public sealed partial class DiskImageUpdater : InPlaceUpdater
         {
             return null;
         }
-        if (failed != NotSupported)
+        if (failed != Libc.NotSupported)
         {
             Remove(beside);
             return Words.Verbatim(Marshal.GetPInvokeErrorMessage(failed));
@@ -498,18 +498,10 @@ public sealed partial class DiskImageUpdater : InPlaceUpdater
     private static string Signed(string? team) => team is null ? " (signed ad hoc, as the installed app is)" : $" and is {team}'s";
 
     /// <summary>The two bundles trade places; 0, or the error.</summary>
-    private static int Swap(string from, string to) => RenameEx(from, to, RenameSwap) == 0 ? 0 : Marshal.GetLastPInvokeError();
-
-    private const uint RenameSwap = 0x2;
+    private static int Swap(string from, string to) => Libc.Rename(from, to, Libc.RenameSwap);
 
     /// <summary>EXDEV: the two are on different volumes.</summary>
     private const int CrossDevice = 18;
-
-    /// <summary>ENOTSUP: the volume cannot swap two folders (HFS+), or not across volumes.</summary>
-    private const int NotSupported = 45;
-
-    [LibraryImport("libc", EntryPoint = "renamex_np", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int RenameEx(string from, string to, uint flags);
 
     [GeneratedRegex(@"^TeamIdentifier=(.+)$", RegexOptions.Multiline)]
     private static partial Regex Team();

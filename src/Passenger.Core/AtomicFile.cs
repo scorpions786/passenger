@@ -16,6 +16,9 @@ public static partial class AtomicFile
     /// never finished.</summary>
     public const string Temporary = ".tmp";
 
+    /// <summary>What the names of files written beside a person's own end with: what walks a folder passes them over.</summary>
+    public const string Saving = ".passenger-save.user";
+
     /// <summary>Why a folder takes no file, as a file made in it and deleted at once is refused; null where it takes one.</summary>
     public static Exception? Unwritable(string folder)
     {
@@ -86,6 +89,68 @@ public static partial class AtomicFile
         }
     }
 
+    /// <summary>Writes beside a file the one that is to take its place, under a name its writer chose, and leaves it there,
+    /// on the disk: made new, given what the file at <paramref name="replaced"/> keeps, its named streams on Windows too,
+    /// filled while nobody else may read it where that one was there, and then marked as <paramref name="finish"/> has it.
+    /// A failure is thrown, one to have those streams too, whatever was written left.</summary>
+    public static async Task StageAsync(string replaced, string temporary, Func<FileStream, Task> fill, Action<SafeFileHandle> finish)
+    {
+        string full = Path.GetFullPath(replaced);
+        Replaced kept = Kept(full);
+        // It takes the place of this one name, whatever others the file there has.
+        kept = kept with { Unix = kept.Unix is { } file ? file with { Links = 1 } : null };
+        await using FileStream stream = new(temporary, Options(kept.Unix is null ? null : UnixFileMode.UserRead | UnixFileMode.UserWrite, FileOptions.Asynchronous));
+        if (OperatingSystem.IsWindows())
+        {
+            using WindowsFileStreams streams = new(full, temporary);
+            Prepare(stream, full, temporary, kept, null);
+            streams.Fill();
+        }
+        else
+        {
+            Prepare(stream, full, temporary, kept, null);
+        }
+        await fill(stream).ConfigureAwait(false);
+        await stream.FlushAsync().ConfigureAwait(false);
+        finish(stream.SafeFileHandle);
+        stream.Flush(flushToDisk: true);
+    }
+
+    /// <summary>Lets this user read and delete a file that is to go, whatever access list it has that says otherwise. False
+    /// where the system refuses it, or the file stays under another name, where the list is somebody's still.</summary>
+    public static bool Free(string path) => OperatingSystem.IsWindows() ? WindowsFileAccess.Free(path) : UnixFileMetadata.Free(path);
+
+    /// <summary>Takes a file away by this name, marked read-only or not. Under another name it has, its marks and its access
+    /// list stay as they are.</summary>
+    public static void Remove(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            int refused = Unnamed(WindowsFileAccess.Open(path, DeleteAccess));
+            // One marked read-only, whose list lets nobody change its marks, can't be taken away by the right to delete it alone.
+            if (refused == 0 || (refused == Kernel32.AccessDenied && Unnamed(WindowsFileAccess.OpenedUp(path, DeleteAccess | WriteAttributes)) == 0))
+            {
+                return;
+            }
+            if (WindowsFileAccess.IsOnlyName(path))
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+            }
+        }
+        File.Delete(path);
+    }
+
+    /// <summary>Takes away the name a file was opened by, with POSIX semantics and its marks unread: 0, or the error, as where
+    /// the file system or the Windows has no such way.</summary>
+    [SupportedOSPlatform("windows")]
+    private static unsafe int Unnamed(SafeFileHandle opened)
+    {
+        int error = Marshal.GetLastPInvokeError();
+        using SafeFileHandle file = opened;
+        uint how = Deleted | PosixSemantics | UnreadMark;
+        return file.IsInvalid ? error : SetFileInformationByHandle(file, DispositionInfoEx, (byte*)&how, sizeof(uint)) ? 0 : Marshal.GetLastPInvokeError();
+    }
+
     private delegate void Filling<TState>(FileStream stream, TState state) where TState : allows ref struct;
 
     /// <summary>What the file a write replaces keeps, read before the write: on macOS and Linux its owner, group and names
@@ -97,9 +162,10 @@ public static partial class AtomicFile
     private static (string Full, string Temporary, Replaced Replaced) Beside(string path, string suffix)
     {
         string full = Path.GetFullPath(path);
-        Replaced replaced = OperatingSystem.IsWindows() ? new Replaced(null, WindowsFileAccess.Of(full)) : new Replaced(UnixFileMetadata.Of(full), null);
-        return (full, Path.Combine(Path.GetDirectoryName(full)!, Guid.NewGuid().ToString("N") + suffix), replaced);
+        return (full, Path.Combine(Path.GetDirectoryName(full)!, Guid.NewGuid().ToString("N") + suffix), Kept(full));
     }
+
+    private static Replaced Kept(string full) => OperatingSystem.IsWindows() ? new Replaced(null, WindowsFileAccess.Of(full)) : new Replaced(UnixFileMetadata.Of(full), null);
 
     private static void Write<TState>(string path, TState state, Filling<TState> fill, UnixFileMode? mode, string suffix, Action<string, string> put)
         where TState : allows ref struct
@@ -205,16 +271,25 @@ public static partial class AtomicFile
     /// however late another program made it.</summary>
     public static bool MoveNew(string temporary, string target)
     {
+        FileRenamed renamed = FileRenames.PutNew(Path.GetFullPath(temporary), Path.GetFullPath(target));
         try
         {
-            File.Move(temporary, target, overwrite: false);
-            return true;
+            if (renamed is not (FileRenamed.Done or FileRenamed.Taken))
+            {
+                // What a rename that never replaces can't do here, or the system refuses, .NET's move does or says why not.
+                File.Move(temporary, target, overwrite: false);
+                renamed = FileRenamed.Done;
+            }
         }
         catch (IOException) when (File.Exists(target) || new FileInfo(target).LinkTarget is not null)
         {
-            Delete(temporary);
-            return false;
+            renamed = FileRenamed.Taken;
         }
+        if (renamed == FileRenamed.Taken)
+        {
+            Delete(temporary);
+        }
+        return renamed == FileRenamed.Done;
     }
 
     /// <summary>Renames a file over another with POSIX semantics; false, nothing changed, where it did not.</summary>
@@ -243,10 +318,19 @@ public static partial class AtomicFile
     /// <summary>DELETE, the access a rename takes.</summary>
     private const uint DeleteAccess = 0x00010000;
 
+    /// <summary>FILE_WRITE_ATTRIBUTES.</summary>
+    private const uint WriteAttributes = 0x0100;
+
     /// <summary>FileRenameInfoEx, and its FILE_RENAME_FLAG_REPLACE_IF_EXISTS and FILE_RENAME_FLAG_POSIX_SEMANTICS.</summary>
     private const int RenameInfoEx = 22;
     private const uint ReplaceIfExists = 0x1;
     private const uint PosixSemantics = 0x2;
+
+    /// <summary>FileDispositionInfoEx, whose flag of POSIX semantics is the rename's, and its FILE_DISPOSITION_FLAG_DELETE and
+    /// FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE.</summary>
+    private const int DispositionInfoEx = 21;
+    private const uint Deleted = 0x1;
+    private const uint UnreadMark = 0x10;
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

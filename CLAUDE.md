@@ -211,7 +211,8 @@ holds a rule, its failure names the way through, so the line here says the rule 
   `LandedFiles`; one handed to git for a call `CommitFile`, never `GetTempFileName`; any other whole file
   `AtomicFile.Write`, one put in another's place `AtomicFile.Move`, never `File.Move(…, overwrite: true)` (PSG0009); a
   state file only the person may read `OwnFiles`, a file in a store of secrets the person's alone (`SecretStores`);
-  never `File.WriteAll*` (banned). An open project, solution, nuget.config or props file is saved before Passenger
+  never `File.WriteAll*` (banned). The exception: what TFVC's server has done to a workspace's files, landed by
+  `WorkspaceOperations` alone (LandingRulesTests). An open project, solution, nuget.config or props file is saved before Passenger
   writes it and loaded after (`SaveBeforeWriting`). Server edits pass `LineEndings.Fit` then `Indentation.Fit`.
 - **A change of several files, or a move, is one command of global undo** (`EditorArea.Commands.Record`; `RecordWrites`
   for one that waits between writes): moves through `Recording.Move`, never a bare `EditorArea.MoveFile`; a delete kept
@@ -228,7 +229,8 @@ holds a rule, its failure names the way through, so the line here says the rule 
   lies, open or not, `ReadOnlyFiles`): an action on it greys with `Refusals.ReadOnly`, an agent's change is refused up
   front, and why is said through `OpenDocument.Refused` and `CodeEditor.ReadOnlyWhy`.
 - **State is a `StateDocument`** in the one `StateStore` (versioned, `Clamped`, merged, locked across processes, read
-  off the UI thread), never a file of its own; a cache path is `StateStore.Cache`/`CacheIn`; a renamed key moves in
+  off the UI thread), never a file of its own, but for a TFVC workspace's journal (`JournalFile`: appended, on the disk
+  before the files it speaks of change); a cache path is `StateStore.Cache`/`CacheIn`; a renamed key moves in
   `IStateDocument.Renamed`. A new setting: an `AppSettings` property, its row and range in `Declared` at its place among
   its page's rows, a line in `MainWindow.Follow` or `SettingsStore.InForce`, a look's in `SettingsPreview.Over` and
   `MainWindow.OnPreviewChanged` instead; a row .editorconfig says over declares its keys (`SettingRow.Over`). A Settings
@@ -376,7 +378,11 @@ pointer's "never" is a rule.
   never sent again, a change whose answer was lost never repeated (`TfvcFailure.MayHaveRun`). Its tests ask
   `StandInTfvc` alone, never a real server, a new request held to Microsoft's client's (`TfvcRequestsTests`). A folder's
   workspaces are `ProjectSession.Tfvc`, each a `TfvcController`: an edit, a save, a key or the watcher asks the server
-  nothing (`TfvcWindowTests`), what it last said staying shown, dated, while it can't be asked (`TfvcStanding`).
+  nothing (`TfvcWindowTests`), what it last said staying shown, dated, while it can't be asked (`TfvcStanding`). Files
+  change only within a `WorkspaceOperation`, one at a time a workspace (`WorkspaceLock`, taken before the journal's own
+  lock, never after, which is held for one line), a checkout told by `WorkspaceOperations.EditAsync` before the file is
+  written to; the order of steps is `LandingRun`'s, changed only with its model (`LandingModelTests`, its deep worlds
+  explicit).
 - `Passenger.Dap`, `Passenger.Debugger`, `Passenger.DebugAdapter`: Passenger's own debugger behind its own DAP; a
   runtime's DBI or DAC that won't load said by `DebuggingLibraries`, never unloaded. On a device it runs through
   `Passenger.DebugRelay` (Rust), planned from the interop declarations in `Passenger.Debugger/Relay` (`RelaySession`);

@@ -24,11 +24,17 @@ internal static unsafe partial class UnixFileMetadata
     private const uint WantedStatus = 0x1 | 0x2 | 0x4 | 0x8 | 0x10;
     private const uint WantedInode = 0x100;
     private const uint WantedType = 0x1;
+    private const uint WantedChange = 0x80;
+    private const uint WantedBirth = 0x800;
+    private const ulong MountRoot = 0x2000;
     private const int TypeBits = 0xF000;
     private const int RegularFile = 0x8000;
 
     private const uint CopyAcl = 1 << 0;
     private const uint CopyXattr = 1 << 2;
+
+    /// <summary>ACL_TYPE_EXTENDED, the one kind of list macOS has.</summary>
+    private const int ExtendedAcl = 0x100;
 
     /// <summary>What the regular file at a path has, null when there is none there (or a symlink, or anything else), and
     /// on a Linux whose C library has no statx (glibc before 2.28), where the write goes on as a plain replace.</summary>
@@ -62,6 +68,79 @@ internal static unsafe partial class UnixFileMetadata
             return null;
         }
         return new UnixFile(*(uint*)(status + 16), *(uint*)(status + 20), *(ushort*)(status + 6)) { Inode = *(ulong*)(status + 8) };
+    }
+
+    /// <summary>The device and inode of what stands at a path; null where nothing does, on Windows, and on a Linux whose C
+    /// library has no statx.</summary>
+    /// <param name="follows">Whether of what a link leads to, not of the link itself.</param>
+    public static (ulong Device, ulong Inode)? NumberOf(string path, bool follows = false)
+    {
+        byte* status = stackalloc byte[256];
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                return StatX(AtWorkingFolder, path, follows ? 0 : NoFollow, WantedInode, status) == 0 && (*(uint*)status & WantedInode) != 0
+                    ? ((ulong)*(uint*)(status + 136) << 32 | *(uint*)(status + 140), *(ulong*)(status + 32)) : null;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return null;
+            }
+        }
+        if (!OperatingSystem.IsMacOS())
+        {
+            return null;
+        }
+        int read = (RuntimeInformation.ProcessArchitecture == Architecture.X64, follows) switch
+        {
+            (true, false) => MacStatusX64(path, status),
+            (true, true) => MacFollowedStatusX64(path, status),
+            (false, false) => MacStatus(path, status),
+            (false, true) => MacFollowedStatus(path, status),
+        };
+        return read == 0 ? (*(uint*)status, *(ulong*)(status + 8)) : null;
+    }
+
+    /// <summary>When what stands at a path on Linux was made, to .NET's ten millionths of a second, as .NET itself answers the
+    /// last write there; where the file system doesn't keep that, when it last changed in more than its text, as it also did
+    /// then. Null where nothing is there, and on any other system.</summary>
+    public static DateTime? BornAt(string path)
+    {
+        byte* status = stackalloc byte[256];
+        return Asked(path, WantedBirth | WantedChange, status) ? BornOf(new ReadOnlySpan<byte>(status, 256)) : null;
+    }
+
+    /// <summary>It by what statx answered.</summary>
+    internal static DateTime? BornOf(ReadOnlySpan<byte> status)
+    {
+        uint known = MemoryMarshal.Read<uint>(status);
+        if ((known & (WantedBirth | WantedChange)) == 0)
+        {
+            return null;
+        }
+        ReadOnlySpan<byte> at = status[((known & WantedBirth) != 0 ? 80 : 96)..];
+        return DateTime.UnixEpoch.AddSeconds(MemoryMarshal.Read<long>(at)).AddTicks(MemoryMarshal.Read<uint>(at[8..]) / TimeSpan.NanosecondsPerTick);
+    }
+
+    /// <summary>Whether something is mounted at a folder on Linux, another folder of the same disk too; null where the system
+    /// doesn't say.</summary>
+    public static bool? IsMounted(string folder)
+    {
+        byte* status = stackalloc byte[256];
+        return Asked(folder, 0, status) && (*(ulong*)(status + 56) & MountRoot) != 0 ? (*(ulong*)(status + 8) & MountRoot) != 0 : null;
+    }
+
+    private static bool Asked(string path, uint wanted, byte* status)
+    {
+        try
+        {
+            return OperatingSystem.IsLinux() && StatX(AtWorkingFolder, path, NoFollow, wanted, status) == 0;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The type bits (S_IFMT's) of what a path names, links followed, read without opening it; null where nothing
@@ -148,6 +227,21 @@ internal static unsafe partial class UnixFileMetadata
         }
     }
 
+    /// <summary>Takes the access control list off a macOS file, which may keep even its owner from reading or deleting it: for
+    /// one of Passenger's own that is to go. False where the system refuses it, where another name of the file keeps the list,
+    /// and on Linux, whose lists do no such thing.</summary>
+    public static bool Free(string path)
+    {
+        IntPtr none = OperatingSystem.IsMacOS() && Of(path) is not { Links: > 1 } ? NewAcl(0) : IntPtr.Zero;
+        if (none == IntPtr.Zero)
+        {
+            return false;
+        }
+        int answer = SetAcl(path, ExtendedAcl, none);
+        _ = FreeAcl(none);
+        return answer == 0;
+    }
+
     /// <summary>The names of a Linux file's extended attributes the process may read, each ending in its NUL.</summary>
     private static List<byte[]> AttributeNames(string path)
     {
@@ -225,6 +319,15 @@ internal static unsafe partial class UnixFileMetadata
 
     [LibraryImport("libc", EntryPoint = "copyfile", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int CopyFile(string from, string to, IntPtr state, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "acl_init")]
+    private static partial IntPtr NewAcl(int count);
+
+    [LibraryImport("libc", EntryPoint = "acl_set_file", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int SetAcl(string path, int type, IntPtr acl);
+
+    [LibraryImport("libc", EntryPoint = "acl_free")]
+    private static partial int FreeAcl(IntPtr acl);
 
     [LibraryImport("libc", EntryPoint = "listxattr", StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint ListAttributes(string path, byte* list, nuint size);

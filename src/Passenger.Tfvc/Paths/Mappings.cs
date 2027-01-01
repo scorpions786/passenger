@@ -22,11 +22,15 @@ public sealed class Mappings
                 : new Folder(f.ServerItem, LocalPaths.Real(f.Local!), Path.TrimEndingDirectorySeparator(f.Local!), f.Depth == RecursionType.OneLevel))];
         named = new HashSet<string>(this.folders.Select(f => f.Server), ServerPaths.Comparer);
         string[] mapped = [.. this.folders.Select(f => f.Here).OfType<string>()];
+        Mapped = new LandingTops(mapped);
         Tops = [.. mapped.Where(m => !mapped.Any(other => PathNames.IsUnder(m, other))).Distinct(PathNames.Comparer)];
     }
 
     /// <summary>The folders on this machine the workspace has, none of them inside another.</summary>
     public IReadOnlyList<string> Tops { get; }
+
+    /// <summary>All of them, those inside others too.</summary>
+    internal LandingTops Mapped { get; }
 
     /// <summary>The server's item a file or folder is, there or not; null for one the workspace doesn't map or keeps off,
     /// and for a name no server takes.</summary>
@@ -51,7 +55,16 @@ public sealed class Mappings
     /// for such a one.</summary>
     internal string? Elsewhere(string item, string told) => ToHere(item, asMapped: true) is { } here && PathNames.Same(here, told) ? null : LocalPaths.Real(told);
 
-    private string? ToServer(string path)
+    /// <summary>Where the disk has an item that its server says is at <paramref name="told"/>.</summary>
+    internal string PlaceOf(string item, string told) => Elsewhere(item, told) ?? ToHere(item)!;
+
+    /// <summary>A path as the workspace names it, which its server is told; null where that is as the disk does. What is mapped
+    /// may be a whole drive, whose name ends with a separator.</summary>
+    internal string? ToldOf(string path) => HereOf(path) is { Here: { } here, Mapped: { } mapped } && !string.Equals(here, mapped, StringComparison.Ordinal)
+        ? Path.Join(mapped, PathNames.Below(path, here)) : null;
+
+    /// <summary>The deepest mapped folder a path lies in.</summary>
+    private Folder? HereOf(string path)
     {
         Folder? nearest = null;
         foreach (Folder folder in folders)
@@ -61,7 +74,12 @@ public sealed class Mappings
                 nearest = folder;
             }
         }
-        if (nearest is not { Here: { } top })
+        return nearest;
+    }
+
+    private string? ToServer(string path)
+    {
+        if (HereOf(path) is not { Here: { } top } nearest)
         {
             return null;
         }
