@@ -37,10 +37,20 @@ internal sealed record JournalBatch(StageLine Stage)
     /// <summary>It with one more of its lines; null where that can't come next.</summary>
     public JournalBatch? With(BatchLine line) => line switch
     {
-        ClaimLine claim when Last is LandingLine.Stage or LandingLine.Done => this with { Last = LandingLine.Claim, Backs = Without(claim.Left), Brought = claim.Brought, Litter = [], Lines = [Stage, line] },
+        ClaimLine claim when Last == LandingLine.Stage => Claimed(claim, Stage),
+        ClaimLine claim when Last == LandingLine.Done => Claimed(claim, Stage with { Rows = [.. Stage.Rows.Where(row => !claim.Left.Contains(UnitOf(row)))] }),
         LandedLine landed when Last == LandingLine.Claim => this with { Last = LandingLine.Landed, Backs = Without(landed.Backs), Lines = Lines.Add(line) },
         DoneLine done when Last != LandingLine.Claim => this with { Last = LandingLine.Done, Litter = done.Litter, Lines = Lines[^1] is DoneLine ? Lines.SetItem(Lines.Length - 1, line) : Lines.Add(line) },
         _ => null,
+    };
+
+    public int UnitOf(JournalRow row) => Paths[(row.From ?? row.To)!.Path].Unit;
+
+    /// <summary>It claimed, with the rows it still speaks for: taken up again, it has nothing to say of the units that are as
+    /// they were done with.</summary>
+    private JournalBatch Claimed(ClaimLine claim, StageLine stage) => this with
+    {
+        Stage = stage, shape = null, Last = LandingLine.Claim, Backs = Without(claim.Left), Brought = claim.Brought, Litter = [], Lines = [stage, claim],
     };
 
     private ImmutableArray<bool> Without(ImmutableArray<int> units) => [.. Backs.Select((back, unit) => back || units.Contains(unit))];
@@ -80,24 +90,42 @@ internal sealed record JournalState
         return [.. edited];
     }
 
-    /// <summary>What the workspace has at a path by the batches not yet settled, which know better than an earlier reading of
-    /// the server: what one of them landed there, or found as it was staged and left.</summary>
+    /// <summary>Whether the batches not yet settled know better than an earlier reading of the server what the workspace has
+    /// at a path: what one of them landed there, or found as it was staged and left, or nothing where it took the item away.</summary>
     /// <param name="waitedFor">Batches settled only now, for who waited until they were.</param>
-    public (JournalRow Row, JournalHad At, Md5? Hash)? StandsAt(string path, IReadOnlySet<string> waitedFor)
+    public bool Tells(string path, IReadOnlySet<string> waitedFor, out (JournalRow Row, JournalHad At, Md5? Hash)? stands)
     {
-        foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Done || waitedFor.Contains(batch.Id)))
+        stands = null;
+        foreach (JournalBatch batch in Batches.Reverse().Where(batch => batch.Last != LandingLine.Claim))
         {
+            bool isTold = batch.Last == LandingLine.Done && !waitedFor.Contains(batch.Id);
+            if (batch.Paths.Any(one => PathNames.Same(one.At, path) && (isTold || !batch.Stage.Rows.Any(row => batch.UnitOf(row) == one.Unit))))
+            {
+                // The server heard of it, and what an older batch says is over.
+                return false;
+            }
+            if (isTold)
+            {
+                continue;
+            }
+            bool isGone = false;
             foreach (JournalRow row in batch.Stage.Rows)
             {
-                bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[batch.Paths[(row.From ?? row.To)!.Path].Unit];
-                if ((isLeft || batch.Last != LandingLine.Claim) && (isLeft ? row.From : row.To) is { } had && PathNames.Same(batch.Paths[had.Path].At, path))
+                bool isLeft = batch.Last == LandingLine.Stage || batch.Backs[batch.UnitOf(row)];
+                if ((isLeft ? row.From : row.To) is { } had && PathNames.Same(batch.Paths[had.Path].At, path))
                 {
                     JournalPath at = batch.Paths[had.Path];
-                    return (row, had, (isLeft ? at.Before?.Hash : null) ?? at.After?.Hash ?? batch.Brought.FirstOrDefault(one => one.Path == had.Path).Hash);
+                    stands = (row, had, (isLeft ? at.Before?.Hash : null) ?? at.After?.Hash ?? batch.Brought.FirstOrDefault(one => one.Path == had.Path).Hash);
+                    return true;
                 }
+                isGone |= !isLeft && row.From is { } from && PathNames.Same(batch.Paths[from.Path].At, path);
+            }
+            if (isGone)
+            {
+                return true;
             }
         }
-        return null;
+        return false;
     }
 
     /// <summary>The lines that say what this is, for a journal begun anew.</summary>

@@ -156,7 +156,7 @@ internal sealed class LandingRun
         LandingPhase.Telling => OrStop(answer, () => Told(answer.Rows)),
         LandingPhase.SeeingAgain => Seen(LandingName.Place, answer.Holds).SeeingAgain(At + 1),
         LandingPhase.Correcting => OrStop(answer, () => In(answer.Rows.SequenceEqual(Wanted) ? LandingPhase.Closing : LandingPhase.Stopped)),
-        LandingPhase.Closing => OrStop(answer, () => In(LandingPhase.Over)),
+        LandingPhase.Closing => answer.Said == LandingSaid.CheckedOut ? In(LandingPhase.Asking) : OrStop(answer, () => In(LandingPhase.Over)),
         _ => throw new UnreachableException(),
     };
 

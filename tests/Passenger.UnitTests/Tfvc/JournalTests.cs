@@ -19,6 +19,10 @@ public sealed class JournalTests : IDisposable
 
     private string At(string name) => Path.Join(root, name);
 
+    /// <summary>The version the journal tells of a file: 0 where it says there is none, null where it says nothing.</summary>
+    private int? Told(JournalState state, string name, params string[] waitedFor) =>
+        state.Tells(At(name), new HashSet<string>(waitedFor), out (JournalRow Row, JournalHad At, Md5? Hash)? stands) ? stands?.At.Version ?? 0 : null;
+
     private static Md5 Hash(byte of) => Md5.Of([.. Enumerable.Repeat(of, Md5.Length)]);
 
     private StageLine Stage(string id, params ReadOnlySpan<string> names)
@@ -80,13 +84,27 @@ public sealed class JournalTests : IDisposable
         Assert.Null(journal.Write(_ => Stage("one", "a.cs", "b.cs")).ClaimOf(At("a.cs")));
         JournalState claimed = journal.Write(_ => new ClaimLine("one", [1], []));
         Assert.Equal(("one", null), (claimed.ClaimOf(At("a.cs"))?.Id, claimed.ClaimOf(At("b.cs"))));
-        Assert.Null(claimed.StandsAt(At("a.cs"), new HashSet<string>()));
+        Assert.Null(Told(claimed, "a.cs"));
         JournalState landed = journal.Write(_ => new LandedLine("one", [1]));
         Assert.Null(landed.ClaimOf(At("a.cs")));
-        Assert.Equal((5, 3), (landed.StandsAt(At("a.cs"), new HashSet<string>())?.At.Version, landed.StandsAt(At("b.cs"), new HashSet<string>())?.At.Version));
+        Assert.Equal((5, 3), (Told(landed, "a.cs"), Told(landed, "b.cs")));
         JournalState done = journal.Write(_ => new DoneLine("one", []));
-        Assert.Null(done.StandsAt(At("a.cs"), new HashSet<string>()));
-        Assert.Equal(5, done.StandsAt(At("a.cs"), new HashSet<string> { "one" })?.At.Version);
+        Assert.Null(Told(done, "a.cs"));
+        Assert.Equal(5, Told(done, "a.cs", "one"));
+        Assert.Empty(journal.Read().Open);
+
+        // Taken up again for one of its units, it says nothing more of the others, whoever reads it.
+        journal.Write(_ => Stage("two", "a.cs", "b.cs"));
+        foreach (JournalLine line in (JournalLine[])[new ClaimLine("two", [], []), new LandedLine("two", []), new DoneLine("two", []), new ClaimLine("two", [0], [])])
+        {
+            journal.Write(_ => line);
+        }
+        JournalBatch again = journal.Read().Batch("two")!;
+        Assert.Equal([1], again.Stage.Rows.Select(again.UnitOf).Distinct());
+        Assert.Equal(Told(journal.Read()), Told(Open().Read()));
+        landed = journal.Write(_ => new LandedLine("two", []));
+        Assert.Equal((null, 5), (Told(landed, "a.cs"), Told(landed, "b.cs")));
+        journal.Write(_ => new DoneLine("two", []));
         Assert.Empty(journal.Read().Open);
     }
 

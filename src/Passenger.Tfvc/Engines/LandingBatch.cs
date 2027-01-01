@@ -42,6 +42,7 @@ internal sealed class LandingBatch : ILandingHands
     private readonly DiskGround ground;
     private readonly LeftWhy?[] why;
     private readonly bool[] later;
+    private readonly HashSet<int> heeded = [];
     private readonly Dictionary<int, HeldRow> has = [];
     private ImmutableArray<JournalLitter> litter;
     private TimeSpan waited;
@@ -154,8 +155,8 @@ internal sealed class LandingBatch : ILandingHands
     {
         try
         {
-            return tools.Write(_ => null).Edits.TryGetValue(Stage.Paths[path].At, out EditedPath? edit)
-                && Stage.Rows.Any(row => row.ItemId == edit.ItemId && (wentBack ? row.From : row.To) is { } had && had.Path == path && had.Version == edit.Version);
+            JournalState state = tools.Write(_ => null);
+            return Stage.Rows.Any(row => (wentBack ? row.From : row.To)?.Path == path && IsCheckedOut(state, row, wentBack));
         }
         catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
         {
@@ -163,9 +164,27 @@ internal sealed class LandingBatch : ILandingHands
         }
     }
 
+    /// <summary>Whether the file a row speaks of was checked out as the row left it.</summary>
+    private bool IsCheckedOut(JournalState state, JournalRow row, bool wentBack) => (wentBack ? row.From : row.To) is { } had
+        && state.Edits.TryGetValue(Stage.Paths[had.Path].At, out EditedPath? edit) && edit.ItemId == row.ItemId && edit.Version == had.Version;
+
+    /// <summary>Whether a file was checked out after it was last looked at, and the server was told otherwise of it than who
+    /// did so was: each is gone back for once, as the server may refuse to hear of it.</summary>
+    private bool IsLate(JournalState state, LandingRun run)
+    {
+        bool isLate = false;
+        foreach ((int at, JournalRow row) in Stage.Rows.Index())
+        {
+            bool wentBack = run.Backs[UnitOf(at)];
+            isLate |= run.Wanted[at] != (wentBack ? RowStands.From : RowStands.To) && IsCheckedOut(state, row, wentBack) && heeded.Add(at);
+        }
+        return isLate;
+    }
+
     private async ValueTask<LandingAnswer> WriteAsync(LandingRun run, LandingLine line)
     {
         ImmutableArray<bool> left = run.Backs;
+        bool isLate = false;
         try
         {
             switch (line)
@@ -191,10 +210,10 @@ internal sealed class LandingBatch : ILandingHands
                     await ShowAsync(run.Backs).ConfigureAwait(false);
                     break;
                 case LandingLine.Done when litter.IsDefault || !litter.SequenceEqual(LitterOf(run)):
-                    tools.Write(_ => new DoneLine(Stage.Id, litter = LitterOf(run)));
+                    tools.Write(state => (isLate = litter.IsDefault && IsLate(state, run)) ? null : new DoneLine(Stage.Id, litter = LitterOf(run)));
                     break;
             }
-            return new LandingAnswer(LandingSaid.Done, Left: line == LandingLine.Claim ? left : default);
+            return new LandingAnswer(isLate ? LandingSaid.CheckedOut : LandingSaid.Done, Left: line == LandingLine.Claim ? left : default);
         }
         catch (Exception refused) when (refused is TfvcJournalFailure or IOException or UnauthorizedAccessException)
         {

@@ -55,6 +55,48 @@ public sealed class WorkspaceOperationsTests
         await (await third).DisposeAsync();
     }
 
+    /// <summary>A program makes a file anew where an item was just moved from, before the server heard of the move: it is
+    /// nobody's, whatever the workspace's last reading says.</summary>
+    [Fact]
+    public async Task A_file_made_where_an_item_left_is_not_that_item()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        rig.Server.Commit("Moved", StandInChange.Rename("$/Shop/a", "$/Shop/c"));
+        EditedPath was = Edited(rig, "a");
+        await StopAtAsync(rig, server, LandingPhase.Cleaning);
+        LandingRig.Write(was.At, "another's");
+        Assert.Empty(await operations.EditAsync([was], Cancel));
+        Assert.Equal(rig.Server.Latest, Assert.Single(await operations.EditAsync([was with { At = rig.PathOf("$/Shop/c") }], Cancel)).Version);
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        Assert.Equal(("another's", "a2"), (File.ReadAllText(was.At), File.ReadAllText(rig.PathOf("$/Shop/c"))));
+        rig.CheckSettled();
+    }
+
+    /// <summary>The server is about to be told that a file no one knows the text of is gone, when the person checks it out.</summary>
+    [Fact]
+    public async Task A_file_checked_out_after_it_was_looked_at_stays_the_workspaces()
+    {
+        (LandingRig rig, TfvcServer server, WorkspaceOperations operations) = await RigAsync();
+        await using LandingRig _ = rig;
+        EditedPath was = Edited(rig, "a");
+        await StopAtAsync(rig, server, LandingPhase.Cleaning);
+        LandingRig.Write(was.At, "another's");
+        WorkspaceOperations others = await rig.OpenAsync(server: server);
+        operations.Through = hands => new LandingStopsTests.Hands(hands, async (run, _, act) =>
+        {
+            if (run.Phase is LandingPhase.Telling or LandingPhase.Closing && (await others.HeldAsync()).All(held => held.Why != HeldWhy.CheckedOut))
+            {
+                Assert.Equal(rig.Server.Latest, Assert.Single(await others.EditAsync([was], Cancel)).Version);
+            }
+            return await act();
+        });
+        await (await operations.BeginAsync(Cancel)).DisposeAsync();
+        Assert.Contains(await operations.HeldAsync(), held => held.Why == HeldWhy.CheckedOut);
+        Assert.Equal((rig.Server.Latest, "another's"), (Edited(rig, "a").Version, File.ReadAllText(was.At)));
+        rig.CheckSettled();
+    }
+
     /// <summary>The folder of journals cleared, by a person or a program that cleans up, while an operation goes on.</summary>
     [Theory]
     [InlineData("journal")]

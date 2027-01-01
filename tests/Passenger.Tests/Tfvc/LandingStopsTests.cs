@@ -153,6 +153,24 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
         Assert.Equal(OperatingSystem.IsWindows() ? ["left", "kept"] : ["left", "kept", "gone"], ends.Distinct());
     }
 
+    /// <summary>The next operation, or the one after where a loss was still to come.</summary>
+    private static async Task SettledAsync(WorkspaceOperations next)
+    {
+        for (int tries = 0; ; tries++)
+        {
+            try
+            {
+                await (await next.BeginAsync(Cancel)).DisposeAsync();
+                return;
+            }
+            catch (TfvcFailure) when (tries < 100)
+            {
+            }
+        }
+    }
+
+    private static string Has(LandingRig rig) => $"the server has {string.Join(", ", rig.Workspace.Held.Where(held => held.ServerPath.Length > TfvcRig.Project.Length).Select(held => $"{held.ServerPath[(TfvcRig.Project.Length + 1)..]} {held.Version}"))}";
+
     private static string[] Own(LandingRig rig) => [.. Directory.GetFiles(rig.Folder, "*" + AtomicFile.Saving, SearchOption.AllDirectories)];
 
     [Theory]
@@ -160,7 +178,22 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
     [InlineData(2)]
     [InlineData(3)]
     [InlineData(4)]
-    public async Task Nothing_is_lost_whatever_comes_between(int seed)
+    public Task Nothing_is_lost_whatever_comes_between(int seed) => RoundsAsync(seed);
+
+    /// <summary>The same for a minute or so each, started by hand.</summary>
+    [Theory(Explicit = true)]
+    [InlineData(100)]
+    [InlineData(200)]
+    [InlineData(300)]
+    public async Task Nor_over_many_more_rounds(int from)
+    {
+        for (int seed = from; seed < from + 25; seed++)
+        {
+            await RoundsAsync(seed);
+        }
+    }
+
+    private static async Task RoundsAsync(int seed)
     {
         Random random = new(seed);
         for (int round = 0; round < 25; round++)
@@ -178,9 +211,14 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                 passenger.MostWaiting = TimeSpan.Zero;
                 passenger.Through = hands => new Hands(hands, async (run, step, act) =>
                 {
+                    string at = ((LandingBatch)hands).Stage.Paths[step.Path].At;
                     if (random.Next(acts) == 0)
                     {
-                        told.Add(other.Act(((LandingBatch)hands).Stage.Paths[step.Path].At));
+                        told.Add(other.Act(at));
+                    }
+                    if (random.Next(acts * 2) == 0)
+                    {
+                        told.Add(await other.CheckOutAsync(passengers[random.Next(2)], at));
                     }
                     switch (random.Next(60))
                     {
@@ -191,12 +229,19 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                             told.Add($"refused at {run.Phase} {run.At}");
                             return new LandingAnswer(LandingSaid.Refused);
                         case < 10 when step.Verb is LandingVerb.Tell or LandingVerb.Lower:
-                            await act();
-                            told.Add($"no answer at {run.Phase}");
-                            return new LandingAnswer(LandingSaid.Lost);
-                        default:
-                            told.Add($"{run.Phase} {run.At} {step.Name}");
+                            StandInDrop when = random.Next(2) == 0 ? StandInDrop.Before : StandInDrop.After;
+                            rig.Server.Drop("UpdateLocalVersion", when);
+                            told.Add($"no answer at {run.Phase}, lost {when} it was done");
                             return await act();
+                        default:
+                            told.Add(run.Phase != LandingPhase.Staging ? $"{run.Phase} {run.At} {step.Name}"
+                                : $"Staging {string.Join(", ", ((LandingBatch)hands).Stage.Paths.Select((path, number) => $"{number} {PathNames.Relative(path.At, rig.Folder)} of unit {path.Unit}"))}");
+                            LandingAnswer answer = await act();
+                            if (step.Verb is LandingVerb.Tell or LandingVerb.Lower)
+                            {
+                                told.Add($"  told {string.Join(", ", run.Known)} to be {string.Join(", ", run.Wanted)}: {answer.Said}, {Has(rig)}");
+                            }
+                            return answer;
                     }
                 });
             }
@@ -206,17 +251,19 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                 {
                     await rig.GetAsync(passengers[random.Next(2)], server, versions[random.Next(versions.Count)]);
                 }
-                catch (Stopped)
+                catch (Exception ended) when (ended is Stopped or TfvcFailure)
                 {
                 }
             }
             other.Dispose();
-            string Story(string what) => $"Seed {seed}, round {round}: {what}\n{string.Join('\n', told)}\n{string.Join('\n', rig.Shown())}";
+            string Story(string what) => $"Seed {seed}, round {round}: {what}\n{string.Join('\n', told)}\n{string.Join('\n', rig.Shown())}\n{Has(rig)}";
             WorkspaceOperations next = await rig.OpenAsync(server: server);
-            await (await next.BeginAsync(Cancel)).DisposeAsync();
+            await SettledAsync(next);
             Assert.True(!rig.JournalOf().Open.Any() && Own(rig).Length == 0, Story("something is left open"));
             string? lost = other.Lost();
             Assert.True(lost is null, Story($"lost is {lost}"));
+            string? replaced = other.Replaced();
+            Assert.True(replaced is null, Story($"a file was checked out and then replaced, or the server has another version of it: {replaced}"));
             string? above = Above(rig, other);
             Assert.True(above is null, Story($"the server takes the workspace to have a newer version than is there: {above}"));
         }
@@ -251,6 +298,7 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
 
         private readonly Dictionary<string, string?> written = [];
         private readonly HashSet<string> there = [];
+        private readonly Dictionary<string, (string Text, EditedPath Edited)> checkedOut = new(PathNames.Comparer);
         private FileStream? open;
         private FileNumber? number;
 
@@ -261,6 +309,10 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
         {
             string path = random.Next(2) == 0 ? at : rig.PathOf("$/Shop/" + Names[random.Next(Names.Length)]);
             string? name = PathNames.Relative(path, rig.Folder);
+            if (checkedOut.ContainsKey(path))
+            {
+                return $"  another program leaves {name}, which is checked out";
+            }
             switch (open is not null && random.Next(2) == 0 ? 2 : random.Next(5))
             {
                 case 0 when File.Exists(path):
@@ -298,6 +350,41 @@ public sealed class LandingStopsTests(ITestOutputHelper output)
                     return "  another program does nothing";
             }
         }
+
+        /// <summary>The person checks out the file in one of the Passengers and writes to it, where no landing has it.</summary>
+        public async Task<string> CheckOutAsync(WorkspaceOperations passenger, string path)
+        {
+            string? name = PathNames.Relative(path, rig.Folder);
+            if (open is not null || !File.Exists(path) || rig.Workspace.Held.FirstOrDefault(held => held.Local is { } local && PathNames.Same(StandInPaths.Native(local), path)) is not { } held)
+            {
+                return $"  nobody checks out {name}";
+            }
+            using CancellationTokenSource soon = new(TimeSpan.FromMilliseconds(1));
+            EditedPath? edited;
+            try
+            {
+                edited = (await passenger.EditAsync([new EditedPath(path, held.ServerPath, held.ItemId, held.Version, null)], soon.Token)).SingleOrDefault();
+            }
+            catch (OperationCanceledException)
+            {
+                return $"  {name} can't be checked out yet";
+            }
+            if (edited is null)
+            {
+                return $"  {name} is the workspace's no more";
+            }
+            string had = File.ReadAllText(path);
+            string text = Text(had);
+            Forget(had);
+            LandingRig.Write(path, text);
+            there.Add(text);
+            checkedOut[path] = (text, edited);
+            return $"  the person checks out {name} at {edited.Version} and writes {text}, {had} before";
+        }
+
+        /// <summary>A file checked out that no longer holds what the person wrote, or of which the server has another version.</summary>
+        public string? Replaced() => checkedOut.Where(one => !File.Exists(one.Key) || File.ReadAllText(one.Key) != one.Value.Text
+            || rig.Workspace.Held.FirstOrDefault(held => held.ItemId == one.Value.Edited.ItemId) is not { } held || held.Version != one.Value.Edited.Version).Select(one => $"{one.Value} at {one.Key}").FirstOrDefault();
 
         private string Text(string? from)
         {

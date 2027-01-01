@@ -75,8 +75,9 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
     }
 
     /// <summary>Notes that the person checks files out, so that no operation replaces them, and answers which version each
-    /// was made from: one just landed may be newer than the workspace's last reading says. Waits for a file that is being
-    /// replaced, and settles it itself where the process that did it ended.</summary>
+    /// was made from: one just landed may be newer than the workspace's last reading says, and one whose item was just moved
+    /// or taken away is the workspace's no more and not answered. Waits for a file that is being replaced, and settles it
+    /// itself where the process that did it ended.</summary>
     public async Task<IReadOnlyList<EditedPath>> EditAsync(IReadOnlyList<EditedPath> files, CancellationToken cancel)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
@@ -92,9 +93,9 @@ public sealed class WorkspaceOperations(string journals, TfvcServer server, Work
                 {
                     return null;
                 }
-                edited = [.. files.Select(file => state.StandsAt(file.At, waitedFor) is { } stands
-                    ? file with { Item = stands.At.Item, ItemId = stands.Row.ItemId, Version = stands.At.Version, Hash = stands.Hash } : file)];
-                return new EditLine(edited);
+                edited = [.. files.Select(file => !state.Tells(file.At, waitedFor, out (JournalRow Row, JournalHad At, Md5? Hash)? told) ? file : told is { } stands
+                    ? file with { Item = stands.At.Item, ItemId = stands.Row.ItemId, Version = stands.At.Version, Hash = stands.Hash } : null).OfType<EditedPath>()];
+                return edited.IsEmpty ? null : new EditLine(edited);
             });
             if (!edited.IsDefault)
             {

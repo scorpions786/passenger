@@ -248,6 +248,11 @@ internal sealed partial class LandingModel
                     written.SetLitter(path, name);
                 }
                 Goes(written, LandingSaid.Done);
+                if (step.Line == LandingLine.Done && world.Acts > 0 && world.Line != written.Line)
+                {
+                    // A file was checked out since it was looked at, and the server told otherwise of it.
+                    Goes(world with { Acts = world.Acts - 1, HasEvents = true }, LandingSaid.CheckedOut);
+                }
                 if (mayRefuse)
                 {
                     Goes(Refused(world), LandingSaid.Refused);
